@@ -146,6 +146,8 @@ def gradient_bar(w, h, top, bottom):
 
 def draw_gradient(x, y, w, h, top, bottom):
     """top / bottom are RGBA tuples; (x, y) is the lower-left corner."""
+    if int(w) < 1 or h <= 0:
+        return
     arcade.draw_texture_rect(gradient_bar(int(w), 64, top, bottom), arcade.rect.LBWH(x, y, w, h))
 
 
