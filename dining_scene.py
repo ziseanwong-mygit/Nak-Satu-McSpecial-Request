@@ -6,8 +6,11 @@ Story beats (from the pre-production report, with the shared-fries set-up):
   2. Jayvee suggests pouring their fries together to share (he wants more).  Sean agrees: "the nuggets are MINE".
   3. They eat until a single fry is left.  Jayvee goes for it but Sean snatches it - Jayvee is furious.
   4. Jayvee notices the nugget in Sean's box and reaches across the table to steal it -> QTE (press SPACE).
-       pass -> Sean blocks the theft and the retro-arcade fight starts.
-       fail -> Jayvee grabs the nugget; the fight still starts but Sean begins at half health.
+       The camera zooms in on the nugget box.  Jayvee's hand creeps towards it as the timer runs down while
+       Sean's hand waits on the other side.
+       pass -> Sean's hand slaps Jayvee's away and the retro-arcade fight starts.
+       fail -> Jayvee's hand grabs the nugget and pulls it off screen; the camera zooms back out on Jayvee
+               holding it, and the fight starts with Sean at half health.
 """
 
 import math
@@ -20,52 +23,126 @@ from PIL import Image
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
-from s4_common import make_camera, img, Sfx, DialogueBar, ease_back, lerp, S4_DIR
+from s4_common import make_camera, img, Sfx, DialogueBar, Particles, ease_back, lerp, S4_DIR
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 
 # --- layout ---
-SEAN_X, JAY_X, SEAT_Y = 640.0, 1290.0, 215.0
+SEAN_X, JAY_X, SEAT_Y = 590.0, 1290.0, 150.0     # SEAT_Y = floor line the chair legs / shoes stand on
 SIT_SCALE = 1.55
-TABLE = (330, 318, 1260, 46)             # x, y, w, h  (thin table edge so the characters stay visible)
-TABLE_TOP = 364.0                         # items sit on this line
-CENTER_X = 985.0
+TABLE_X = 930.0                           # table is a pre-drawn PNG (assets/images/s4/table_toon.png), centred here
+TABLE_SCALE = 0.92
+FLOOR_Y = SEAT_Y + 10                     # where the pedestal base touches the floor
+SURF_FRONT = FLOOR_Y + 193                # top surface: front edge height ...
+SURF_BACK = FLOOR_Y + 299                 # ... and back edge height (measured from table_toon.png)
+SEAN_MEAL_X, JAY_MEAL_X = 750.0, 1120
+TRAY_X = TABLE_X                          # tray: dead centre, near the front edge
+TRAY_D = 0.12
+PILE_LIFT = 14.0                          # pixels the fries pile sits above the tray base (raise to move it up)
+FRY_LIE_ANGLE, FRY_LIE_DX, FRY_LIE_Y = 40.0, 0.0, 26.0   # last fry: angle (90 = horizontal), x offset, height above the tray base
+NUGGET_X, NUGGET_D = 795.0, 0.45          # nugget box: Sean's side, between his burger and the fries carton
+TRAY_SCALE = 0.70
+SEAN_CARTON_X, JAY_CARTON_X = 835.0, 1005.0
+SEAN_DRINK_X, JAY_DRINK_X = 760.0, 1080.0   # behind the burgers, beside the cartons
+TOSS_VX, TOSS_VY, TOSS_G, TOSS_T = 1250.0, 900.0, 1800.0, 0.85     # empty cartons flying off screen
+STAND_SCALE, STAND_DX = 1.35, 10.0            # Jayvee standing with the nugget: size, and x offset from his seat
+ANGRY_OFFSET = (140.0, 500.0)             # angry mark: right of Jayvee's head, above the ear
+ANGRY_SCALE = 0.9
 
-SEAN_POSE = {"idle": 0, "fry": 1, "shield": 2, "surprised": 3}
-JAY_POSE = {"idle": 0, "angry": 1, "reach": 2, "grin": 3}
+SEAN_POSE = {"idle": 0, "fry": 1, "shield": 2, "surprised": 3, "fist": 4}
+JAY_POSE = {"idle": 0, "angry": 1, "reach": 2, "grin": 3, "eat": 4, "nugget": 5}
 
-QTE_PREP, QTE_WINDOW, QTE_RESULT = 0.6, 1.5, 1.1
+# --- QTE close-up ---
+QTE_ZOOM_IN, QTE_WINDOW, QTE_ZOOM_OUT = 0.8, 2.0, 0.8     # seconds (window = how long Jayvee's hand takes to arrive)
+QTE_PASS_T, QTE_FAIL_T = 1.3, 1.25                          # length of the slap / grab animation
+QTE_ZOOM = 3.4                                              # camera zoom: the view is just the table
+QTE_FOCUS = (920.0, 385.0)                                  # world point the zoomed camera is centred on
+NUG_LIFT = 50.0                                             # nugget height above the table surface (for the hands)
+HAND_SCALE = 0.50                                           # world scale of the hand PNGs
+JAY_HAND_ANCHOR = (180, 255)      # px in hand_jayvee*.png (from top-left) that lands on the nugget
+SEAN_HAND_ANCHOR = (500, 215)     # px in hand_sean.png: the palm
+JAY_FINGER_DX = 105               # px from Jayvee's anchor to his fingertips (so the slap meets them)
+HAND_START_DX = 450.0             # Jayvee's hand starts this far right of the nugget (off screen)
+SEAN_WAIT_DX = -110.0             # Sean's palm waits this far left of the nugget
 
 SCRIPT = [
     dict(kind="say", who="Sean", text="Finally, lunch! I've been starving since that kitchen shift.", sean="idle", jay="idle"),
-    dict(kind="say", who="Jayvee", text="Hey, let's pour our fries together and share them. More fries, more fun!", sean="idle", jay="idle"),
+    dict(kind="say", who="Jayvee", text="Hey, let's combine our fries in the middle. Come on, don't be stingy!", sean="idle", jay="grin"),
     dict(kind="pour"),
-    dict(kind="say", who="Sean", text="Deal. But the nuggets are MINE. Hands off.", sean="shield", jay="idle"),
+    dict(kind="say", who="Sean", text="Fine, take the fries. But touch my nuggets and we're gonna have a problem.", sean="shield", jay="idle"),
     dict(kind="eat"),
     dict(kind="say", who="Jayvee", text="The last fry! Mine!", sean="idle", jay="reach"),
     dict(kind="say", who="Sean", text="Too slow!", sean="fry", jay="angry", take_fry=True),
-    dict(kind="say", who="Jayvee", text="You... you took the LAST FRY?!", sean="fry", jay="angry"),
-    dict(kind="say", who="Jayvee", text="...Wait. Is that a nugget in your box? Heh heh heh.", sean="surprised", jay="grin"),
-    dict(kind="say", who="Sean", text="Don't even think about it, Jayvee.", sean="shield", jay="grin"),
+    dict(kind="say", who="Jayvee", text="Bro! You did NOT just grab the last fry!", sean="fry", jay="angry"),
+    dict(kind="say", who="Jayvee", text="Big mistake, Sean... because now I'm looting your nugget box! Heh heh heh.", sean="surprised", jay="grin"),
+    dict(kind="say", who="Sean", text="Don't even think about it, Jayvee.", sean="fist", jay="grin"),
     dict(kind="qte"),
 ]
+# after the QTE only Sean speaks, then the game goes straight on to the fight
 PASS_LINES = [
-    dict(kind="say", who="Sean", text="Not today! Hands off my nugget!", sean="shield", jay="angry"),
-    dict(kind="say", who="Jayvee", text="Fine. Then we settle this... the arcade way!", sean="shield", jay="angry", end=True),
+    dict(kind="say", who="Sean", text="Not today! Hands off my nugget!", sean="shield", jay="angry", end=True),
 ]
 FAIL_LINES = [
-    dict(kind="say", who="Jayvee", text="Mine now! Heh heh heh.", sean="surprised", jay="grin"),
-    dict(kind="say", who="Sean", text="Give it BACK! You're going down!", sean="shield", jay="grin", end=True),
+    dict(kind="say", who="Sean", text="Give it BACK! You're in big trouble!", sean="shield", jay="nugget", end=True),
 ]
+
+
+class HandSprite:
+    """A big arm + hand PNG drawn so that one anchor pixel lands on a world point."""
+
+    def __init__(self, name, anchor, stretch=None):
+        """stretch=(x0, x1, extra): the forearm strip x0..x1 (px) is stretched by `extra` px, so the arm stays
+        attached to the screen edge however far the hand is from it (the sleeve / torso end is pushed off screen)."""
+        pil = Image.open(os.path.join(S4_DIR, name + ".png")).convert("RGBA")
+        ax, ay = anchor
+        if stretch:
+            x0, x1, extra = stretch
+            w, h = pil.size
+            out = Image.new("RGBA", (w + extra, h), (0, 0, 0, 0))
+            out.paste(pil.crop((0, 0, x0, h)), (0, 0))
+            out.paste(pil.crop((x0, 0, x1, h)).resize((x1 - x0 + extra, h), Image.LANCZOS), (x0, 0))
+            out.paste(pil.crop((x1, 0, w, h)), (x1 + extra, 0))
+            pil = out
+            if ax > x1:
+                ax += extra
+        self.tex = arcade.Texture(pil)
+        self.w, self.h = pil.size
+        self.ax, self.ay = ax, ay
+
+    def draw(self, x, y, scale=1.0, alpha=255):
+        arcade.draw_texture_rect(self.tex, arcade.rect.LBWH(x - self.ax * scale, y - (self.h - self.ay) * scale,
+                                                            self.w * scale, self.h * scale), alpha=int(alpha))
+
+
+def ease_out(t):
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+def ease_in(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * t
+
+
+def ease_io(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
 
 
 class DiningView(arcade.View):
     def __init__(self):
         super().__init__()
         self.camera = make_camera()
-        self.bg = arcade.Texture(Image.open(os.path.join(S4_DIR, "bg_dining.jpg")).convert("RGBA"))
-        self.sean = [img(f"sean_sit_{i}") for i in range(4)]
-        self.jay = [img(f"jayvee_sit_{i}") for i in range(4)]
+        self.bg = arcade.Texture(Image.open(os.path.join(S4_DIR, "bg_dining.jpeg")).convert("RGBA"))
+        self.sean = [img(f"sean_sit_{i}") for i in range(5)]
+        self.jay = [img(f"jayvee_sit_{i}") for i in range(5)]
+        # Jayvee after a failed QTE: he has stood up and holds the nugget
+        self.jay.append(img("jayvee_fight_8"))      # standing, holding the stolen nugget (he stands up for the fight)
+        self.hand_open = HandSprite("hand_jayvee", JAY_HAND_ANCHOR, stretch=(340, 420, 700))
+        self.hand_grab = HandSprite("hand_grab_jayvee", JAY_HAND_ANCHOR, stretch=(340, 420, 700))
+        self.hand_sean = HandSprite("hand_sean", SEAN_HAND_ANCHOR, stretch=(200, 340, 700))
+        self.fx = Particles()
+        self.table = img("table_toon")
         self.tray = img("tray_brown_toon")
         self.pile = img("fries_pile_toon")
         self.fry = img("fry_single_toon")
@@ -88,6 +165,7 @@ class DiningView(arcade.View):
         self.sean_pose = "idle"
         self.jay_pose = "idle"
         self.cartons = "full"     # "full" -> "empty"
+        self.toss_t = 0.0         # time since the empty cartons were thrown away
         self.pile_scale = 0.0     # 0 = no fries on the tray yet
         self.fry_left = False
         self.nugget_here = True
@@ -100,7 +178,15 @@ class DiningView(arcade.View):
         self.qte_phase = None
         self.qte_t = 0.0
         self.qte_result = None    # True / False
-        self.lunge = 0.0
+        self.zoom_k = 0.0         # 0 = normal view, 1 = fully zoomed on the nugget box
+        self.nug_x = NUGGET_X
+        self.nug_y = self._surface_y(NUGGET_D) + NUG_LIFT
+        self.jx = self.nug_x + HAND_START_DX     # world x of Jayvee's hand anchor
+        self.sx = self.nug_x + SEAN_WAIT_DX      # world x of Sean's palm anchor
+        self.sx0 = self.sx
+        self.hit_x = self.jx
+        self.grab = False
+        self.slapped = False
 
         self.qte_title = arcade.Text("", W / 2, H - 100, ui.WHITE, font_size=64, font_name=FONT_BOLD,
                                      anchor_x="center", anchor_y="center")
@@ -139,12 +225,12 @@ class DiningView(arcade.View):
         elif s["kind"] == "eat":
             self.ate = 0
         elif s["kind"] == "qte":
-            self.qte_phase = "prep"
+            self.qte_phase = "zoomin"
             self.qte_t = 0.0
-            self.sean_pose, self.jay_pose = "surprised", "reach"
+            self.sean_pose, self.jay_pose = "surprised", "grin"
             self.angry_on = False
             self.sfx.play("s4_qte", 0.9)
-            self.shake = 0.25
+            self.shake = 0.15
 
     def _advance(self):
         s = self.step
@@ -187,14 +273,18 @@ class DiningView(arcade.View):
         self.qte_t = 0.0
         self.qte_result = passed
         self.handicap = not passed
+        self.hit_x = self.jx
+        self.sx0 = self.sx
         if passed:
             self.sfx.play("s4_qte_ok", 0.9)
             self.sean_pose, self.jay_pose = "shield", "angry"
             self.angry_on = True
+            self.slapped = False
         else:
-            self.nugget_here = False
+            self.nugget_here = False          # the nugget leaves the box in Jayvee's fist
+            self.grab = True
             self.sfx.play("s4_hit", 0.7)
-            self.sean_pose, self.jay_pose = "surprised", "grin"
+            self.sean_pose, self.jay_pose = "surprised", "nugget"
             self.shake = 0.3
 
     # ------------------------------------------------------------------ update
@@ -204,15 +294,16 @@ class DiningView(arcade.View):
         self.t += dt
         self.bar.update(dt)
         self.shake = max(0.0, self.shake - dt)
-        if self.shake > 0:
-            self.camera.position = (W / 2 + random.uniform(-8, 8), H / 2 + random.uniform(-8, 8))
-        else:
-            self.camera.position = (W / 2, H / 2)
+        self.fx.update(dt)
 
         kind = self.step["kind"]
         if kind == "pour":
             if self.t > 0.7 and self.cartons == "full":
                 self.cartons = "empty"
+            if self.cartons == "empty":
+                self.toss_t = max(0.0, self.t - 1.0)
+                if self.toss_t >= TOSS_T:
+                    self.cartons = "gone"
             self.pile_scale = ease_back((self.t - 0.6) / 0.6) if self.t > 0.6 else 0.0
             if self.t >= 1.9:
                 self._advance()
@@ -225,7 +316,7 @@ class DiningView(arcade.View):
                 self.sfx.play("character_eating_sound", 0.7)
                 self.ate += 1
             self.sean_pose = "fry" if int(self.t * 2) % 2 == 0 else "idle"
-            self.jay_pose = "idle" if int(self.t * 2) % 2 == 0 else "grin"
+            self.jay_pose = "idle" if int(self.t * 2) % 2 == 0 else "eat"     # opposite beat to Sean
             if self.t >= 4.3:
                 self.sean_pose = self.jay_pose = "idle"
                 self._advance()
@@ -235,50 +326,123 @@ class DiningView(arcade.View):
         if self.leaving:
             self.fade = min(255.0, self.fade + 420 * dt)
             if self.fade >= 255.0:
-                from fight_scene import FightView
-                self.window.show_view(FightView(self.handicap))
+                from vs_scene import VsView          # retro "VS" transition, then the fight
+                self.window.show_view(VsView(self.handicap))
         else:
             self.fade = max(0.0, self.fade - 420 * dt)
 
     def _update_qte(self, dt):
         self.qte_t += dt
-        if self.qte_phase == "prep":
-            self.lunge = lerp(0.0, 30.0, min(1.0, self.qte_t / QTE_PREP))
-            if self.qte_t >= QTE_PREP:
+        t = self.qte_t
+        nx, ny = self.nug_x, self.nug_y
+        wait = nx + SEAN_WAIT_DX
+        if self.qte_phase == "zoomin":
+            self.zoom_k = ease_out(t / QTE_ZOOM_IN)
+            self.jx = nx + HAND_START_DX
+            self.sx = lerp(wait - 250, wait, self.zoom_k)
+            if t >= QTE_ZOOM_IN:
                 self.qte_phase, self.qte_t = "window", 0.0
         elif self.qte_phase == "window":
-            self.lunge = lerp(30.0, 150.0, min(1.0, self.qte_t / QTE_WINDOW))
-            if self.qte_t >= QTE_WINDOW:
+            self.zoom_k = 1.0
+            p = min(1.0, t / QTE_WINDOW)
+            self.jx = lerp(nx + HAND_START_DX, nx, p ** 1.7)       # Jayvee's hand creeps in, faster at the end
+            self.sx = wait + math.sin(self.clock * 9) * 4          # Sean's palm twitches, ready
+            if t >= QTE_WINDOW:
                 self._qte_finish(False)
         elif self.qte_phase == "result":
-            self.lunge = lerp(self.lunge, 0.0 if self.qte_result else 60.0, min(1.0, dt * 6))
-            if self.qte_t >= QTE_RESULT:
+            self.zoom_k = 1.0
+            if self.qte_result:
+                self._update_slap(t, nx, ny)
+            else:
+                self._update_grab(t, nx, wait)
+            if t >= (QTE_PASS_T if self.qte_result else QTE_FAIL_T):
+                self.qte_phase, self.qte_t = "zoomout", 0.0
+        elif self.qte_phase == "zoomout":
+            self.zoom_k = 1.0 - ease_io(t / QTE_ZOOM_OUT)
+            if t >= QTE_ZOOM_OUT:
+                self.zoom_k = 0.0
                 self.qte_phase = None
+                self.grab = False
                 self.steps = self.steps[: self.i + 1] + (PASS_LINES if self.qte_result else FAIL_LINES)
                 self._advance()
 
+    def _update_slap(self, t, nx, ny):
+        """Sean's palm shoots out, meets Jayvee's fingertips, and Jayvee's hand is batted back off screen."""
+        contact = self.hit_x - JAY_FINGER_DX * HAND_SCALE - 6
+        if t < 0.10:
+            self.sx = lerp(self.sx0, contact, ease_out(t / 0.10))
+            self.jx = self.hit_x
+        else:
+            if not self.slapped:
+                self.slapped = True
+                self.shake = 0.3
+                self.fx.burst(contact + 30, ny, 26, [(255, 255, 255), (255, 236, 120), (255, 160, 60)],
+                              speed=(200, 700), size=(8, 18), gravity=200)
+                self.sfx.play("s4_hit", 0.9)
+            out = ease_in((t - 0.10) / 0.5)
+            self.jx = self.hit_x + out * 1100
+            self.sx = contact + min(40.0, (self.jx - self.hit_x) * 0.15)
+            if t > 0.65:
+                self.sx = (contact + 40.0) - ease_io((t - 0.65) / 0.5) * 700
+
+    def _update_grab(self, t, nx, wait):
+        """Jayvee's fist closes on the nugget and drags it off screen to the right; Sean's palm drops away."""
+        if t < 0.30:
+            self.jx = nx
+        else:
+            self.jx = nx + ease_in((t - 0.30) / 0.55) * 1100
+        self.sx = self.sx0 - ease_io((t - 0.35) / 0.6) * 650
+
     # ------------------------------------------------------------------ draw
+    def _apply_camera(self):
+        """World camera: eases from the full 1920x1080 view to a zoom on the nugget box."""
+        k = self.zoom_k
+        fx, fy = QTE_FOCUS
+        cx, cy = lerp(W / 2, fx, k), lerp(H / 2, fy, k)
+        if self.shake > 0:
+            amp = 8 * min(1.0, self.shake / 0.2) * (0.5 if k > 0 else 1.0)
+            cx, cy = cx + random.uniform(-amp, amp), cy + random.uniform(-amp, amp)
+        self.camera.zoom = lerp(1.0, QTE_ZOOM, k)
+        self.camera.position = (cx, cy)
+        self.camera.use()
+
+    def _screen_camera(self):
+        self.camera.zoom = 1.0
+        self.camera.position = (W / 2, H / 2)
+        self.camera.use()
+
     def on_draw(self):
         self.clear()
-        self.camera.use()
+        self._apply_camera()
         arcade.draw_texture_rect(self.bg, arcade.rect.LBWH(0, 0, W, H))
         ui.draw_gradient(0, 0, W, H, (24, 14, 8, 120), (24, 14, 8, 30))
         ui.draw_vignette()
-        if self.qte_phase in ("prep", "window"):
-            a = int(60 + 40 * math.sin(self.clock * 14))
-            arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (190, 20, 20, a))
+
+        self._draw_floor_shadows()
 
         breathe = math.sin(self.clock * 2.4) * 3
-        self.sean[SEAN_POSE[self.sean_pose]].draw(SEAN_X, SEAT_Y + breathe, SIT_SCALE)
-        self.jay[JAY_POSE[self.jay_pose]].draw(JAY_X + self.lunge * -1.0 + 0.0, SEAT_Y - breathe * 0.6, SIT_SCALE,
-                                              flip=True)
+        sp = self.sean[SEAN_POSE[self.sean_pose]]
+        jp = self.jay[JAY_POSE[self.jay_pose]]
+        # the newer sit_4 sprites were drawn on a bigger canvas: match their body height to the others
+        sp.draw(SEAN_X, SEAT_Y + breathe, SIT_SCALE * self.sean[0].body_h / sp.body_h)
+        if self.jay_pose == "nugget":
+            jp.draw(JAY_X + STAND_DX, SEAT_Y + 6 + breathe * 0.4, STAND_SCALE, flip=True)
+        else:
+            jp.draw(JAY_X, SEAT_Y - breathe * 0.6, SIT_SCALE * self.jay[0].body_h / jp.body_h, flip=True)
         if self.angry_on:
             k = 1.0 + 0.14 * math.sin(self.clock * 16)
-            self.angry.draw_center(JAY_X - 25 + random.uniform(-2, 2), SEAT_Y + 540, 1.9 * k)
+            self.angry.draw_center(JAY_X + ANGRY_OFFSET[0] + random.uniform(-1, 1), SEAT_Y + ANGRY_OFFSET[1], ANGRY_SCALE * k)
 
         self._draw_table()
         self._draw_props()
+        self._draw_hands()
+        self.fx.draw()
 
+        # ---- screen space (no zoom): tint, dialogue, QTE prompt, fade
+        self._screen_camera()
+        if self.qte_phase in ("zoomin", "window"):
+            a = int((22 + 14 * math.sin(self.clock * 14)) * (self.zoom_k if self.qte_phase == "zoomin" else 1.0))
+            arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (190, 20, 20, a))
         if self.step["kind"] == "say":
             self.bar.draw()
         elif self.step["kind"] == "qte":
@@ -286,69 +450,103 @@ class DiningView(arcade.View):
         if self.fade > 0:
             arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (0, 0, 0, int(self.fade)))
 
+    def _draw_hands(self):
+        if self.step["kind"] != "qte" or self.qte_phase is None:
+            return
+        alpha = 255 * min(1.0, self.zoom_k * 1.8)
+        if alpha <= 0:
+            return
+        y = self.nug_y
+        self.hand_sean.draw(self.sx, y + 4, HAND_SCALE, alpha)
+        if self.grab:
+            pop = 1.0 + 0.14 * max(0.0, 1 - self.qte_t / 0.18) if self.qte_phase == "result" else 1.0
+            self.hand_grab.draw(self.jx, y, HAND_SCALE * pop, alpha)
+        else:
+            self.hand_open.draw(self.jx, y, HAND_SCALE, alpha)
+
+    def _draw_floor_shadows(self):
+        """Contact shadows so the chairs and the table base sit on the floor (drawn under everything)."""
+        for x in (SEAN_X, JAY_X):
+            arcade.draw_ellipse_filled(x, SEAT_Y + 4, 400, 64, (12, 6, 2, 70))
+            arcade.draw_ellipse_filled(x, SEAT_Y + 4, 270, 40, (12, 6, 2, 95))
+        # soft shadow the table top throws on the floor + a tight one under the base
+        arcade.draw_ellipse_filled(TABLE_X, FLOOR_Y + 16, 520, 80, (12, 6, 2, 60))
+        arcade.draw_ellipse_filled(TABLE_X, FLOOR_Y + 4, 330, 46, (12, 6, 2, 110))
+
     def _draw_table(self):
-        x, y, w, h = TABLE
-        # soft shadow under the edge, then a slim wooden slab
-        arcade.draw_ellipse_filled(x + w / 2, y - 6, w - 40, 26, (20, 10, 4, 70))
-        ui.draw_panel(x, y, w, h, radius=14, top=(206, 152, 94, 255), bottom=(150, 102, 58, 255),
-                      border=(86, 52, 28, 255), border_w=4, pad=18)
-        arcade.draw_lbwh_rectangle_filled(x + 14, y + h - 14, w - 28, 5, (236, 196, 140, 190))
+        self.table.draw(TABLE_X, FLOOR_Y, TABLE_SCALE)
 
     def _shadow(self, x, y, w):
         arcade.draw_ellipse_filled(x, y, w, w * 0.16, (30, 16, 8, 90))
 
+    def _surface_y(self, d: float) -> float:
+        """Table-top height for a depth d: 0 = front edge, 1 = back edge."""
+        return lerp(SURF_FRONT, SURF_BACK, d)
+
     def _draw_props(self):
-        base = TABLE_TOP - 6
-        # each person's own food
-        for x, sc in ((SEAN_X - 95, 0.30), (JAY_X + 55, 0.30)):
-            self._shadow(x, base - 2, 150)
-            self.burger.draw(x, base, sc)
-        for x in (SEAN_X + 75, JAY_X + 175):
-            self._shadow(x, base - 2, 60)
-            self.drink.draw(x, base, 0.24)
+        """Everything standing on the table top, drawn back row first so the front items overlap them."""
+        items = []                                   # (depth, draw function)
+
+        def add(d, x, im, scale, shadow_w, **kw):
+            y = self._surface_y(d) - 4 + kw.pop("dy", 0.0)
+            def f(im=im, x=x, y=y, scale=scale, kw=kw, sw=shadow_w):
+                if sw:
+                    self._shadow(x, y - 2, sw)
+                im.draw(x, y, scale, **kw)
+            items.append((d, f))
+
+        # each person's own meal: burger in front, drink behind it, fries carton at the back (like a meal set)
+        add(0.10, SEAN_MEAL_X, self.burger, 0.26, 130)
+        add(0.72, SEAN_DRINK_X, self.drink, 0.21, 52)
+        add(0.10, JAY_MEAL_X, self.burger, 0.26, 130)
+        add(0.72, JAY_DRINK_X, self.drink, 0.21, 52)
         if self.nugget_here:
-            self._shadow(SEAN_X + 195, base - 4, 150)
-            self.nuggets.draw(SEAN_X + 195, base - 6, 0.46)
-        # shared tray with fries
-        self._shadow(CENTER_X, base - 2, 300)
-        self.tray.draw(CENTER_X, base, 0.62)
+            add(NUGGET_D, NUGGET_X, self.nuggets, 0.38, 125)
+        # shared tray in the middle
+        add(TRAY_D, TRAY_X, self.tray, TRAY_SCALE, 340)
         if self.pile_scale > 0:
-            self.pile.draw(CENTER_X, base + 8, 125 / self.pile.body_h * self.pile_scale)
+            add(TRAY_D - 0.02, TRAY_X, self.pile, 112 / self.pile.body_h * self.pile_scale, 0, dy=PILE_LIFT)
         if self.fry_left and self.pile_scale == 0:
-            self.fry.draw(CENTER_X + 6, base + 10, 52 / self.fry.body_h, angle=-18)
+            # the single left-over fry lies flat on the tray (rotated about its centre, so draw_center)
+            fy = self._surface_y(TRAY_D) + FRY_LIE_Y
+            items.append((TRAY_D - 0.02, lambda fy=fy: self.fry.draw_center(
+                TRAY_X + FRY_LIE_DX, fy, 60 / self.fry.body_h, angle=FRY_LIE_ANGLE)))
+        # fries cartons: full until poured, then tossed away off screen
         if self.cartons == "full":
-            for dx in (-215, 215):
-                self._shadow(CENTER_X + dx, base - 2, 110)
-                self.carton_full.draw(CENTER_X + dx, base, 0.31)
-        else:
-            self.carton_empty.draw(CENTER_X - 215, base - 2, 0.62, angle=18)
-            self.carton_empty.draw(CENTER_X + 215, base - 2, 0.62, angle=-18)
+            add(0.78, SEAN_CARTON_X, self.carton_full, 0.27, 90)
+            add(0.78, JAY_CARTON_X, self.carton_full, 0.27, 90)
+        elif self.cartons == "empty":
+            ct = self.toss_t
+            for x0, d in ((SEAN_CARTON_X, -1), (JAY_CARTON_X, 1)):
+                y0 = self._surface_y(0.78) - 4
+                if ct <= 0:
+                    add(0.78, x0, self.carton_empty, 0.53, 90, angle=-18 * d)
+                else:
+                    x = x0 + d * TOSS_VX * ct
+                    y = y0 + TOSS_VY * ct - 0.5 * TOSS_G * ct * ct
+                    items.append((2.0, lambda x=x, y=y, d=d, ct=ct:
+                                  self.carton_empty.draw(x, y, 0.53, angle=-18 * d + d * 900 * ct)))
+        for _, f in sorted(items, key=lambda it: -it[0]):
+            f()
 
     def _draw_qte(self):
+        """Screen-space QTE UI: just a small SPACEBAR prompt with a shrinking ring, then the result word."""
         ph = self.qte_phase
-        if ph == "prep":
-            p = ease_back(self.qte_t / 0.35)
-            self.vs.draw_center(W / 2, H / 2 + 120, 1.5 * p, 255, 0)
-        if ph in ("prep", "window"):
-            self.qte_title.text = "QTE!"
-            self.qte_title.color = (255, 236, 120)
-            self.qte_title.draw()
-            self.qte_sub.draw()
-        if ph == "window":
-            frac = 1.0 - self.qte_t / QTE_WINDOW
-            cx, cy = W / 2, 690.0
-            pulse = 1 + 0.05 * math.sin(self.clock * 18)
-            arcade.draw_circle_filled(cx, cy, 168, (10, 12, 24, 215))
-            arcade.draw_arc_outline(cx, cy, 340 * pulse, 340 * pulse, (255, 214, 60, 255), 0, 360 * frac, 12) \
-                if hasattr(arcade, "draw_arc_outline") else arcade.draw_circle_outline(cx, cy, 170 * frac + 20, ui.GOLD, 10)
-            tex, tw = ui.key_cap("SPACEBAR", 78)
-            arcade.draw_texture_rect(tex, arcade.rect.XYWH(cx, cy + 8, tex.width * 1.0, tex.height * 1.0))
-            hand = abs(math.sin(self.clock * 9)) * 18
-            arcade.draw_triangle_filled(cx - 22, cy - 66 - hand, cx + 22, cy - 66 - hand, cx, cy - 98 - hand, ui.GOLD)
+        if ph in ("zoomin", "window"):
+            frac = 1.0 if ph == "zoomin" else 1.0 - self.qte_t / QTE_WINDOW
+            cx, cy = W / 2, 175.0
+            pulse = 1 + 0.04 * math.sin(self.clock * 18)
+            vis = self.zoom_k
+            arcade.draw_circle_filled(cx, cy, 112, (10, 12, 24, int(215 * vis)))
+            if frac > 0:
+                arcade.draw_arc_outline(cx, cy, 228 * pulse, 228 * pulse, (255, 214, 60, int(255 * vis)), 0, 360 * frac, 10)
+            tex, tw = ui.key_cap("SPACEBAR", 62)
+            arcade.draw_texture_rect(tex, arcade.rect.XYWH(cx, cy, tex.width, tex.height), alpha=int(255 * vis))
         elif ph == "result":
             p = ease_back(self.qte_t / 0.3)
             ok = self.qte_result
-            self.result_txt.text = "BLOCKED!" if ok else "TOO SLOW!"
+            # self.result_txt.text = "BLOCKED!" if ok else "TOO SLOW!"
             self.result_txt.color = (120, 235, 140) if ok else (255, 90, 70)
-            self.result_txt.font_size = 96 * max(0.05, p)
+            self.result_txt.font_size = 84 * max(0.05, p)
+            self.result_txt.y = H - 160
             self.result_txt.draw()

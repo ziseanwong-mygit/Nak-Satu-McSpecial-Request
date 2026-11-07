@@ -89,6 +89,19 @@ def clang(base=1180, dur=0.45):
     return mix(*parts, (band(noise(0.05, 60), 2500, 12000), 0.8))
 
 
+def splash(dur=0.55):
+    """Liquid splash: a burst of filtered noise, a few rising bubble blips and a falling drip."""
+    n = int(SR * dur)
+    body = band(noise(0.5, 7, 0.004), 900, 9000)
+    bub = np.zeros(n)
+    for d, f in ((0.03, 420), (0.08, 610), (0.13, 520), (0.20, 760), (0.28, 640), (0.36, 900)):
+        s = sine(np.linspace(f, f * 1.9, int(SR * 0.07)), 0.07, decay=45) * 0.5
+        a = int(d * SR)
+        bub[a:a + len(s)] += s[: n - a]
+    drip = sine(np.linspace(900, 300, int(SR * 0.2)), 0.2, decay=14) * 0.35
+    return mix((body, 0.9), (bub, 0.8), (drip, 0.5), length=n)
+
+
 def build():
     # tray blocks an item
     save("tray_block_sound.wav", clang())
@@ -152,6 +165,8 @@ def build():
     loop[:fade] *= np.linspace(0, 1, fade)
     loop[-fade:] *= np.linspace(1, 0, fade)
     save("crowd_background_noise.wav", loop, 0.45)
+    # soda cup bursting (new): liquid splash
+    save("s4_splash.wav", splash(), 0.9)
 
 
 if __name__ == "__main__":

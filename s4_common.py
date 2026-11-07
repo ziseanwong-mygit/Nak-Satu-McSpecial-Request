@@ -52,6 +52,11 @@ def lerp(a, b, t):
 _IMG = {}
 
 
+def _col(c):
+    """Tuples -> arcade Color (draw_texture_rect needs a Color object)."""
+    return arcade.color.WHITE if not c else arcade.types.Color(*c[:3], c[3] if len(c) > 3 else 255)
+
+
 class Img:
     """Transparent PNG with a feet anchor.  draw(x, y) puts the feet (lowest opaque point) at (x, y)."""
 
@@ -78,12 +83,12 @@ class Img:
             ax = self.w - 1 - ax
         rect = arcade.rect.LBWH(x - ax * scale, y - ay * scale, self.w * scale, self.h * scale)
         arcade.draw_texture_rect(self.tex_flip if flip else self.tex, rect,
-                                 color=tint if tint else arcade.color.WHITE, angle=angle, alpha=int(alpha))
+                                 color=_col(tint), angle=angle, alpha=int(alpha))
 
     def draw_center(self, cx, cy, scale=1.0, alpha=255, angle=0.0, flip=False, tint=None):
         arcade.draw_texture_rect(self.tex_flip if flip else self.tex,
                                  arcade.rect.XYWH(cx, cy, self.w * scale, self.h * scale),
-                                 color=tint if tint else arcade.color.WHITE, angle=angle, alpha=int(alpha))
+                                 color=_col(tint), angle=angle, alpha=int(alpha))
 
     def hand(self, flip=False, scale=1.0):
         """Offset (dx, dy) of the far-right point from the feet; mirrored when flipped."""

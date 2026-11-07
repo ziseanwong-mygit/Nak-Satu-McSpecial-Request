@@ -4,6 +4,7 @@ Runs Scene 4 on its own (no need to play through scenes 1-3 first).
     python s4_demo.py            dining scene -> QTE -> fight -> result   (the real flow)
     python s4_demo.py fight      jump straight into the fight
     python s4_demo.py fight half fight, starting at half health (as after a failed QTE)
+    python s4_demo.py vs         the VS transition (add "half" for the handicap note)
     python s4_demo.py win        the win screen
     python s4_demo.py lose       the game-over screen
 
@@ -29,7 +30,10 @@ def main():
     args = sys.argv[1:]
     window = GameWindow(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE, fullscreen="--window" not in args)
     which = args[0] if args and not args[0].startswith("--") else "dining"
-    if which == "fight":
+    if which == "vs":
+        from vs_scene import VsView
+        window.show_view(VsView(handicap="half" in args))
+    elif which == "fight":
         from fight_scene import FightView
         window.show_view(FightView(handicap="half" in args))
     elif which == "win":

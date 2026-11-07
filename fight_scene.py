@@ -5,7 +5,7 @@ How it plays (matches the pre-production report):
   * Jayvee throws restaurant items at Sean across the checkered floor.  Sean holds a red tray and the
     player moves it UP / DOWN between three heights (W / S or the arrow keys) to deflect each item.
   * Deflecting an item prevents damage and charges the Super Meter; a missed item costs health.
-  * Extra: TRAY BASH (Z).  Pressed just as an item arrives it is a PARRY - the item is sent back at Jayvee
+  * Extra: TRAY BASH (F).  Pressed just as an item arrives it is a PARRY - the item is sent back at Jayvee
     for a big meter gain.  Pressed with nothing coming it whiffs and leaves the tray lowered for a moment.
   * The meter drains slowly if the player stops making plays.  At 100 an aura appears; SPACE then launches
     the "McD-Chair Slam" ultimate which is the only thing that can finish Jayvee.
@@ -31,26 +31,35 @@ W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 # ------------------------------------------------------------------ tuning
 FIGHT_SECONDS = 60.0         # round timer
 SEAN_MAX_HP = 100.0
-HANDICAP_HP = 50.0           # Sean's health when the QTE was failed
+HANDICAP_HP = 65.0           # Sean's health when the QTE was failed
 HIT_DAMAGE = 10.0            # health lost when an item gets through
 METER_MAX = 100.0
-BLOCK_METER = 5.0            # normal tray block
-PARRY_METER = 15.0           # well-timed tray bash
+BLOCK_METER = 6.0            # normal tray block
+PARRY_METER = 11.0           # well-timed tray bash
 HIT_METER_LOSS = 10.0        # meter lost when Sean is hit
 METER_DECAY = 3.0            # per second ...
 METER_DECAY_DELAY = 2.0      # ... once this many seconds pass without a block / parry
 JAY_REFLECT_DAMAGE = 8.0     # damage to Jayvee from a reflected item
 JAY_FLOOR = 20.0             # reflected items cannot take Jayvee below this %, only the ultimate can
-THROW_GAP_START = 1.35       # seconds between throws at the start of the round ...
-THROW_GAP_END = 0.85         # ... and at the end
-ITEM_SPEED = (360.0, 480.0)  # px/s; ramps up by +35% over the round
+THROW_GAP_START = 1.15       # seconds between throws at the start of the round ...
+THROW_GAP_END = 0.60         # ... and at the end
+ITEM_SPEED = (900.0, 1160.0) # px/s (fast, because the fighters are far apart); ramps up by +45% over the round
+SPEED_RAMP = 0.45
+WIND_UP = 0.20               # Jayvee's throw telegraph (seconds)
+LANE_COOLDOWN = 0.13         # seconds before the tray can change height again
+DOUBLE_FROM = 0.45           # round progress after which Jayvee may throw two items in a row ...
+DOUBLE_CHANCE = 0.5          # ... with this chance, the second one in a different lane
+DOUBLE_DELAY = 0.40          # seconds between the two items of a double throw
+HEAVY_CHIP = 5.0             # heavy (red-ringed) items punch through a plain block for this much damage;
+                             # only a PARRY stops them cleanly
 PARRY_WINDOW = 0.18          # how long a tray bash can parry
-PARRY_REACH = 210.0          # an item this close (px) to the tray can be parried
+PARRY_REACH = 260.0          # an item this close (px) to the tray can be parried
 BASH_COOLDOWN = 0.55         # tray is lowered (can't block) after a whiffed bash
 LANE_REPEAT = 0.0            # (taps only)
 
 # ------------------------------------------------------------------ layout
-SEAN_X, JAY_X, GROUND_Y = 620.0, 1330.0, 120.0
+SEAN_X, JAY_X, GROUND_Y = 260.0, 1660.0, 120.0      # fighters stand almost at the screen edges
+CHAIR_FLIGHT = 0.55                                # seconds the thrown chair takes to reach Jayvee
 FIGHT_SCALE = 1.75
 LANE_Y = (GROUND_Y + 125, GROUND_Y + 235, GROUND_Y + 365)        # tray centre: low, middle, high
 HIT_X = SEAN_X + 150.0
@@ -58,8 +67,8 @@ JAY_HIT_X = JAY_X - 130.0
 
 INTRO, PLAY, ULT, LOSE = range(4)
 
-# items Jayvee throws: (image, scale, spin deg/s)
-ITEMS = (("soda_pixel", 1.05, 380.0), ("trash_burger", 0.62, -300.0), ("trash_bottle", 0.42, 520.0))
+# items Jayvee throws: (image, scale, spin deg/s, heavy)
+ITEMS = (("soda_pixel", 1.05, 380.0, True), ("trash_burger", 0.62, -300.0, False), ("trash_bottle", 0.42, 520.0, False))
 
 
 class FightView(arcade.View):
@@ -67,7 +76,7 @@ class FightView(arcade.View):
         super().__init__()
         self.camera = make_camera()
         self.handicap = handicap
-        self.bg = arcade.Texture(Image.open(os.path.join(S4_DIR, "bg_fight.jpg")).convert("RGBA"))
+        self.bg = arcade.Texture(Image.open(os.path.join(S4_DIR, "bg_fight.jpeg")).convert("RGBA"))
 
         # sprites -------------------------------------------------------------------------
         self.s_tray = [img(f"sean_tray_{i}") for i in range(8)]
@@ -84,7 +93,7 @@ class FightView(arcade.View):
         self.portraits = {"sean": self._portrait(self.s_fight[0]), "jayvee": self._portrait(self.j[0])}
 
         self.sfx = Sfx("tray_block_sound.wav", "s4_parry.wav", "s4_throw.wav", "s4_hit.wav", "s4_whiff.wav",
-                       "s4_meter_full.wav", "chair_smash_sound.wav", "s4_ko.wav", "s4_round.wav", "phonk_menu.wav")
+                       "s4_meter_full.wav", "s4_splash.wav", "chair_smash_sound.wav", "s4_ko.wav", "s4_round.wav", "phonk_menu.wav")
         self.music = None
 
         # state ---------------------------------------------------------------------------
@@ -108,6 +117,8 @@ class FightView(arcade.View):
         self.bash_t = 0.0              # >0 while a bash can still parry
         self.bash_hit = False
         self.bash_cd = 0.0
+        self.lane_cd = 0.0
+        self.pending = None            # second item of a double throw: [delay left, item spec]
         self.sean_hurt = 0.0
         self.sean_block = 0.0
         self.jay_hurt = 0.0
@@ -128,22 +139,22 @@ class FightView(arcade.View):
 
         self.timer_txt = arcade.Text("60", W / 2, H - 112, ui.WHITE, font_size=58, font_name=FONT_BOLD,
                                      anchor_x="center", anchor_y="center")
-        self.timer_lbl = arcade.Text("TIME", W / 2, H - 60, ui.GOLD, font_size=14, font_name=FONT_BOLD,
+        self.timer_lbl = arcade.Text("TIME", W / 2, H - 62, ui.GOLD, font_size=20, font_name=FONT_BOLD,
                                      anchor_x="center", anchor_y="center")
-        self.name_sean = arcade.Text("SEAN", 190, H - 176, ui.WHITE, font_size=17, font_name=FONT_BOLD)
-        self.name_jay = arcade.Text("JAYVEE", W - 190, H - 176, ui.WHITE, font_size=17, font_name=FONT_BOLD,
+        self.name_sean = arcade.Text("SEAN", 190, H - 172, ui.WHITE, font_size=24, anchor_y="center", font_name=FONT_BOLD)
+        self.name_jay = arcade.Text("JAYVEE", W - 190, H - 172, ui.WHITE, font_size=24, anchor_y="center", font_name=FONT_BOLD,
                                     anchor_x="right")
-        self.meter_lbl = arcade.Text("SUPER METER", 648, H - 203, ui.GOLD, font_size=13, font_name=FONT_BOLD,
+        self.meter_lbl = arcade.Text("SUPER METER", 648, H - 213, ui.GOLD, font_size=19, font_name=FONT_BOLD,
                                      anchor_y="center")
-        self.press_txt = arcade.Text("PRESS  [SPACE]", SEAN_X + 40, GROUND_Y + 560, (255, 236, 120), font_size=34,
+        self.press_txt = arcade.Text("PRESS  [SPACE]", SEAN_X + 40, GROUND_Y + 640, (255, 236, 120), font_size=40,
                                      font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
-        self.note_txt = arcade.Text("The nugget is gone!  Sean starts at half health.", W / 2, H - 238,
-                                    (255, 214, 140), font_size=22, font_name=FONT_BOLD, anchor_x="center",
+        self.note_txt = arcade.Text("The nugget is gone!  Sean starts with less health.", W / 2, H - 290,
+                                    (255, 214, 140), font_size=24, font_name=FONT_BOLD, anchor_x="center",
                                     anchor_y="center")
         self.over_txt = arcade.Text("TIME UP!", W / 2, H / 2 + 40, (255, 90, 70), font_size=110, font_name=FONT_BOLD,
                                     anchor_x="center", anchor_y="center")
-        self.hints = [(["W", "S"], "Tray up / down"), (["Z"], "Tray bash (parry)"), (["Space"], "Super (meter full)")]
-        self.hint_txt = [arcade.Text(c, 0, 0, ui.MUTED, font_size=15, font_name=FONT, anchor_y="center")
+        self.hints = [(["W", "S"], "Tray up / down"), (["F"], "Bash: parry red items"), (["Space"], "Super (meter full)")]
+        self.hint_txt = [arcade.Text(c, 0, 0, ui.MUTED, font_size=22, font_name=FONT, anchor_y="center")
                          for _, c in self.hints]
 
     # ------------------------------------------------------------------ setup helpers
@@ -191,11 +202,13 @@ class FightView(arcade.View):
             return
         if self.state != PLAY:
             return
-        if symbol in (arcade.key.W, arcade.key.UP):
-            self.lane = min(2, self.lane + 1)
-        elif symbol in (arcade.key.S, arcade.key.DOWN):
-            self.lane = max(0, self.lane - 1)
-        elif symbol in (arcade.key.Z, arcade.key.X, arcade.key.J):
+        if symbol in (arcade.key.W, arcade.key.UP, arcade.key.S, arcade.key.DOWN):
+            step = 1 if symbol in (arcade.key.W, arcade.key.UP) else -1
+            new = max(0, min(2, self.lane + step))
+            if new != self.lane and self.lane_cd <= 0:
+                self.lane = new
+                self.lane_cd = LANE_COOLDOWN
+        elif symbol == arcade.key.F:
             self._bash()
         elif symbol == arcade.key.SPACE and self.ready:
             self._start_ultimate()
@@ -220,13 +233,31 @@ class FightView(arcade.View):
             self.max_banner_t = 1.2
             self.sfx.play("s4_meter_full", 0.8)
 
+    def _hit_sound(self, item, vol):
+        """Soda cups burst with a liquid splash; everything else is a plain thud."""
+        if item.get("heavy"):
+            self.sfx.play("s4_splash", min(1.0, vol + 0.15))
+            self.sfx.play("s4_hit", vol * 0.4)
+        else:
+            self.sfx.play("s4_hit", vol)
+
     def _sean_hit(self, item):
         self.sean_hp = max(0.0, self.sean_hp - HIT_DAMAGE)
         self._add_meter(-HIT_METER_LOSS)
         self.sean_hurt = 0.35
         self.shake, self.shake_amp = 0.2, 9
         self.splashes.append([item["x"], item["y"], 0.0, 0.9])
-        self.sfx.play("s4_hit", 0.8)
+        self._hit_sound(item, 0.8)
+        if self.sean_hp <= 0 and self.state == PLAY:
+            self._lose("hp")
+
+    def _chip(self, item):
+        """A heavy item smashes through a plain tray block: small damage, no meter, must be parried instead."""
+        self.sean_hp = max(0.0, self.sean_hp - HEAVY_CHIP)
+        self.sean_hurt = 0.2
+        self.shake, self.shake_amp = 0.12, 5
+        self.splashes.append([item["x"], item["y"], 0.0, 0.7])
+        self._hit_sound(item, 0.55)
         if self.sean_hp <= 0 and self.state == PLAY:
             self._lose("hp")
 
@@ -253,6 +284,7 @@ class FightView(arcade.View):
         self.state_t = 0.0
         self.lose_kind = kind
         self.items.clear()
+        self.pending = None
         self.jay_laugh = 99.0
         self.sfx.play("s4_ko", 0.8)
 
@@ -265,6 +297,7 @@ class FightView(arcade.View):
             self.fx.burst(it["x"], it["y"], 6, [(255, 255, 255)], speed=(80, 260))
         self.items.clear()
         self.throw_phase = None
+        self.pending = None
         self.sfx.play("s4_meter_full", 0.6)
 
     # ------------------------------------------------------------------ update
@@ -314,6 +347,7 @@ class FightView(arcade.View):
         self.time_left -= dt
         progress = 1.0 - max(0.0, self.time_left) / FIGHT_SECONDS
         self.bash_cd = max(0.0, self.bash_cd - dt)
+        self.lane_cd = max(0.0, self.lane_cd - dt)
 
         # tray bash window: ends with a whiff if nothing was parried
         if self.bash_t > 0:
@@ -342,6 +376,12 @@ class FightView(arcade.View):
             self._lose("time")
 
     def _update_thrower(self, dt: float, progress: float):
+        if self.pending:
+            self.pending[0] -= dt
+            if self.pending[0] <= 0:
+                spec = self.pending[1]
+                self.pending = None
+                self._spawn_item(spec, progress)
         if self.throw_phase:
             name, left, spec = self.throw_phase
             left -= dt
@@ -362,17 +402,20 @@ class FightView(arcade.View):
                 lane = random.randint(0, 2)
             self.last_lanes.append(lane)
             spec = (random.choice(ITEMS), lane)
-            self.throw_phase = ("wind", 0.24, spec)
+            if progress >= DOUBLE_FROM and random.random() < DOUBLE_CHANCE:
+                other = random.choice([l for l in range(3) if l != lane])
+                self.pending = [WIND_UP + DOUBLE_DELAY, (random.choice(ITEMS), other)]
+            self.throw_phase = ("wind", WIND_UP, spec)
             self.throw_timer = lerp(THROW_GAP_START, THROW_GAP_END, progress)
             self.sfx.play("s4_throw", 0.55)
 
     def _spawn_item(self, spec, progress: float):
-        (name, scale, spin), lane = spec
+        (name, scale, spin, heavy), lane = spec
         hx, hy = self.j[2].hand(flip=True, scale=FIGHT_SCALE)
         x0, y0 = JAY_X + hx, GROUND_Y + hy
-        speed = lerp(*ITEM_SPEED, random.random()) * (1.0 + 0.35 * progress)
+        speed = lerp(*ITEM_SPEED, random.random()) * (1.0 + SPEED_RAMP * progress)
         self.items.append({"img": img(name), "scale": scale, "spin": spin, "angle": 0.0, "x": x0, "y": y0,
-                           "x0": x0, "y0": y0, "lane": lane, "vx": -speed, "speed": speed, "state": "in"})
+                           "x0": x0, "y0": y0, "lane": lane, "vx": -speed, "speed": speed, "state": "in", "heavy": heavy})
 
     def _update_items(self, dt: float):
         keep = []
@@ -389,7 +432,10 @@ class FightView(arcade.View):
                     self._parry(it)
                 elif dx <= 0:
                     if on_lane and self.bash_cd <= 0:
-                        self._block(it)
+                        if it["heavy"]:
+                            self._chip(it)
+                        else:
+                            self._block(it)
                     else:
                         self._sean_hit(it)
                     continue
@@ -398,7 +444,7 @@ class FightView(arcade.View):
                     self.jay_hp = max(JAY_FLOOR, self.jay_hp - JAY_REFLECT_DAMAGE)
                     self.jay_hurt = 0.35
                     self.splashes.append([it["x"], it["y"], 0.0, 0.9])
-                    self.sfx.play("s4_hit", 0.6)
+                    self._hit_sound(it, 0.6)
                     self.shake, self.shake_amp = 0.12, 5
                     continue
             keep.append(it)
@@ -413,7 +459,7 @@ class FightView(arcade.View):
         if self.ult_chair is not None and self.jay_fly is None:
             c = self.ult_chair
             c["t"] += dt
-            if c["t"] >= 0.4:
+            if c["t"] >= CHAIR_FLIGHT:
                 self._ult_impact()
         if self.jay_fly is not None:
             f = self.jay_fly
@@ -531,9 +577,16 @@ class FightView(arcade.View):
     # --- items
     def _draw_items(self):
         for it in self.items:
+            r = max(it["img"].w, it["img"].h) * it["scale"] * 0.5
+            arcade.draw_circle_filled(it["x"], it["y"], r, (10, 8, 20, 120))
+            if it["heavy"] and it["state"] == "in":
+                pulse = 1.0 + 0.08 * math.sin(self.t * 16)
+                arcade.draw_circle_outline(it["x"], it["y"], r * 1.15 * pulse, (255, 70, 60, 235), 6)
+            else:
+                arcade.draw_circle_outline(it["x"], it["y"], r, (255, 255, 255, 150), 3)
             it["img"].draw_center(it["x"], it["y"], it["scale"], 255, it["angle"])
         # lane marker for the nearest incoming item
-        near = [it for it in self.items if it["state"] == "in" and it["x"] - HIT_X < 520]
+        near = [it for it in self.items if it["state"] == "in" and it["x"] - HIT_X < 420]
         if near and self.state == PLAY:
             it = min(near, key=lambda i: i["x"])
             ly = LANE_Y[it["lane"]]
@@ -544,7 +597,7 @@ class FightView(arcade.View):
         c = self.ult_chair
         if not c:
             return
-        p = min(1.0, c["t"] / 0.4)
+        p = min(1.0, c["t"] / CHAIR_FLIGHT)
         for g in range(4):
             q = max(0.0, p - g * 0.06)
             x = lerp(c["x0"], JAY_HIT_X, q)
@@ -595,11 +648,14 @@ class FightView(arcade.View):
         bar_w = self.hud_tex.w * s
         self._draw_bar(190, H - 150, s, self.sean_hp / 100.0, False)
         self._draw_bar(W - 190 - bar_w, H - 150, s, self.jay_hp / 100.0, True)
-        self.name_sean.draw()
-        self.name_jay.draw()
+        for t in (self.name_sean, self.name_jay):
+            tx = t.x if t.anchor_x == "left" else t.x - t.content_width
+            ui.draw_panel(tx - 14, t.y - 21, t.content_width + 28, 42, radius=21, top=(10, 12, 24, 215),
+                          bottom=(10, 12, 24, 215), shadow=False, pad=2)
+            t.draw()
 
         # super meter
-        mx, my, mw, mh = 232, H - 214, 392, 22
+        mx, my, mw, mh = 232, H - 226, 392, 22
         arcade.draw_lbwh_rectangle_filled(mx - 3, my - 3, mw + 6, mh + 6, (10, 10, 20, 235))
         frac = self.meter / METER_MAX
         if frac > 0:
@@ -607,9 +663,11 @@ class FightView(arcade.View):
                 else ((255, 214, 70, 255), (240, 128, 24, 255))
             ui.draw_gradient(mx, my, mw * frac, mh, top, bot)
         arcade.draw_lbwh_rectangle_outline(mx - 3, my - 3, mw + 6, mh + 6, (255, 255, 255, 120), 2)
-        bolt = [(196, H - 196), (222, H - 196), (210, H - 206), (230, H - 206), (190, H - 228), (200, H - 210),
-                (184, H - 210)]
+        bolt = [(196, H - 208), (222, H - 208), (210, H - 218), (230, H - 218), (190, H - 240), (200, H - 222),
+                (184, H - 222)]
         arcade.draw_polygon_filled(bolt, (255, 214, 60, 255))
+        ui.draw_panel(self.meter_lbl.x - 14, self.meter_lbl.y - 21, self.meter_lbl.content_width + 28, 42, radius=21,
+                      top=(10, 12, 24, 215), bottom=(10, 12, 24, 215), shadow=False, pad=2)
         self.meter_lbl.draw()
 
         # timer
@@ -624,29 +682,34 @@ class FightView(arcade.View):
         if self.handicap and self.state in (INTRO, PLAY) and self.t < 4.5:
             self.note_txt.draw()
         if self.ready and self.state == PLAY:
-            self.press_txt.color = (255, 236, 120, int(170 + 85 * math.sin(self.t * 10)))
+            cx, cy = SEAN_X + 20, GROUND_Y + 640 + math.sin(self.t * 6) * 6
+            ui.draw_pill(cx, cy, 420, 80, (22, 26, 48, 245), (8, 10, 22, 245), border=ui.GOLD + (255,),
+                         glow=(255, 200, 40, 140), border_w=4)
+            self.press_txt.x, self.press_txt.y = cx, cy
+            self.press_txt.color = (255, 236, 120, int(215 + 40 * math.sin(self.t * 10)))
             self.press_txt.draw()
         self._draw_hints()
 
     def _draw_hints(self):
         items, total = [], 0
         for (caps, _), txt in zip(self.hints, self.hint_txt):
-            cap_w = sum(ui.key_cap(c)[1] + 6 for c in caps)
+            cap_w = sum(ui.key_cap(c, 44)[1] + 8 for c in caps)
             items.append((caps, txt, cap_w))
-            total += cap_w + 10 + txt.content_width + 44
-        total -= 44
+            total += cap_w + 12 + txt.content_width + 56
+        total -= 56
         x = (W - total) / 2
-        ui.draw_panel(x - 36, 12, total + 72, 56, radius=28, top=(18, 22, 38, 215), bottom=(10, 12, 24, 215),
+        cy = 58
+        ui.draw_panel(x - 40, cy - 38, total + 80, 76, radius=38, top=(18, 22, 38, 215), bottom=(10, 12, 24, 215),
                       border=(255, 255, 255, 40), border_w=1, pad=14)
         for caps, txt, cap_w in items:
             for c in caps:
-                tex, cw = ui.key_cap(c)
-                arcade.draw_texture_rect(tex, arcade.rect.LBWH(x, 36 - tex.height / 2 + 3, tex.width, tex.height))
-                x += cw + 6
+                tex, cw = ui.key_cap(c, 44)
+                arcade.draw_texture_rect(tex, arcade.rect.LBWH(x, cy - tex.height / 2 + 3, tex.width, tex.height))
+                x += cw + 8
             x += 4
-            txt.x, txt.y = x, 40
+            txt.x, txt.y = x, cy
             txt.draw()
-            x += txt.content_width + 44
+            x += txt.content_width + 56
 
     # --- banners / transitions
     def _pop(self, im, cx, cy, t, width, hold=0.9, out=0.35):
