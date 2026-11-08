@@ -1,0 +1,9 @@
+{
+  "_note": "Engine-demo lines only. The real script (docs/04, verbatim) is loaded here when the scenes are built.",
+  "demo.s1": [{"s": "Narrator", "t": "And here comes our hero..."}, {"s": "Jayvee", "t": "I'm starving!"}],
+  "demo.s2": [{"s": "Xue Xian", "t": "Please help me!"}],
+  "demo.s3": [{"s": "Boss", "t": "Three orders at once!"}],
+  "demo.s4": [{"s": "Sean", "t": "One special request."}],
+  "demo.s5": [{"s": "Narrator", "t": "Mind the wet floor!"}],
+  "demo.s6": [{"s": "Joshua", "t": "Hmm. Interesting."}]
+}

@@ -1,0 +1,14 @@
+CLAUDE.md
+docs/*
+prompts/*
+__pycache__/
+*.pyc
+.cache/
+logs/
+recordings/
+
+__pycache__/
+*.pyc
+.cache/
+logs/
+recordings/
