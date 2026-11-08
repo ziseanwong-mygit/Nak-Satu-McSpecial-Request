@@ -136,3 +136,23 @@ DEMO_GAMEOVER_SECONDS = 0.9
 
 # ---- dev keys ----
 DEV_KEYS = True
+
+# ---- art prep (tools/prep_assets.py, docs/13 section 7) ----
+ASSET_SRC = ROOT / "assets_gen"            # raw ChatGPT downloads (magenta / green key)
+REVIEW_DIR = ROOT / "build" / "review"
+CHAR_STAND_H = 820          # px: feet to top of the IDLE pose in assets/gen; all standing poses share this scale
+CHAR_PAD = 24               # transparent padding around the shared character canvas
+FEET_BAND = 0.06            # bottom fraction of a silhouette used to find the feet anchor x
+KEY_LO, KEY_HI = 0.35, 0.90  # matte choke: opacity estimate below LO -> 0 (kills halos), above HI -> 1
+AIRBORNE_IDS = {"sean_jump", "sean_slip"}   # never baseline-aligned: original canvas position + scale, pivot in meta.json
+NO_FLIP = {"sean"}          # asymmetric polo (blue left / white / red right): never mirror
+PROP_DEFAULT_MAX = 320      # px, longest side of a prop unless listed below
+PROP_MAX = {
+    "fryer": 560, "soda_dispenser": 620, "griddle": 640, "vent_hood": 640, "easel_board": 520, "cleaning_bot": 360,
+    "tray": 520, "plate": 360, "big_mac": 420, "wet_sign": 420, "hand_grip": 420, "hand_open": 420, "hand_bottle": 420,
+    "puddle": 400, "burger_mat": 480, "tickets": 260, "ticket_blank": 260, "title_card": 1400,
+}
+BG_SIZE = (W, H)
+STRIP_IDS = {"steel_counter", "bg_counter_front", "bg_dining1_floor", "fg_table"}   # keyed, full width, trimmed vertically
+BG_KEYED = {"bg_counter_front", "bg_dining1_floor", "fg_table", "title_card"}       # backgrounds that sit on magenta
+KEY_OVERRIDE = {}           # id -> "green" for pink/red-magenta objects (raw patty ...), else auto-detected

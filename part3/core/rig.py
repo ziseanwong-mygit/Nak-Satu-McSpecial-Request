@@ -23,7 +23,7 @@ from .tween import Spring, squash_stretch
 class Rig:
     def __init__(self, name, x, y, height=520, poses=("idle",), flip=False, color=None, leg_len=0.22):
         self.name, self.x, self.y, self.height = name, x, y, height
-        self.flip = flip
+        self.flip = flip and name not in C.NO_FLIP   # Sean's polo is asymmetric: never mirrored
         self.color = color or (200, 200, 200)
         self.poses = list(poses)
         self.pose = poses[0]
