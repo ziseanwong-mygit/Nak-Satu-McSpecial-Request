@@ -46,6 +46,7 @@ class Scene(arcade.View):
         self.time = 0.0
         self.time_scale = 1.0
         self._hitstop = 0.0
+        self.audio.owner = self                 # loops started in setup() belong to this scene
         self.setup()
 
     # ---------- hooks for subclasses ----------
@@ -72,13 +73,14 @@ class Scene(arcade.View):
 
     # ---------- arcade.View ----------
     def on_show_view(self):
+        self.audio.owner = self
         self.window.background_color = self.bg_color
         self.audio.start_music()
         self.audio.set_intensity(self.music_intensity)
         self.on_resize(*self.window.get_size())
 
     def on_hide_view(self):
-        self.audio.stop_scene_loops()           # loops never leak into the next scene
+        self.audio.stop_scene_loops(self)       # this scene's loops never leak into the next scene
         self.audio.muffled = False
 
     def on_resize(self, width, height):

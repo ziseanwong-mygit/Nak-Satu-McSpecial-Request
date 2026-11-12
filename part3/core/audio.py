@@ -18,12 +18,13 @@ from .tween import clamp, smoothstep
 
 
 class _Voice:
-    __slots__ = ("player", "bus", "base", "scoped", "loop", "fade_out", "level", "name")
+    __slots__ = ("player", "bus", "base", "scoped", "loop", "fade_out", "level", "name", "owner")
 
     def __init__(self, player, bus, base, scoped, loop, name):
         self.player, self.bus, self.base, self.scoped, self.loop, self.name = player, bus, base, scoped, loop, name
         self.fade_out = False
         self.level = 1.0        # 0..1 multiplier used for fades
+        self.owner = None       # the scene that started this loop
 
 
 class AudioManager:
@@ -42,6 +43,8 @@ class AudioManager:
         self._layers: dict[str, _Voice] = {}
         self._layer_target = {k: 0.0 for k in C.MUSIC_LAYERS}
         self._layer_level = {k: 0.0 for k in C.MUSIC_LAYERS}
+        self.track: _Voice | None = None     # optional scene track that replaces the adaptive layers
+        self.owner = None                    # scene being built/shown: tags the loops it starts
 
     # ---------- sound lookup ----------
     def _sound(self, name):
@@ -70,6 +73,7 @@ class AudioManager:
         if player is None:
             return None
         v = _Voice(player, bus, volume, scoped, loop, name)
+        v.owner = self.owner
         self.voices.append(v)
         self._apply(v)
         return v
@@ -113,10 +117,15 @@ class AudioManager:
         if voice:
             voice.fade_out = True
 
-    def stop_scene_loops(self):
+    def stop_scene_loops(self, owner=None):
+        """Fade out scene-scoped loops. With `owner`, only that scene's loops: the NEXT scene is
+        built (and starts its ambience) before the old scene's on_hide_view runs, so a blanket
+        stop would also kill the new scene's loops."""
         for v in self.voices:
-            if v.scoped:
+            if v.scoped and (owner is None or v.owner is owner):
                 v.fade_out = True
+                if v is self.track:
+                    self.track = None
         self.speaking = 0
 
     # ---------- adaptive music ----------
@@ -141,6 +150,29 @@ class AudioManager:
         # keep at least a whisper of calm so the bed never drops out
         self._layer_target["calm"] = max(self._layer_target["calm"], 0.15)
 
+    # ---------- scene tracks (one named song per phase of a scene) ----------
+    def play_track(self, name, volume=1.0):
+        """Play a named looping song on the music bus (e.g. "music_s5_intro", then "music_s5_run").
+        While a track plays the adaptive layers fade out; the previous track fades out; the new one
+        fades in. Tracks are scene-scoped, so they stop on scene exit and the layers come back."""
+        if self.track and self.track.name == name and not self.track.fade_out:
+            return self.track
+        self.stop_track()
+        self._log("track", name)
+        v = self.loop(name, "music", volume, scoped=True)
+        if v:
+            v.level = 0.0               # faded in by update()
+        self.track = v
+        return v
+
+    def stop_track(self):
+        if self.track:
+            self.track.fade_out = True
+        self.track = None
+
+    def _track_on(self):
+        return self.track is not None and not self.track.fade_out and self.track in self.voices
+
     # ---------- ducking + mixing ----------
     def begin_speaking(self): self.speaking += 1
     def end_speaking(self): self.speaking = max(0, self.speaking - 1)
@@ -164,11 +196,16 @@ class AudioManager:
         self.duck += (self._duck_target - self.duck) * min(1.0, dt / max(rate, 1e-3))
 
         for k, v in self._layers.items():       # music crossfade
-            cur, tgt = self._layer_level[k], self._layer_target[k]
+            cur, tgt = self._layer_level[k], (0.0 if self._track_on() else self._layer_target[k])
             step = C.MUSIC_FADE_SPEED * dt
             cur += max(-step, min(step, tgt - cur))
             self._layer_level[k] = cur
             v.level = smoothstep(cur)
+
+        if self._track_on() and self.track.level < 1.0:           # track fade-in
+            self.track.level = min(1.0, self.track.level + dt / C.MUSIC_TRACK_FADE)
+        elif self.track is not None and self.track not in self.voices:
+            self.track = None
 
         keep = []
         for v in self.voices:
