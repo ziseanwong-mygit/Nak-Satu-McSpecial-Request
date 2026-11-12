@@ -1,0 +1,258 @@
+"""S2 - The Recruitment (alpha). Storyboard panel 2: Xue Xian asks Sean to help in the kitchen.
+
+Beats (docs/03 + docs/04 + docs/12, text verbatim from dialogue.json):
+  kitchen bell DING -> the receipt printer spits an absurdly long order slip that unrolls down the
+  counter and across the floor -> Xue Xian sprints in panicking (squash on landing, sweat drops)
+  -> N2a narration + B3 -> Sean ponders: thought bubble "..." (B3t, 1.5 s)
+  -> thought choices: Run for it / Pretend not to hear / Help out (each a short comic beat, all paths
+     end the same way, docs/12) -> N2b narration + B4 "Urm... sure I can do that."
+  -> "EMPLOYEE FOR A DAY" ID card slams onto the HUD, confetti, jingle -> iris wipe into the kitchen (S3).
+
+State machine:  intro -> ponder -> choice -> branch -> agree -> card -> done
+"""
+import math
+import arcade
+from .. import config as C
+from ..state import S
+from .counter import CounterScene
+from .kitchen import Actor
+
+
+class RecruitmentScene(CounterScene):
+    index = 2
+
+    def __init__(self, flow, n=2):
+        super().__init__(flow)
+
+    # ================================================================ setup
+    def setup(self):
+        self.setup_counter()
+        self.xue = Actor("xuexian", -320, C.S12_FEET_Y, C.S12_CAST_SCALE)
+        self.xue.pose = "panic"
+        self.speaking_rigs = {"Sean": self.sean, "Xue Xian": self.xue, "Joshua": self.joshua}
+        self.sweat = self.particles.emitter("sweat", -500, 0, 7, spread=(40, 10))
+        self.sweat.on = False
+        # the receipt: `paper` px of slip have come out of the printer so far
+        self.paper = 0.0
+        self.printing = False
+        self.paper_len = self._path_len()
+        self.walk_anim = False          # Sean's walk frames (run gag)
+        self.tweens.after(C.S2_BELL_AT, self._bell)
+        self.tweens.after(C.S2_RUN_IN_DELAY, self._run_in)
+
+    def on_show_view(self):
+        """Start the song only now: S1 plays the same song, and S1's exit (which runs just before
+        this) fades out every track S1 owns. Starting it in setup() would reuse S1's dying track."""
+        super().on_show_view()
+        if self.state == "intro" and not self.audio.track:
+            self.music(C.S2_MUSIC["calm"])
+
+    # ================================================================ the receipt (absurdly long order slip)
+    def _bell(self):
+        self.audio.sfx("ding_station", 0.9)
+        px, py = C.S2_PRINTER
+        self.floater(self.text_of("s2.ding"), px + 60, py + 120, C.GOLD, 48)
+        self.printing = True
+        self.audio.sfx("receipt_printer", 0.55)   # one-shot, as long as the print (a looped/stopped voice crashed DirectSound on Windows)
+
+    def _path_len(self):
+        px, py = C.S2_PRINTER
+        return (py - C.S2_RECEIPT_FLOOR_Y) + (C.S2_RECEIPT_END_X - px)
+
+    def _paper_points(self):
+        """Points along the slip: straight down the counter front, round the corner, along the floor.
+        A travelling sine makes the paper flutter (it is light and still moving)."""
+        px, py = C.S2_PRINTER
+        drop = py - C.S2_RECEIPT_FLOOR_Y
+        pts = []
+        d = 0.0
+        while d <= self.paper:
+            if d <= drop:
+                x, y = px + math.sin(d * 0.035 - self.time * 7) * 5 * (d / max(drop, 1)), py - d
+            else:
+                x, y = px + (d - drop), C.S2_RECEIPT_FLOOR_Y + abs(math.sin((d - drop) * 0.02 - self.time * 5)) * 6
+            pts.append((x, y, d <= drop))
+            d += 14
+        return pts
+
+    def _update_receipt(self, dt):
+        if not self.printing:
+            return
+        self.paper = min(self.paper_len, self.paper + C.S2_RECEIPT_SPEED * dt)
+        if self.paper >= self.paper_len:
+            self.printing = False
+            self.audio.sfx("ding_printer", 0.8)
+            self.floater(self.text_of("s2.receipt").format(n=C.S2_RECEIPT_ITEMS), C.CX + 300, 190, (255, 255, 255), 40)
+
+    def _draw_receipt(self):
+        px, py = C.S2_PRINTER
+        shake = math.sin(self.time * 60) * 2 if self.printing else 0.0
+        # printer box on the register (drawn in code: it is just a box with a slot)
+        arcade.draw_lbwh_rectangle_filled(px - 62 + shake, py - 10, 124, 70, (70, 70, 78))
+        arcade.draw_lbwh_rectangle_outline(px - 62 + shake, py - 10, 124, 70, C.BLACK, 4)
+        arcade.draw_lbwh_rectangle_filled(px - 40 + shake, py - 4, 80, 8, (20, 20, 24))
+        arcade.draw_circle_filled(px + 44 + shake, py + 44, 6, (90, 230, 120) if self.printing else (60, 90, 60))
+        pts = self._paper_points()
+        if len(pts) < 2:
+            return
+        rw = C.S2_RECEIPT_W
+        xy = [(x, y) for x, y, _ in pts]
+        arcade.draw_line_strip(xy, (150, 150, 140), rw + 8)
+        arcade.draw_line_strip(xy, (252, 250, 240), rw)
+        for i, (x, y, vertical) in enumerate(pts):          # printed "text" lines across the slip
+            if i % 2 or i == 0:
+                continue
+            ln = rw * (0.35 + 0.4 * ((i * 7) % 5) / 5)
+            if vertical:
+                arcade.draw_line(x - rw / 2 + 8, y, x - rw / 2 + 8 + ln, y, (120, 120, 120), 3)
+            else:
+                arcade.draw_line(x, y + rw / 2 - 8, x, y + rw / 2 - 8 - ln, (120, 120, 120), 3)
+        if self.printing:                                   # the curled head of the paper rolls along
+            hx, hy, _ = pts[-1]
+            arcade.draw_circle_filled(hx, hy, rw * 0.42, (252, 250, 240))
+            arcade.draw_circle_outline(hx, hy, rw * 0.42, (150, 150, 140), 4)
+            a = self.time * 12
+            arcade.draw_line(hx, hy, hx + math.cos(a) * rw * 0.3, hy + math.sin(a) * rw * 0.3, (150, 150, 140), 3)
+
+    # ================================================================ Xue Xian runs in
+    def _run_in(self):
+        self.music(C.S2_MUSIC["panic"])
+        self.audio.sfx("whoosh", 0.8)
+        self.sweat.on = True
+        self.tweens.to(self.xue, "x", C.S12_XUEXIAN_X, C.S2_RUN_IN_S, "out_cubic", on_done=self._arrive)
+
+    def _arrive(self):
+        """Skid to a stop: squash, dust, a little camera bump."""
+        self.xue.squash.kick(-7)
+        self.audio.sfx("sprite_slipping_sound", 0.4)
+        self.particles.burst("dust", self.xue.x - 60, C.S12_FEET_Y + 20, 18)
+        self.rig.shake(0.25)
+        self.tweens.after(0.9, self._calm_down)
+        self.tweens.after(0.5, lambda: self.say_key("s2.intro", on_done=self._ponder))
+
+    def _calm_down(self):
+        self.xue.pose = "idle"          # idle <-> talk while speaking
+        self.sweat.on = False
+
+    # ================================================================ Sean ponders + thought choices
+    def _ponder(self):
+        self.state, self.state_t = "ponder", 0.0
+        self.music(C.S2_MUSIC["ponder"])
+        self.sean.pose = "think"
+        keep = self.dialogue.auto
+        self.dialogue.auto = C.DEMO_AUTO_ADVANCE if self.demo else C.S2_PONDER_S   # B3t lasts 1.5 s
+
+        def done():
+            self.dialogue.auto = keep
+            self._choice()
+        self.say_key("s2.ponder", on_done=done)
+
+    def _choice(self):
+        self.state, self.state_t = "choice", 0.0
+        self.dialogue.ask(self.text_of("s2.choice_prompt"), self.text_of("s2.choice_options"), self._picked, speaker="Sean")
+        if self.demo:
+            self.tweens.after(0.5, lambda: self.dialogue._pick(C.S2_BOT_CHOICE))
+
+    def _picked(self, i, label):
+        self.state, self.state_t = "branch", 0.0
+        S.choices["recruit"] = C.S2_CHOICE_IDS[i]
+        S.add_hype(C.S2_CHOICE_HYPE[i])
+        (self._run_gag, self._pretend_gag, self._help)[i]()
+
+    # ---- 1. Run for it: Sean bolts right... and trips on the never-ending receipt
+    def _run_gag(self):
+        self.sean.pose = "walk_a"
+        self.walk_anim = True
+        self.audio.sfx("whoosh", 0.7)
+        self.tweens.to(self.sean, "x", C.S2_RUN_TO_X, 0.8, "in_quad", on_done=self._trip)
+
+    def _trip(self):
+        self.walk_anim = False
+        self.sean.pose = "slip"
+        self.sean.squash.kick(-6)
+        self.audio.sfx("sprite_slipping_sound", 0.9)
+        self.audio.sfx("bonk", 0.9)
+        self.hit_stop(0.08)
+        self.rig.shake(0.6)
+        self.floater(self.text_of("s2.bonk"), self.sean.x - 260, 560, C.RED, 64)
+        self.particles.burst("dust", self.sean.x, C.S12_FEET_Y + 40, 24)
+        self.xue.pose = "panic"
+        self.tweens.to(self.xue, "x", C.S2_RUN_TO_X - 330, 0.55, "out_cubic")
+        self.tweens.after(1.1, self._walk_back)
+
+    def _walk_back(self):
+        self.sean.pose = "idle"
+        self.xue.pose = "idle"
+        self.tweens.to(self.sean, "x", C.S12_SEAN_X, 0.9, "in_out_quad")
+        self.tweens.to(self.xue, "x", C.S12_XUEXIAN_X, 0.9, "in_out_quad",
+                       on_done=lambda: self.say_key("s2.run", on_done=self._agree))
+
+    # ---- 2. Pretend not to hear: Sean whistles, Xue Xian leans in uncomfortably close
+    def _pretend_gag(self):
+        self.audio.sfx("whistle", 0.8)
+        self.floater(self.text_of("s2.whistle"), self.sean.x + 40, 760, (140, 220, 255), 40)
+        self.tweens.to(self.xue, "x", C.S2_PRETEND_LEAN_X, 0.7, "in_out_cubic")
+        self.tweens.to(self.xue, "scale", C.S12_CAST_SCALE * 1.12, 0.7, "in_out_cubic")
+        self.rig.push_in(1.15, 0.7, focus=((C.S2_PRETEND_LEAN_X + C.S12_SEAN_X) / 2, 640))
+        self.tweens.after(1.0, lambda: self.say_key("s2.pretend", on_done=self._lean_back))
+
+    def _lean_back(self):
+        self.tweens.to(self.xue, "x", C.S12_XUEXIAN_X, 0.6, "in_out_cubic")
+        self.tweens.to(self.xue, "scale", C.S12_CAST_SCALE, 0.6, "in_out_cubic")
+        self.rig.push_in(C.S12_PUSH_IN[0], 0.6, focus=(C.CX, C.CY - 80))
+        self.tweens.after(0.6, self._agree)
+
+    # ---- 3. Help out: straight to yes
+    def _help(self):
+        self.sean.pose = "idle"
+        self.say_key("s2.help", on_done=self._agree)
+
+    # ================================================================ agree -> ID card -> kitchen
+    def _agree(self):
+        self.state, self.state_t = "agree", 0.0
+        self.music(C.S2_MUSIC["calm"])
+        self.sean.pose = "idle"
+        self.say_key("s2.agree", on_done=lambda: self.tweens.after(C.S2_CARD_DELAY, self._card))
+
+    def _card(self):
+        self.state, self.state_t = "card", 0.0
+        self.audio.stop_track()
+        self.audio.sfx("jingle_win", 0.85)
+        self.hud.slam_id_card()
+        self.tweens.after(0.55, lambda: (self.rig.shake(0.35), self.audio.sfx("thunk", 0.9)))
+        self.particles.burst("confetti", C.CX, C.H - 200, 70)
+        self.xue.squash.kick(7)
+        self.sean.squash.kick(5)
+        self.tweens.after(C.S2_THANKS_AFTER_CARD, lambda: self.say_key("s2.thanks"))
+        self.tweens.after(C.S2_EXIT_AFTER_CARD, self._finish)
+
+    def _finish(self):
+        if self.state == "done":
+            return
+        if self.dialogue.busy or self.flow.transitions.active:
+            self.tweens.after(0.3, self._finish)        # let the last line be read
+            return
+        self.state = "done"
+        self.flow.complete(2, stars=0, hype=0)          # iris wipe (TRANSITION_AFTER[2])
+
+    # ================================================================ per frame
+    def update_scene(self, dt):
+        self.update_counter(dt)
+        self._update_receipt(dt)
+        if self.walk_anim:                               # alternate the two walk frames while running
+            self.sean.pose = "walk_a" if int(self.time * 8) % 2 == 0 else "walk_b"
+        if self.sweat.on:
+            hx, hy = self.xue.head
+            self.sweat.x, self.sweat.y = hx, hy - 60
+
+    # ================================================================ draw
+    def draw_world(self):
+        self.draw_set()
+        self.draw_joshua()
+        self._draw_receipt()
+        self.xue.draw()
+        self.sean.draw()
+        self.draw_floaters()
+
+    def on_key_scene(self, sym):
+        pass
