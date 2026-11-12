@@ -504,6 +504,8 @@ class TrayRunScene(Scene):
         if self.pose == "slip":
             lean = self.spin.v
         fx, fy = self.x, C.S5_FLOOR_Y + self.y + (C.S5_JUMP_SPRITE_LIFT if self.pose == "jump" else 0)
+        if self._walking():
+            fy -= self.cycle.body_offset(self.stride) * sc
         shadow = clamp(1 - self.y / 500, 0.4, 1)
         arcade.draw_ellipse_filled(fx, C.S5_FLOOR_Y - 2, 210 * shadow, 30 * shadow, (0, 0, 0, int(90 * shadow)))
         cx, cy = rot(dx * sc, (dy - C.S5_FEET_PAD) * sc * (1 - sq) * breathe, fx, fy, lean)

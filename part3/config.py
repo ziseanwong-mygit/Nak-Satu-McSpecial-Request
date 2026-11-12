@@ -583,3 +583,83 @@ S2_MUSIC = dict(calm="mcd_dining_music", panic="music_s2_panic", ponder="music_s
 # ---- demo bot (record.py --demo / tests/s1s2_sim.py) ----
 S1_BOT_SEAT = 0
 S2_BOT_CHOICE = 0               # 0 = Run: shows the trip gag
+
+# =====================================================================================
+# --- S4 + FINALE --- The Special Request + the Inspector's Verdict: every tunable (CLAUDE.md rule 7).
+# docs/16 pairs S4 with the finale. The finale is scene 7 (between S6 and the DiningView hand-off).
+# =====================================================================================
+SCENE_TITLES[7] = "FIN The Inspector's Verdict"
+SCENE_BG[7] = (40, 34, 30)
+TRANSITION_AFTER[7] = "iris"
+PARTICLES.update({
+    "crumb": dict(colors=[(214, 160, 80), (240, 200, 120), (120, 70, 40), (250, 240, 200)], size=(4, 9), speed=(250, 620), life=(0.6, 1.2), gravity=1400, drag=0.5, shape="circle", grow=0.9, alpha=255, angle=(20, 160)),
+    "heat":  dict(colors=[(255, 220, 170), (255, 240, 220)], size=(10, 20), speed=(40, 90), life=(0.8, 1.5), gravity=-70, drag=0.7, shape="circle", grow=1.9, alpha=40, angle=(80, 100)),
+})
+
+# ---- S4 set (bg_kitchen_area, docs/03 panel 4: Xue Xian x0.40, Sean x0.63, height ~0.55) ----
+S4_BG = "bg_kitchen_area"
+S4_FEET_Y = 40
+S4_CAST_SCALE = 0.66
+S4_XUEXIAN_X = 770
+S4_SEAN_X = 1210
+S4_PUSH_IN = (1.04, 20.0)       # slow push-in over the whole scene (zoom, seconds)
+S4_AMB = (("mcd_machine_sound", 0.50), ("food_sizzling_sound", 0.20), ("food_frying_sound", 0.20))   # docs/03 S4 audio
+S4_STEAM = (1760, 560)          # steam / heat from the stove on the right
+S4_LAMP = (1830, 800)           # the warm heat lamp: flickers (docs/03: overlay alpha 0.03-0.06)
+S4_LAMP_FLICKER = (8, 15)       # alpha range of the warm full-screen flicker
+S4_BUBBLE_TOP = 330              # bubbles are kept this far below the top edge
+
+# ---- S4 tone choices (docs/12: polite / cheeky / dramatic) ----
+S4_TONE_IDS = ("polite", "cheeky", "dramatic")
+S4_TONE_HYPE = (4, 6, 10)       # Jayvee's hype rises more for a bigger show
+S4_DRAMA_ZOOM = 1.22            # dramatic: camera push-in on Sean + spotlight
+S4_PONDER_S = 1.6               # Xue Xian's "..." thought bubble
+
+# ---- S4 mise-en-place montage: ingredients fly onto the tray one by one ----
+S4_SIDE_X = (430, 1530)         # Xue Xian / Sean step aside to these x for the montage
+S4_COUNTER = (960, 0, 860, 0.9) # prep counter (steel_counter crop): centre x, bottom y, crop width px, scale
+S4_TRAY = (960, 262, 1.25)      # tray: centre x, y the food rests on, scale
+S4_TRAY_SINK = 22               # the tray sprite is drawn this much above that y (food sits inside the tray)
+S4_FLY_TIME = 0.55              # seconds per item flight
+S4_FLY_EVERY = 0.42             # auto gap between items (Space/click throws the next one sooner)
+S4_FLY_ARC = 260                # extra height of the flight arc
+S4_GROWL_AT = 4                 # after this many items, Jayvee's stomach growls from far away
+S4_GROWL_AT_XY = (430, 860)     # where GRRRUMBLE pops up (Jayvee is off to the left, in the dining area)
+S4_ITEMS = [                    # (asset id, dx on tray, dy above the tray surface, scale, label) - back row first
+    ("plate",        -175, 4,  0.62, "PLATE"),
+    ("patty_cooked", -175, 18, 0.42, "PATTY"),
+    ("bun_bottom",   -30,  26, 0.40, "BUN"),
+    ("bun_top",      -30,  62, 0.40, "TOP BUN"),
+    ("cheese",        95,  20, 0.30, "CHEESE"),
+    ("pickles",       95,  60, 0.24, "PICKLES"),
+    ("onions",       170,  24, 0.24, "ONIONS"),
+    ("sauce_bottle", -300, 70, 0.42, "SPECIAL SAUCE"),
+    ("fries_box",    240,  66, 0.40, "FRIES"),
+    ("coke_bottle",  320,  76, 0.46, "COKE"),
+]
+S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
+S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
+S4_BOT_TONE = 2                 # demo bot picks "dramatic"
+
+# ---- FINALE (bg_dining2 + fg_table, same seating as S6) ----
+FIN_CAST = [("xuexian", 200, 70, 0.62), ("jayvee", 600, 60, 0.62), ("joshua", 1270, 90, 0.56)]
+FIN_SEAN = (1640, 40, 0.62)     # Sean stands behind the table on the right (legs hidden by it)
+FIN_TABLE_TOP = 250
+FIN_FG_CROP = 260
+FIN_BURGER = (930, 330, 0.75)   # the finished Big Mac on the mat (x, centre y, scale)
+FIN_MAT = (930, 196, 1.15)
+FIN_MOUTH = (790, 450)          # where the burger meets Jayvee's mouth (to his right, never over his face)
+FIN_BITES = 3                   # CHOMP x3, the burger shrinks each time
+FIN_BITE_GAP = 0.75
+FIN_SPOT_ALPHA = 175            # darkness around Joshua at the reveal
+FIN_CARD = (700, 560, 900, 740)     # rating card: centre x, centre y, w, h (left of Joshua's bubble)
+FIN_ROW_H = 90                  # one row per mini-game
+FIN_STAR_X = 60                 # first star, from the card centre
+FIN_STAMP = (250, 80)           # APPROVED stamp: x from card centre, y from card bottom
+FIN_OUTRO_BUBBLE = (1560, 640)  # Joshua's last line sits right of the card
+FIN_STAR_GAP = 0.45             # seconds between star pops on the card
+FIN_RATED_SCENES = ((3, "Kitchen Rush"), (5, "Tray Run"), (6, "Burger Architect"))
+FIN_GRADES = ((8, "LEGENDARY"), (6, "EXCELLENT"), (4, "VERY GOOD"), (2, "NOT BAD"), (0, "...EDIBLE"))   # total stars >= n
+FIN_MUSIC = "mcd_dining_music"
+FIN_MUSIC_VOL = 0.5
+FIN_AUTO_END = 9.0              # in demo mode the card leaves by itself after this many seconds

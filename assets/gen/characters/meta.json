@@ -14,21 +14,21 @@
     "jayvee": {
       "scale": 0.671031,
       "canvas": [
-        474,
-        868
+        534,
+        874
       ],
-      "baseline_y": 844,
-      "anchor_x": 237.0,
+      "baseline_y": 850,
+      "anchor_x": 267.0,
       "flippable": true
     },
     "joshua": {
       "scale": 0.669935,
       "canvas": [
-        330,
-        868
+        372,
+        875
       ],
-      "baseline_y": 844,
-      "anchor_x": 165.0,
+      "baseline_y": 851,
+      "anchor_x": 186.0,
       "flippable": true
     },
     "sean": {
@@ -44,11 +44,11 @@
     "xuexian": {
       "scale": 0.690236,
       "canvas": [
-        454,
-        895
+        1012,
+        899
       ],
-      "baseline_y": 871,
-      "anchor_x": 227.0,
+      "baseline_y": 875,
+      "anchor_x": 506.0,
       "flippable": true
     }
   },
@@ -77,67 +77,133 @@
     "jayvee_eat": {
       "kind": "standing",
       "size": [
-        474,
-        868
+        534,
+        874
       ],
       "feet": [
-        237.0,
-        844
+        267.0,
+        850
       ]
     },
     "jayvee_excited": {
       "kind": "standing",
       "size": [
-        474,
-        868
+        534,
+        874
       ],
       "feet": [
-        237.0,
-        844
+        267.0,
+        850
+      ]
+    },
+    "jayvee_hungry": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
       ]
     },
     "jayvee_idle": {
       "kind": "standing",
       "size": [
-        474,
-        868
+        534,
+        874
       ],
       "feet": [
-        237.0,
-        844
+        267.0,
+        850
       ]
     },
     "jayvee_laugh": {
       "kind": "standing",
       "size": [
-        474,
-        868
+        534,
+        874
       ],
       "feet": [
-        237.0,
-        844
+        267.0,
+        850
       ]
     },
     "jayvee_talk": {
       "kind": "standing",
       "size": [
-        474,
-        868
+        534,
+        874
       ],
       "feet": [
-        237.0,
-        844
+        267.0,
+        850
+      ]
+    },
+    "jayvee_walk_a": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_walk_b": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
       ]
     },
     "joshua_idle": {
       "kind": "standing",
       "size": [
-        330,
-        868
+        372,
+        875
       ],
       "feet": [
-        165.0,
-        844
+        186.0,
+        851
+      ]
+    },
+    "joshua_inspector": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_sip": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_thumbs": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
       ]
     },
     "sean_carry": {
@@ -163,6 +229,50 @@
       ]
     },
     "sean_idle": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_a": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_b": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_c": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_d": {
       "kind": "standing",
       "size": [
         592,
@@ -217,6 +327,17 @@
         922
       ]
     },
+    "sean_whistle": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
     "sean_jump": {
       "kind": "airborne",
       "size": [
@@ -254,34 +375,67 @@
     "xuexian_idle": {
       "kind": "standing",
       "size": [
-        454,
-        895
+        1012,
+        899
       ],
       "feet": [
-        227.0,
-        871
+        506.0,
+        875
       ]
     },
     "xuexian_panic": {
       "kind": "standing",
       "size": [
-        454,
-        895
+        1012,
+        899
       ],
       "feet": [
-        227.0,
-        871
+        506.0,
+        875
+      ]
+    },
+    "xuexian_point": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_run": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
       ]
     },
     "xuexian_talk": {
       "kind": "standing",
       "size": [
-        454,
-        895
+        1012,
+        899
       ],
       "feet": [
-        227.0,
-        871
+        506.0,
+        875
+      ]
+    },
+    "xuexian_thumbs": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
       ]
     }
   },

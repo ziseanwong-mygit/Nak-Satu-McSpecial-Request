@@ -35,6 +35,7 @@ class RecruitmentScene(CounterScene):
         # the receipt: `paper` px of slip have come out of the printer so far
         self.paper = 0.0
         self.printing = False
+        self.printer_loop = None
         self.paper_len = self._path_len()
         self.walk_anim = False          # Sean's walk frames (run gag)
         self.tweens.after(C.S2_BELL_AT, self._bell)
@@ -53,7 +54,7 @@ class RecruitmentScene(CounterScene):
         px, py = C.S2_PRINTER
         self.floater(self.text_of("s2.ding"), px + 60, py + 120, C.GOLD, 48)
         self.printing = True
-        self.audio.sfx("receipt_printer", 0.55)   # one-shot, as long as the print (a looped/stopped voice crashed DirectSound on Windows)
+        self.printer_loop = self.audio.loop("receipt_printer", "sfx", 0.55)
 
     def _path_len(self):
         px, py = C.S2_PRINTER
@@ -81,6 +82,7 @@ class RecruitmentScene(CounterScene):
         self.paper = min(self.paper_len, self.paper + C.S2_RECEIPT_SPEED * dt)
         if self.paper >= self.paper_len:
             self.printing = False
+            self.audio.stop(self.printer_loop)
             self.audio.sfx("ding_printer", 0.8)
             self.floater(self.text_of("s2.receipt").format(n=C.S2_RECEIPT_ITEMS), C.CX + 300, 190, (255, 255, 255), 40)
 
@@ -124,7 +126,7 @@ class RecruitmentScene(CounterScene):
     def _arrive(self):
         """Skid to a stop: squash, dust, a little camera bump."""
         self.xue.squash.kick(-7)
-        self.audio.sfx("sprite_slipping_sound", 0.4)
+        self.audio.sfx("sprite_slipping_sound", 0.4, speed=1.4)
         self.particles.burst("dust", self.xue.x - 60, C.S12_FEET_Y + 20, 18)
         self.rig.shake(0.25)
         self.tweens.after(0.9, self._calm_down)

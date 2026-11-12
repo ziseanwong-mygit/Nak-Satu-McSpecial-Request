@@ -35,6 +35,7 @@ class WalkCycle:
     def __init__(self, name, base_pose, frames=None):
         self.name, self.base_pose = name, base_pose
         self.n = frames or C.WALK_FRAMES
+        self.baked = False
         self.drops = None                    # per frame: how far the body sank (px), baked frames only
         self.textures = self._from_sheet() or self._from_frames() or self._bake()
         self.n = len(self.textures)
@@ -51,6 +52,10 @@ class WalkCycle:
 
     def frame(self, phase) -> arcade.Texture:
         return self.textures[self.index(phase)]
+
+    def body_offset(self, phase) -> float:
+        """Extra px to lower the WHOLE sprite (drawn frames; baked frames have the drop in the image)."""
+        return 0.0 if self.baked else self.drops[self.index(phase)]
 
     def drop(self, phase) -> float:
         """How far the body is lowered in this frame (so things held in the hands can follow)."""
@@ -77,14 +82,18 @@ class WalkCycle:
         if len(ids) < 2:
             return None
         self._source = ",".join(ids)
-        t0 = a.texture(ids[0])
-        self._feet = (t0.width / 2, t0.height - C.WALK_SHEET_FEET_PAD)
-        return [a.texture(i) for i in ids]
+        frames = [a.texture(i) for i in ids]
+        self._feet = _feet_from_meta(ids[0], frames[0].image)
+        # drawn frames keep the upper body still: add a small bob, lower on the contact
+        # frames (a, c: both feet down) than on the passing frames (b, d: one knee up)
+        self.drops = [C.WALK_FRAME_BOB if i % 2 == 0 else 0.0 for i in range(len(frames))]
+        return frames
 
     # ---------------------------------------------------------------- 3. baked leg rig
     def _bake(self):
         a = get_assets()
         self._source = f"baked from {self.base_pose}"
+        self.baked = True
         if not a.has(self.base_pose):
             self._feet = (150, 600)
             return [a.texture(self.base_pose, (300, 600))]           # placeholder, still runs

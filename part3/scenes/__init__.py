@@ -13,3 +13,7 @@ SCENES[5] = TrayRunScene                              # S5 Tray Run (alpha)
 SCENES[6] = BurgerScene                               # S6 Burger Architect (alpha)
 SCENES[1] = SeatHuntScene                             # S1 Seat Hunt (alpha)
 SCENES[2] = RecruitmentScene                          # S2 Recruitment (alpha)
+from .special import SpecialRequestScene
+from .finale import FinaleScene
+SCENES[4] = SpecialRequestScene                       # S4 Special Request (alpha)
+SCENES[7] = FinaleScene                               # Finale: Jayvee's bite + Joshua's verdict (alpha), then hand-off

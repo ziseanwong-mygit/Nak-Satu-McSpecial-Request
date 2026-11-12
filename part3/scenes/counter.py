@@ -16,7 +16,6 @@ import arcade
 from .. import config as C
 from ..core.scene import Scene
 from ..core.tween import Spring, clamp
-from ..core.assets import get_assets
 from .kitchen_stations import tex
 from .kitchen import Actor, script
 
@@ -127,11 +126,7 @@ class CounterScene(Scene):
         j = self.joshua
         base = j.feet_y
         j.feet_y = base + max(0.0, self.joshua_sip.value) * 3
-        talking = j.talking
-        if not get_assets().has("joshua_talk"):   # no talk pose yet: nod/sway only, never the MISSING box
-            j.talking = False
         j.draw()
-        j.talking = talking
         j.feet_y = base
 
     def draw_floaters(self):
@@ -139,9 +134,7 @@ class CounterScene(Scene):
             k = f["t"] / 1.4
             pop = min(1.0, f["t"] * 8) * (1 + 0.25 * math.sin(min(1.0, f["t"] * 6) * math.pi))
             a = int(255 * clamp(1.6 - k * 1.6))
-            # font size must stay > 0 (Windows DirectWrite rejects size 0) and is snapped to 4 px steps,
-            # so the pop-in does not build a brand-new font for every frame
-            size = max(12, int(f["size"] * pop / 4) * 4)
+            size = f["size"] * pop
             y = f["y"] + 120 * k
             self.text.draw(f"fl{id(f)}s", f["text"], f["x"] + 4, y - 4, size, (20, 16, 24, a),
                            anchor_x="center", bold=True, font_name=C.FONT)

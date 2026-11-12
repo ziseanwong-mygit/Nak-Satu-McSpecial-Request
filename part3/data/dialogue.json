@@ -135,6 +135,139 @@
   ],
   "s2.thanks": [{"s": "Xue Xian", "t": "Thank you! This way to the kitchen!"}],
   "s2.bonk": "BONK!",
-  "s2.whistle": "~ whistle ~"
+  "s2.whistle": "~ whistle ~",
+  "s4.intro": [
+    {
+      "s": "Narrator",
+      "t": "After assisting Xue Xian at the kitchen, he thanks Sean for the hassle."
+    },
+    {
+      "s": "Xue Xian",
+      "t": "Thanks for helping out, sir."
+    }
+  ],
+  "s4.request_narr": [
+    {
+      "s": "Narrator",
+      "t": "However, Sean has an ultimate request for Xue Xian by preparing the meal at the dining area, so Jayvee can view the entire experience of making a burger."
+    }
+  ],
+  "s4.choice_prompt": "How should Sean ask?",
+  "s4.choice_options": [
+    "Politely",
+    "Cheekily",
+    "DRAMATICALLY"
+  ],
+  "s4.ask": [
+    {
+      "s": "Sean",
+      "t": "No problem. I have a special request. Can I prepare meals for Jayvee to see. He likes to see the process."
+    }
+  ],
+  "s4.tone.polite": [
+    {
+      "s": "Sean",
+      "t": "...only if it's okay with you, of course!"
+    },
+    {
+      "s": "Xue Xian",
+      "t": "Aww, so polite."
+    }
+  ],
+  "s4.tone.cheeky": [
+    {
+      "s": "Sean",
+      "t": "Come on, I DID just save your whole kitchen."
+    },
+    {
+      "s": "Xue Xian",
+      "t": "Hmm... you did, didn't you."
+    }
+  ],
+  "s4.tone.dramatic": [
+    {
+      "s": "Sean",
+      "t": "Please. Do it... for Jayvee."
+    },
+    {
+      "s": "Xue Xian",
+      "t": "Sir, why are you crying?!"
+    }
+  ],
+  "s4.ponder": [
+    {
+      "s": "Xue Xian",
+      "t": "...",
+      "style": "thought"
+    }
+  ],
+  "s4.agree": [
+    {
+      "s": "Narrator",
+      "t": "Xue Xian ponders but agrees eventually."
+    },
+    {
+      "s": "Xue Xian",
+      "t": "Urm... I think we can make that happen."
+    }
+  ],
+  "s4.montage": [
+    {
+      "s": "Xue Xian",
+      "t": "Okay! Ingredients, coming right up!"
+    }
+  ],
+  "s4.hint": "SPACE / click = throw the next one faster!",
+  "s4.growl_word": "GRRRUMBLE...",
+  "s4.growl_from": "(Jayvee, all the way from the dining area)",
+  "s4.ready": "ORDER READY!",
+  "fin.intro": [
+    {
+      "s": "Narrator",
+      "t": "And now... the moment of truth."
+    },
+    {
+      "s": "Jayvee",
+      "t": "Okay okay, I'm eating now!"
+    }
+  ],
+  "fin.chomp": "CHOMP!",
+  "fin.yum": [
+    {
+      "s": "Jayvee",
+      "t": "Mmm! Sedap gila! Best burger ever!"
+    }
+  ],
+  "fin.reveal": [
+    {
+      "s": "Narrator",
+      "t": "But someone else has been watching all along..."
+    },
+    {
+      "s": "Joshua",
+      "t": "Surprise. I am the secret food inspector."
+    },
+    {
+      "s": "Xue Xian",
+      "t": "WHAT?!"
+    },
+    {
+      "s": "Joshua",
+      "t": "Let me give my verdict."
+    }
+  ],
+  "fin.reveal_word": "SECRET FOOD INSPECTOR!",
+  "fin.card_title": "INSPECTOR'S VERDICT",
+  "fin.hype": "Jayvee's hype",
+  "fin.burger": "Burger quality",
+  "fin.retries": "Retries",
+  "fin.total": "Total stars",
+  "fin.stamp": "APPROVED",
+  "fin.continue": "Press SPACE to continue",
+  "fin.outro": [
+    {
+      "s": "Joshua",
+      "t": "Well done, Sean. Enjoy your meal."
+    }
+  ]
 }
-
