@@ -41,11 +41,19 @@ class _Line:
     def __init__(self, speaker, text, anchor, style, vo, on_done):
         self.speaker, self.text, self.anchor, self.style = speaker, text, anchor, style
         self.vo, self.on_done = vo, on_done
+        narr = style == "narration"
         size = C.BUBBLE_FONT_SIZE
-        self.lines = wrap(text, C.BUBBLE_MAX_W if style != "narration" else C.W - 360, size, style == "narration")
+        max_w = C.BUBBLE_MAX_W if not narr else C.W - 360
+        max_h = C.BUBBLE_MAX_H if not narr else C.NARRATION_BOX_H - 74
+        while True:                     # shrink the font until the text fits its box (never overflows)
+            self.lines = wrap(text, max_w, size, narr)
+            if len(self.lines) * size * C.TEXT_LINE_H <= max_h or size <= C.TEXT_MIN_SIZE:
+                break
+            size -= 2
+        self.size = size
         self.wrapped = "\n".join(self.lines)
-        self.w = max(_measure(l, size, style == "narration") for l in self.lines)
-        self.h = len(self.lines) * size * 1.45
+        self.w = max(_measure(l, size, narr) for l in self.lines)
+        self.h = len(self.lines) * size * C.TEXT_LINE_H
         self.shown = 0.0
         self.pause = 0.0
         self.done_typing = False
@@ -268,7 +276,7 @@ class Dialogue:
         self.text.draw("name", c.speaker, cx - ww / 2 + 90, cy + hh / 2 - 2, C.BUBBLE_NAME_SIZE, C.WHITE,
                        anchor_x="center", bold=True, font_name=C.FONT)
         shown = c.wrapped[: int(c.shown)]
-        t = self.text.get("body", shown, C.BUBBLE_FONT_SIZE, C.BLACK, width=int(c.w + 60), multiline=True,
+        t = self.text.get(f"body{c.size}", shown, c.size, C.BLACK, width=int(c.w + 60), multiline=True,
                           font_name=C.FONT, anchor_y="top", italic=(c.style == "thought"))
         if t.width != int(c.w + 60):
             t.width = int(c.w + 60)
@@ -289,7 +297,7 @@ class Dialogue:
             return
         self.text.draw("nar_tag", "NARRATOR", 60, y + h / 2 - 34, 18, C.GOLD, bold=True, font_name=C.FONT)
         shown = c.wrapped[: int(c.shown)]
-        t = self.text.get("nar", shown, C.BUBBLE_FONT_SIZE, spec["fill"], width=C.W - 280, multiline=True,
+        t = self.text.get(f"nar{c.size}", shown, c.size, spec["fill"], width=C.W - 280, multiline=True,
                           font_name=C.FONT, anchor_y="top", bold=True)
         t.x, t.y = 180, y + h / 2 - 48
         t.draw()

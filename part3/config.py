@@ -66,7 +66,7 @@ TYPEWRITER_PUNCT_PAUSE = 0.12   # extra pause after . , ! ? (seconds)
 BLIP_EVERY_N_CHARS = 2
 BLIP_LEN = 0.055
 BLIP_PITCH_JITTER = 0.06
-BUBBLE_MAX_W = 760
+BUBBLE_MAX_W = 820
 BUBBLE_PAD = 26
 BUBBLE_RADIUS = 30
 BUBBLE_OUTLINE = 6
@@ -74,7 +74,10 @@ BUBBLE_FONT_SIZE = 30
 BUBBLE_NAME_SIZE = 22
 BUBBLE_POP_TIME = 0.35
 BUBBLE_AUTO_ADVANCE_S = 0.0     # 0 = wait for click/space
-NARRATION_BOX_H = 150
+NARRATION_BOX_H = 230
+BUBBLE_MAX_H = 300              # bubbles shrink their font to stay under this height
+TEXT_MIN_SIZE = 18
+TEXT_LINE_H = 2.0               # measured line pitch of arcade multiline Text, as a multiple of font_size
 CHOICE_W, CHOICE_H, CHOICE_GAP = 520, 84, 22
 
 # ---- camera ----
@@ -89,7 +92,7 @@ CAM_DRIFT_SPEED = (0.31, 0.43)
 AUDIO_ORDER = ("directsound", "openal", "silent")   # pyglet driver preference on Windows
 SAMPLE_RATE = 22050
 VOL_MASTER = 0.9
-VOL_BUS = dict(music=0.45, amb=0.5, sfx=0.9, vo=1.0, blip=0.35)
+VOL_BUS = dict(music=0.45, amb=0.8, sfx=0.9, vo=1.0, blip=0.35)
 DUCK_AMOUNT = 0.35              # music/amb multiplier while VO speaks
 DUCK_ATTACK, DUCK_RELEASE = 0.08, 0.5
 MUSIC_FADE_SPEED = 1.2          # volume units per second for layer crossfade
@@ -150,9 +153,147 @@ PROP_DEFAULT_MAX = 320      # px, longest side of a prop unless listed below
 PROP_MAX = {
     "fryer": 560, "soda_dispenser": 620, "griddle": 640, "vent_hood": 640, "easel_board": 520, "cleaning_bot": 360,
     "tray": 520, "plate": 360, "big_mac": 420, "wet_sign": 420, "hand_grip": 420, "hand_open": 420, "hand_bottle": 420,
-    "puddle": 400, "burger_mat": 480, "tickets": 260, "ticket_blank": 260, "title_card": 1400,
+    "puddle": 400, "burger_mat": 480, "fry_basket_front": 300, "fx_smoke_puff": 256, "fx_flame_1": 256, "fx_flame_2": 256, "fx_flame_3": 256, "wet_towel": 320, "salt_shaker": 260, "hand_spatula": 420, "tickets": 260, "ticket_blank": 385, "title_card": 1400, "fryer_empty": 560
 }
 BG_SIZE = (W, H)
 STRIP_IDS = {"steel_counter", "bg_counter_front", "bg_dining1_floor", "fg_table"}   # keyed, full width, trimmed vertically
 BG_KEYED = {"bg_counter_front", "bg_dining1_floor", "fg_table", "title_card"}       # backgrounds that sit on magenta
 KEY_OVERRIDE = {}           # id -> "green" for pink/red-magenta objects (raw patty ...), else auto-detected
+
+
+# =====================================================================================
+# ---- S3 Kitchen Rush (Milestone A): every tunable of the scene (CLAUDE.md rule 7) ----
+# =====================================================================================
+# extra particle looks used by S3 (spill, fizz, flames, grease splatter)
+PARTICLES.update({
+    "drop":   dict(colors=[(70, 34, 20), (96, 50, 28)], size=(4, 9), speed=(120, 360), life=(0.5, 1.0), gravity=1100, drag=0.4, shape="circle", grow=0.8, alpha=235, angle=(30, 150)),
+    "fizz":   dict(colors=[(255, 255, 255)], size=(3, 7), speed=(20, 70), life=(0.4, 0.9), gravity=-120, drag=0.6, shape="bubble", grow=1.0, alpha=230, angle=(70, 110)),
+    "flame":  dict(colors=[(255, 120, 20), (255, 190, 40), (255, 70, 20)], size=(10, 22), speed=(60, 170), life=(0.35, 0.8), gravity=-260, drag=1.0, shape="circle", grow=0.4, alpha=215, angle=(70, 110)),
+    "grease": dict(colors=[(230, 160, 30), (250, 200, 60)], size=(3, 7), speed=(160, 420), life=(0.4, 0.8), gravity=1000, drag=0.5, shape="circle", grow=0.9, alpha=235, angle=(40, 140)),
+})
+
+# flow / rules
+S3_SHIFT_SECONDS = 110          # shift clock for BOTH waves; 0:00 = fail ("Too slow!")
+S3_MAX_MISTAKES = 3             # burnt / dropped / overflow / expired ticket; the 3rd one = fail
+S3_COUNTDOWN_STEP = 0.8         # seconds per "3 .. 2 .. 1 .. GO!"
+S3_WAVE_BANNER_S = 1.9
+S3_LAST_SECONDS = 10            # red vignette pulse + tick sfx in the last N seconds
+S3_STOCK_CAP = {"fries": 2, "patty": 3, "cola": 1, "sprite": 1}   # finished items waiting on the pass
+S3_STAR_TIME_FRAC = 0.25        # 3 stars need 0 mistakes AND this fraction of the shift left
+S3_HYPE_PER_STAR = 4
+S3_COMBO_FOR_BONUS = 3
+S3_SHOUT_COOLDOWN = 9.0         # boss-pressure shout: minimum gap
+S3_SHOUT_SECONDS = 2.8
+S3_TICKET_PANIC_FRAC = 0.22     # a ticket under this fraction of its time makes Xue Xian shout
+# waves: each order is a tuple of lines (kinds: fries / patty / cola / sprite), max 3 lines per ticket
+S3_WAVES = [
+    dict(name="WAVE 1", ticket_time=50.0, gap=3.5,
+         orders=[("fries", "cola"), ("patty", "sprite"), ("fries", "patty", "cola")]),
+    dict(name="WAVE 2 - RUSH HOUR", ticket_time=42.0, gap=2.4,
+         orders=[("patty", "cola"), ("fries", "patty", "sprite"), ("patty", "cola"), ("fries", "sprite", "patty")]),
+]
+S3_ITEM_LABEL = {"fries": "FRIES", "patty": "PATTY", "cola": "COLA", "sprite": "SPRITE"}
+
+# layout (game space 1920x1080, y up). Stations total ~1450 px at 0.9x so they fit with gaps.
+S3_COUNTER_SCALE = 0.9          # steel_counter tiled horizontally at the bottom
+S3_STATION_BASE_Y = 118         # stations stand on the counter top face
+S3_STATION_X = dict(fryer=300, soda=905, griddle=1500)
+S3_STATION_SCALE = dict(fryer=0.9, soda=0.9, griddle=0.9)
+S3_HOOD_SCALE = 0.85            # vent_hood above the fryer and the griddle
+S3_HOOD_BOTTOM_Y = 700
+S3_FLUE_W = 120
+S3_GAUGE_Y = 34                 # gauges / plates on the counter front
+S3_GAUGE_W, S3_GAUGE_H = 300, 22
+# ticket rail (top centre). ticket_blank is 180x385 px with three grey lines.
+S3_TICKET_SCALE = 0.8
+S3_TICKET_SLOT_X0, S3_TICKET_SLOT_DX = 650, 150
+S3_TICKET_TOP_MARGIN = 14
+S3_TICKET_LINE_Y = (92, 145, 198)   # y of the grey lines measured from the TOP of ticket_blank (px at scale 1)
+S3_TICKET_FONT = 19
+S3_TICKET_SLIDE = 9.0               # follow speed when slots compact
+# gauge palette
+S3_COL_RAW = (110, 160, 215)
+S3_COL_GOOD = (255, 205, 60)
+S3_COL_BURNT = (225, 60, 50)
+S3_COL_OK = (90, 215, 120)
+
+# hands = the player's cursor (hotspot as fraction of the sprite: x from left, y from top)
+S3_HAND_SCALE = 0.42
+S3_HAND_HOTSPOT = (0.5, 0.78)
+
+# ---- fryer: grab the basket, drop it in the oil (it latches), shake it, lift it out ----
+S3_FRY_SECONDS = 9.0            # doneness 0 -> 1
+S3_FRY_GOLD = (0.60, 0.85)      # lift inside this window = golden
+S3_FRY_PERFECT_HALF = 0.09      # +/- around the window centre counts as "perfect"
+S3_FRY_PORTIONS = 2             # one basket = this many portions of fries
+S3_STICK_SECONDS = 6.0          # seconds in oil until the fries clump together
+S3_SHAKE_MIN_SPEED = 500.0      # px/s sideways to count a shake reversal
+S3_SHAKE_POWER = 0.14           # stick removed per reversal
+S3_CLUMP_SLOWDOWN = 0.5         # cook speed multiplier while clumped
+S3_FRYER_VAT = (0.30, 0.35)     # left vat: centre x (fraction of fryer width), oil surface y (fraction of height from the top)
+S3_BASKET_W, S3_BASKET_H = 150, 78   # front-view basket drawn in code (fits the vat)
+S3_HANDLE_H = 78                # height of the bail handle above the rim
+S3_BASKET_RIM_ABOVE = 14        # px the rim stays above the oil surface when sunk
+S3_BASKET_LIFT = 150            # px the basket rests above the oil line
+S3_RELOAD_DELAY = 1.2
+
+# ---- griddle: four patties, flick up to flip, click to scoop ----
+S3_GRILL_SECONDS = 8.0          # one side 0 -> 1
+S3_GRILL_COOKED_MIN = 0.50      # both sides at least this
+S3_GRILL_BURNT = 0.85           # either side above this = overdone; 1.0 = charred (automatic mistake)
+S3_GRILL_PERFECT = (0.58, 0.82)
+S3_PATTY_SCALE = 0.27
+S3_GRIDDLE_SLOT_X = (0.20, 0.40, 0.60, 0.80)
+S3_GRIDDLE_ROW_Y = 0.40         # fraction of griddle height from the TOP
+S3_PATTY_PICK_R = 56
+S3_PATTY_REFILL_DELAY = 1.3
+S3_FLICK_MIN = 1000.0           # px/s: slower is a nudge / click
+S3_FLICK_MAX = 4600.0           # px/s: harder than this and the patty leaves the griddle
+S3_CLICK_DRAG_PX = 26
+S3_TOSS_TIME, S3_TOSS_HEIGHT = 0.62, 190
+S3_FLICK_WINDOW = 0.12          # seconds of mouse history used to measure flick speed
+S3_FLIP_HINT_FROM = 0.42        # show "flick up!" once the bottom side passes this
+S3_SPATULA_SCALE = 0.5
+S3_SPATULA_PICK_R = 80          # click radius of the spatula on its hook
+
+# ---- soda: hold to pour, tilt the cup with the mouse to control foam, stop at the line ----
+S3_POUR_SECONDS = 3.0           # fill 0 -> 1 if there were no foam
+S3_TILT_IDEAL, S3_TILT_WIDTH = 0.55, 0.55   # best tilt (0..1, mouse right of the nozzle) and how forgiving
+S3_TILT_RANGE_PX = 240.0        # mouse distance from the nozzle that means full tilt
+S3_TILT_MAX_DEG = 24.0
+S3_FOAM_SHARE = (0.08, 0.85)    # share of the poured volume that becomes foam: (perfect tilt, worst tilt)
+S3_FOAM_COLLAPSE = 0.55         # foam volume per second that turns back into liquid
+S3_FOAM_TO_LIQUID = 0.35        # fraction of collapsed foam that stays as liquid
+S3_SODA_OK = (0.80, 1.0)        # settled level: below = top up, above 1.0 = overflow
+S3_SODA_PERFECT_HI = 0.95
+S3_SODA_SETTLE = 1.0            # seconds after release before the level is judged
+S3_CUP_W, S3_CUP_H = 92, 150     # cup is drawn in code (clear plastic, starts empty)
+S3_NOZZLE_FRAC = dict(sprite=0.09, cola=0.90)   # nozzle x as a fraction of the dispenser width
+S3_NOZZLE_TIP_FRAC = 0.731      # nozzle tip y as a fraction of the dispenser height from the top
+S3_CUP_INNER = (0.44, 0.29, -0.46, 0.42)       # liquid polygon: half-width top, half-width bottom, y bottom, y top (x cup size)
+S3_LIQUID_COL = dict(cola=(62, 28, 18, 225), sprite=(190, 238, 175, 215))
+S3_FOAM_COL = dict(cola=(255, 244, 225), sprite=(240, 255, 246))
+S3_PUDDLE_SCALE, S3_PUDDLE_FADE = 0.55, 6.0
+
+# ---- characters in the scene (intro, boss shout) ----
+S3_ACTOR_SCALE = 0.78           # standing sprite scale in the intro
+S3_ACTOR_FEET_PAD = 24          # transparent px under the feet inside the sprite canvases
+S3_XUEXIAN_X, S3_SEAN_X = 330, 1590
+S3_PEEK_X, S3_PEEK_SCALE, S3_PEEK_VISIBLE = 1805, 0.55, 330   # Xue Xian's boss-shout peek from the bottom edge
+
+# ---- juice ----
+S3_SHAKE_MISTAKE = 0.65
+S3_HITSTOP_MISTAKE = 0.08
+S3_HITSTOP_PERFECT = 0.04
+S3_FLASH_FADE = 2.2
+S3_FLOATER_SECONDS = 1.1
+S3_FLY_TIME = 0.7
+
+# ---- demo bot (tools/record.py --demo): drives the SAME mouse handlers a player uses ----
+S3_BOT_SPEED = 2600.0           # cursor px/s between targets
+S3_BOT_FLICK_SPEED = 2300.0
+S3_BOT_SHAKE_SPEED = 1500.0
+
+S3_COUNT_SIZE = 140            # countdown digit size (very large glyphs overflow pyglet's glyph atlas)
+
+WINDOW_PRESETS = [(960, 540), (1280, 720), (1600, 900), (1920, 1080)]   # F6 / F7 in dev

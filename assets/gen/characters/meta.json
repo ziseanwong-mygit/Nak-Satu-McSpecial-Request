@@ -1,0 +1,256 @@
+{
+  "_notes": [
+    "Standing poses share one canvas, scale and feet baseline per character (feet at baseline_y, centred on anchor_x).",
+    "Airborne poses keep the ORIGINAL canvas position/scale (same factor as idle, untrimmed). To place one: put its 'ground' point at the character's feet position; 'pivot' is the hip stand-in (mask centre of mass, override via assets_gen/pivots.json).",
+    "SEAN SPRITES ARE NOT FLIPPABLE: his polo is asymmetric (blue left / white / red right). Never mirror sean_*."
+  ],
+  "flippable": {
+    "jayvee": true,
+    "joshua": true,
+    "sean": false,
+    "xuexian": true
+  },
+  "characters": {
+    "jayvee": {
+      "scale": 0.671031,
+      "canvas": [
+        474,
+        868
+      ],
+      "baseline_y": 844,
+      "anchor_x": 237.0,
+      "flippable": true
+    },
+    "joshua": {
+      "scale": 0.669935,
+      "canvas": [
+        330,
+        868
+      ],
+      "baseline_y": 844,
+      "anchor_x": 165.0,
+      "flippable": true
+    },
+    "sean": {
+      "scale": 0.668842,
+      "canvas": [
+        462,
+        946
+      ],
+      "baseline_y": 922,
+      "anchor_x": 231.0,
+      "flippable": false
+    },
+    "xuexian": {
+      "scale": 0.690236,
+      "canvas": [
+        454,
+        895
+      ],
+      "baseline_y": 871,
+      "anchor_x": 227.0,
+      "flippable": true
+    }
+  },
+  "sprites": {
+    "hand_bottle": {
+      "kind": "part",
+      "size": [
+        147,
+        420
+      ]
+    },
+    "hand_grip": {
+      "kind": "part",
+      "size": [
+        160,
+        420
+      ]
+    },
+    "hand_open": {
+      "kind": "part",
+      "size": [
+        160,
+        420
+      ]
+    },
+    "jayvee_eat": {
+      "kind": "standing",
+      "size": [
+        474,
+        868
+      ],
+      "feet": [
+        237.0,
+        844
+      ]
+    },
+    "jayvee_excited": {
+      "kind": "standing",
+      "size": [
+        474,
+        868
+      ],
+      "feet": [
+        237.0,
+        844
+      ]
+    },
+    "jayvee_idle": {
+      "kind": "standing",
+      "size": [
+        474,
+        868
+      ],
+      "feet": [
+        237.0,
+        844
+      ]
+    },
+    "jayvee_laugh": {
+      "kind": "standing",
+      "size": [
+        474,
+        868
+      ],
+      "feet": [
+        237.0,
+        844
+      ]
+    },
+    "jayvee_talk": {
+      "kind": "standing",
+      "size": [
+        474,
+        868
+      ],
+      "feet": [
+        237.0,
+        844
+      ]
+    },
+    "joshua_idle": {
+      "kind": "standing",
+      "size": [
+        330,
+        868
+      ],
+      "feet": [
+        165.0,
+        844
+      ]
+    },
+    "sean_carry": {
+      "kind": "standing",
+      "size": [
+        462,
+        946
+      ],
+      "feet": [
+        231.0,
+        922
+      ]
+    },
+    "sean_idle": {
+      "kind": "standing",
+      "size": [
+        462,
+        946
+      ],
+      "feet": [
+        231.0,
+        922
+      ]
+    },
+    "sean_talk": {
+      "kind": "standing",
+      "size": [
+        462,
+        946
+      ],
+      "feet": [
+        231.0,
+        922
+      ]
+    },
+    "sean_think": {
+      "kind": "standing",
+      "size": [
+        462,
+        946
+      ],
+      "feet": [
+        231.0,
+        922
+      ]
+    },
+    "sean_jump": {
+      "kind": "airborne",
+      "size": [
+        685,
+        1027
+      ],
+      "scale": 0.668842,
+      "pivot": [
+        301.3,
+        486.9
+      ],
+      "ground": [
+        354.8,
+        924.3
+      ],
+      "pivot_method": "mask centre of mass (hip stand-in)"
+    },
+    "sean_slip": {
+      "kind": "airborne",
+      "size": [
+        685,
+        1027
+      ],
+      "scale": 0.668842,
+      "pivot": [
+        312.8,
+        538.4
+      ],
+      "ground": [
+        354.8,
+        924.3
+      ],
+      "pivot_method": "mask centre of mass (hip stand-in)"
+    },
+    "xuexian_idle": {
+      "kind": "standing",
+      "size": [
+        454,
+        895
+      ],
+      "feet": [
+        227.0,
+        871
+      ]
+    },
+    "xuexian_panic": {
+      "kind": "standing",
+      "size": [
+        454,
+        895
+      ],
+      "feet": [
+        227.0,
+        871
+      ]
+    },
+    "xuexian_talk": {
+      "kind": "standing",
+      "size": [
+        454,
+        895
+      ],
+      "feet": [
+        227.0,
+        871
+      ]
+    }
+  },
+  "preview_only": false
+}

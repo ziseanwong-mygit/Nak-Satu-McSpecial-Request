@@ -14,9 +14,17 @@ from part3 import config as C  # noqa: E402
 from part3.flow import Flow  # noqa: E402
 
 
-def build(scene=1, overlay=False, debug_audio=False, demo=False, size=(1280, 720), visible=True):
+def fit_size(fraction=0.85):
+    """Largest 16:9 window that fits `fraction` of the screen (laptops are smaller than 1920x1080)."""
+    scr = pyglet.display.get_display().get_default_screen()
+    w = min(scr.width * fraction, scr.height * fraction * 16 / 9)
+    return int(w) // 16 * 16, int(w) // 16 * 9
+
+
+def build(scene=1, overlay=False, debug_audio=False, demo=False, size=None, visible=True):
+    size = size or fit_size()
     window = arcade.Window(size[0], size[1], C.SCENE_TITLES[scene] + " - Part 3 dev", update_rate=1 / C.FPS,
-                           draw_rate=1 / C.FPS, vsync=False, visible=visible)
+                           draw_rate=1 / C.FPS, vsync=False, visible=visible, resizable=True)
     flow = Flow(window, demo=demo, overlay=overlay, debug_audio=debug_audio)
     flow.start(scene)
     return window, flow
@@ -28,9 +36,10 @@ def main():
     ap.add_argument("--overlay", action="store_true")
     ap.add_argument("--debug-audio", action="store_true")
     ap.add_argument("--demo", action="store_true")
-    ap.add_argument("--windowed", nargs=2, type=int, metavar=("W", "H"), default=(1280, 720))
+    ap.add_argument("--windowed", nargs=2, type=int, metavar=("W", "H"), default=None,
+                    help="window size; default = fits your screen. In game: F6/F7 smaller/bigger, F11 fullscreen")
     a = ap.parse_args()
-    build(a.scene, a.overlay, a.debug_audio, a.demo, tuple(a.windowed))
+    build(a.scene, a.overlay, a.debug_audio, a.demo, tuple(a.windowed) if a.windowed else None)
     arcade.run()
 
 

@@ -21,7 +21,6 @@ class GameOverView(Scene):
         self.card_y = 1500.0
         self.tweens.to(self, "card_y", C.CY, 0.55, "out_bounce")
         self.tweens.after(0.1, self._crash)
-        self.particles.emitter("smoke", C.CX, 300, 14, spread=(300, 10))
         S.add_hype(-10)
 
     def _crash(self):

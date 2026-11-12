@@ -93,6 +93,15 @@ class Flow:
             self.fail(self.current, "Dev-forced fail")
         elif sym == K.F5:
             self.retry(self.current)
+        elif sym in (K.F6, K.F7):          # window size presets for small laptop screens
+            sizes = C.WINDOW_PRESETS
+            w = self.window.get_size()[0]
+            i = min(range(len(sizes)), key=lambda k: abs(sizes[k][0] - w))
+            i = max(0, min(len(sizes) - 1, i + (1 if sym == K.F7 else -1)))
+            self.window.set_fullscreen(False)
+            self.window.set_size(*sizes[i])
+        elif sym == K.F11:
+            self.window.set_fullscreen(not self.window.fullscreen)
         elif sym == K.ESCAPE:
             arcade.exit()
         else:
@@ -106,7 +115,7 @@ class Flow:
                  f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
-                 f"F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  Esc quit"]
+                 f"F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
         arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
         for i, t in enumerate(lines):
             scene.text.draw(f"ov{i}", t, 14, 12 + (len(lines) - 1 - i) * 30, 18, (180, 255, 180), font_name="Consolas")
