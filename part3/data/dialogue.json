@@ -33,5 +33,30 @@
   "s3.shout_rush": "RUSH HOUR! Everyone ordered at once!",
   "s3.win": [{"s": "Xue Xian", "t": "Order up! Great job, Sean!"}],
   "s3.fail_burnt": [{"s": "Xue Xian", "t": "That one is ruined. Let's start over."}],
-  "s3.fail_time": [{"s": "Xue Xian", "t": "Too slow! Let's try that again."}]
+  "s3.fail_time": [{"s": "Xue Xian", "t": "Too slow! Let's try that again."}],
+
+  "s5.intro": [
+    {"s": "Narrator", "t": "The ingredients are then collected and placed on the tray, where Sean brings the ingredients to Jayvee's table at the dining area."},
+    {"s": "Narrator", "t": "Xue Xian warns Sean that he must be careful when walking across the wet floor and food scraps, to avoid falling and ruining the ingredients. If the player successfully moves across the obstacles, the next scene continues."},
+    {"s": "Xue Xian", "t": "Alright, the ingredients are on the tray, just bring it to the table. And be careful of the slippery floor and food."}
+  ],
+  "s5.card": {
+    "title": "HOW TO PLAY",
+    "intro": "Left/Right to walk, Space to jump. Don't slip!",
+    "controls": [
+      "LEFT / RIGHT (or A / D): walk. Sean has momentum, so stop early!",
+      "SPACE (or UP): jump over the wet floor, the scraps and anything that rolls at you",
+      "Hold DOWN (or S): brace the tray. Slower, but the food stays put, also on landings"
+    ],
+    "rule": "The player can move the character left and right and jump over the obstacles, otherwise the player slips, resulting in a game over.",
+    "go": "Click or press Space to start"
+  },
+  "s5.go": "DON'T SLIP!",
+  "s5.fail_slip": "Oh no! Sean slipped and the food is ruined!",
+  "s5.fail_lost": "The food fell off the tray. Nothing left to serve!",
+  "s5.slip_words": ["WHOOPS!", "WAAAH!", "NOT THE FRIES!"],
+  "s5.lost": "{item} DOWN!",
+  "s5.win_banner": "DELIVERED!",
+  "s5.win": [{"s": "Jayvee", "t": "Finally! I'm starving over here!"}],
+  "s5.hints": ["Hold DOWN to steady the tray", "SPACE to jump"]
 }

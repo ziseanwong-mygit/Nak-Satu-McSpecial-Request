@@ -297,3 +297,115 @@ S3_BOT_SHAKE_SPEED = 1500.0
 S3_COUNT_SIZE = 140            # countdown digit size (very large glyphs overflow pyglet's glyph atlas)
 
 WINDOW_PRESETS = [(960, 540), (1280, 720), (1600, 900), (1920, 1080)]   # F6 / F7 in dev
+
+
+MUSIC_TRACK_FADE = 0.8          # seconds: scene-track fade-in (audio.play_track)
+
+# ---- walk cycles (core/walkcycle.py): baked leg rig used until real run frames exist ----
+WALK_FRAMES = 8                 # frames per stride when baking
+WALK_SHEET_FRAMES = {"sean_run_sheet": 8}   # frames in a delivered sprite sheet (side by side)
+WALK_SHEET_FEET_PAD = 24        # transparent px under the shoes in delivered frames
+WALK_RIG = {                    # where to cut an approved standing pose: y in image px, x relative to the feet point
+    "sean_carry": dict(hem_y=704, split_dx=-1, overlap=6, hip_dx=dict(left=-51, right=52),
+                       pad=70, swing_deg=14, push_deg=6, lift_px=34, fold=0.16),
+}
+
+# =====================================================================================
+# --- S5 --- Tray Run: every tunable of the scene (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "star":  dict(colors=[(255, 230, 90), (255, 255, 255), (255, 180, 60)], size=(5, 10), speed=(260, 620), life=(0.5, 1.0), gravity=500, drag=1.2, shape="confetti", grow=1.0, alpha=255, angle=(20, 160)),
+    "water": dict(colors=[(170, 215, 250), (220, 240, 255)], size=(3, 7), speed=(160, 420), life=(0.35, 0.7), gravity=1200, drag=0.5, shape="circle", grow=0.8, alpha=230, angle=(30, 150)),
+})
+
+# ---- level ----
+S5_LEVEL_LEN = 9600             # world width = 5 mirror-tiled copies of bg_dining1 (1920 px each)
+S5_FLOOR_Y = 118                # y of the floor line Sean walks on
+S5_START_X = 420
+S5_GOAL_X = 8900                # Jayvee's table: reaching it wins
+S5_CAM_LEAD = 600               # Sean sits this far from the left screen edge (he runs right)
+S5_CAM_SMOOTH = 6.0
+
+# ---- Sean: momentum movement + jump ----
+S5_SEAN_SCALE = 0.60
+S5_FEET_PAD = 24                # transparent px under the feet inside the sprite canvas
+S5_MAX_SPEED = 620.0
+S5_ACCEL = 1500.0               # holding a direction
+S5_FRICTION = 1300.0            # no key held: slow down
+S5_SKID = 3400.0                # holding AGAINST the motion: hard brake (throws the tray items forward)
+S5_BRACE_SPEED = 250.0          # top speed while bracing (hold Down)
+S5_GRAVITY = 3000.0
+S5_JUMP_V = 1180.0              # apex = v^2 / 2g = about 230 px, air time about 0.8 s
+S5_JUMP_CUT = 0.45              # releasing Space early keeps only this fraction of the upward speed
+S5_COYOTE = 0.10                # may still jump this long after leaving the ground
+S5_JUMP_BUFFER = 0.12           # a jump pressed this long before landing still happens
+S5_FEET_HALF_W = 34             # Sean's hit box is only his shoes (fair)
+S5_STEP_LEN = 150.0             # px per footstep (walk-cycle speed + footstep sound)
+S5_WALK_BASE = "sean_carry"     # pose the 8-frame walk is baked from (until sean_run_sheet / sean_run_a.. exist)
+S5_WALK_MIN_SPEED = 25.0        # slower than this = standing pose
+S5_LEAN_DEG = 7.0               # body leans into acceleration
+
+# ---- tray physics (Pymunk). The tray is simulated in ITS OWN frame of reference:
+#      Sean's acceleration shows up as a sideways "inertial" force on the items. ----
+S5_TRAY_SCALE = 1.05            # sean_carry_tray sprite (320 x 38)
+S5_TRAY_OFFSET = (0, 222)       # tray surface relative to Sean's feet
+S5_TRAY_LIP = 12                # small rim at both ends
+S5_TRAY_GRAVITY = 1800.0
+S5_INERTIA = 0.30               # how much of Sean's acceleration the items feel
+S5_BRACE_INERTIA = 0.10         # ... while bracing
+S5_AIR_GRAVITY = 0.45           # items feel lighter while Sean is in the air
+S5_LAND_KICK = 0.20             # landing speed x this = upward hop of the items
+S5_BRACE_KICK = 0.05
+S5_TRAY_TILT = 0.004            # visual tilt, degrees per px/s^2
+S5_TRAY_TILT_MAX = 9.0
+S5_ITEM_FRICTION = 0.85
+S5_ITEMS = [                    # id, textures (bottom to top), scale, physics box (w, h), start x on the tray, mass, label
+    dict(id="fries", tex=("fries_box",), scale=0.34, box=(78, 104), x=-108, mass=1.0, label="FRIES"),
+    dict(id="burger", tex=("plate", "patty_side"), scale=0.36, box=(126, 46), x=4, mass=1.6, label="PATTY"),
+    dict(id="coke", tex=("coke_bottle",), scale=0.40, box=(34, 124), x=118, mass=0.9, label="COKE"),
+]
+S5_MAX_LOST = 2                 # losing this many items = fail (the burger can't be built)
+S5_STARS_BY_LOST = {0: 3, 1: 2}
+S5_HYPE_PER_STAR = 4
+
+# ---- hazards. w/h = hit box at floor level; speed = px/s towards Sean once he is `wake` px away ----
+S5_HAZARD_SPEC = {
+    "puddle":       dict(tex="puddle", scale=0.60, w=190, h=16, speed=0, wake=0, mirror=False, roll=False),
+    "ice_pile":     dict(tex="ice_pile", scale=0.36, w=96, h=56, speed=0, wake=0, mirror=False, roll=False),
+    "wet_sign":     dict(tex="wet_sign", scale=0.50, w=96, h=84, speed=0, wake=0, mirror=False, roll=False),   # hit box = lower 40% (docs/03)
+    "soda_can":     dict(tex="soda_can", scale=0.30, w=90, h=46, speed=250, wake=1300, mirror=False, roll=True),
+    "toy_car":      dict(tex="toy_car", scale=0.42, w=120, h=80, speed=430, wake=1500, mirror=True, roll=False),
+    "cleaning_bot": dict(tex="cleaning_bot", scale=0.48, w=150, h=112, speed=140, wake=1400, mirror=True, roll=False),
+}
+S5_HAZARDS = [                  # (kind, world x) in running order
+    ("puddle", 1500), ("ice_pile", 2150), ("wet_sign", 2800), ("soda_can", 3900), ("puddle", 4350),
+    ("toy_car", 5600), ("wet_sign", 5750), ("ice_pile", 6400), ("cleaning_bot", 7500), ("puddle", 7700),
+    ("puddle", 8150), ("soda_can", 8950),
+]
+
+# ---- music: one song per phase (audio.play_track); the adaptive layers rest while a song plays ----
+S5_MUSIC = dict(intro="music_s5_intro", play="music_s5_run")    # intro + how-to card / the run
+S5_MUSIC_VOL = dict(intro=0.8, play=0.85)
+S5_JINGLE = dict(win=("jingle_win", 0.9), fail=("jingle_fail", 0.85))
+
+# ---- slip sequence ----
+S5_SLIP_SLOWMO = (0.22, 1.7)    # time scale, real seconds
+S5_SLIP_HITSTOP = 0.10
+S5_SLIP_SHAKE = 0.9
+S5_SLIP_END_S = 2.4             # real seconds until the Game Over card
+S5_FLOATER_SECONDS = 1.2
+
+# ---- set dressing ----
+S5_LAMP_EVERY = 1100            # hanging lamps in the foreground (parallax)
+S5_LAMP_PARALLAX = 1.35
+S5_JOSHUA_X, S5_JOSHUA_SCALE = 5050, 0.42     # the secret inspector watches from the background
+S5_JAYVEE_X, S5_JAYVEE_SCALE = 9400, 0.60
+S5_TABLE_DX = 300                # Jayvee's table stands this far behind the finish line
+S5_BG_CROP = 40                 # px cut from both sides of bg_dining1 (its dark frame would show as a seam)
+S5_JUMP_SPRITE_LIFT = 70        # sean_jump is drawn this much higher so his hands meet the tray
+S5_XUEXIAN_BUBBLE = (330, 800)  # B9: Xue Xian is off-screen, bubble top-left
+
+# ---- demo bot (record.py --demo): presses the same keys a player would ----
+S5_BOT_JUMP_TIME = 0.30         # jump when the hazard is this many seconds away
+S5_BOT_SLIPS_FIRST = True       # the very first demo run ignores one hazard to show slip -> retry
+S5_BOT_SLIP_AT = 2              # index in S5_HAZARDS
