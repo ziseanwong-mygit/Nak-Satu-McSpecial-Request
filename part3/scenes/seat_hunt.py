@@ -15,7 +15,7 @@ from .. import config as C
 from ..state import S
 from ..core.draw import outlined_rounded_rect
 from .counter import CounterScene
-from .kitchen import Actor
+from .counter import CastActor
 
 K = arcade.key
 
@@ -29,7 +29,7 @@ class SeatHuntScene(CounterScene):
     # ================================================================ setup
     def setup(self):
         self.setup_counter()
-        self.jayvee = Actor("jayvee", C.S12_JAYVEE_X, C.S12_FEET_Y, C.S12_CAST_SCALE)
+        self.jayvee = CastActor("jayvee", C.S12_JAYVEE_X, C.S12_FEET_Y, C.S12_CAST_SCALE)
         self.speaking_rigs = {"Sean": self.sean, "Jayvee": self.jayvee, "Joshua": self.joshua}
         self.found: set[str] = set()       # hotspots already clicked
         self.hover = None
@@ -72,6 +72,7 @@ class SeatHuntScene(CounterScene):
     def _walk_off(self):
         """Jayvee leaves the counter (docs/03: 2.5 s, to the left). The Actor turns x-speed into a walking bob."""
         self.state, self.state_t = "walkoff", 0.0
+        self.jayvee.mirror = True           # walk frames face right; Jayvee (not Sean) may be flipped
         self.tweens.to(self.jayvee, "x", C.S1_WALK_OFF_X, C.S1_WALK_OFF_S, "in_out_quad", on_done=self._explore)
         self.rig.pan_to(C.CX - 140, C.CY, C.S1_WALK_OFF_S * 0.6)
         self.tweens.after(C.S1_WALK_OFF_S * 0.7, lambda: self.rig.pan_to(C.CX, C.CY, 1.2))
@@ -92,6 +93,8 @@ class SeatHuntScene(CounterScene):
     def update_scene(self, dt):
         self.update_counter(dt)
         if self.state == "walkoff":
+            # one walk frame per step: Actor.phase grows with distance, a step = half a sine period
+            self.jayvee.pose = "walk_a" if int(self.jayvee.phase / math.pi) % 2 == 0 else "walk_b"
             self.step_t += dt
             if self.step_t >= C.S1_STEP_EVERY:
                 self.step_t = 0.0

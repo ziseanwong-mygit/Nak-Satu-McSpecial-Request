@@ -15,7 +15,7 @@ import arcade
 from .. import config as C
 from ..state import S
 from .counter import CounterScene
-from .kitchen import Actor
+from .counter import CastActor
 
 
 class RecruitmentScene(CounterScene):
@@ -27,15 +27,14 @@ class RecruitmentScene(CounterScene):
     # ================================================================ setup
     def setup(self):
         self.setup_counter()
-        self.xue = Actor("xuexian", -320, C.S12_FEET_Y, C.S12_CAST_SCALE)
-        self.xue.pose = "panic"
+        self.xue = CastActor("xuexian", -320, C.S12_FEET_Y, C.S12_CAST_SCALE)
+        self.xue.pose = "run"
         self.speaking_rigs = {"Sean": self.sean, "Xue Xian": self.xue, "Joshua": self.joshua}
         self.sweat = self.particles.emitter("sweat", -500, 0, 7, spread=(40, 10))
         self.sweat.on = False
         # the receipt: `paper` px of slip have come out of the printer so far
         self.paper = 0.0
         self.printing = False
-        self.printer_loop = None
         self.paper_len = self._path_len()
         self.walk_anim = False          # Sean's walk frames (run gag)
         self.tweens.after(C.S2_BELL_AT, self._bell)
@@ -54,7 +53,7 @@ class RecruitmentScene(CounterScene):
         px, py = C.S2_PRINTER
         self.floater(self.text_of("s2.ding"), px + 60, py + 120, C.GOLD, 48)
         self.printing = True
-        self.printer_loop = self.audio.loop("receipt_printer", "sfx", 0.55)
+        self.audio.sfx("receipt_printer", 0.55)   # one-shot, as long as the print (a looped/stopped voice crashed DirectSound on Windows)
 
     def _path_len(self):
         px, py = C.S2_PRINTER
@@ -82,7 +81,6 @@ class RecruitmentScene(CounterScene):
         self.paper = min(self.paper_len, self.paper + C.S2_RECEIPT_SPEED * dt)
         if self.paper >= self.paper_len:
             self.printing = False
-            self.audio.stop(self.printer_loop)
             self.audio.sfx("ding_printer", 0.8)
             self.floater(self.text_of("s2.receipt").format(n=C.S2_RECEIPT_ITEMS), C.CX + 300, 190, (255, 255, 255), 40)
 
@@ -125,8 +123,9 @@ class RecruitmentScene(CounterScene):
 
     def _arrive(self):
         """Skid to a stop: squash, dust, a little camera bump."""
+        self.xue.pose = "panic"
         self.xue.squash.kick(-7)
-        self.audio.sfx("sprite_slipping_sound", 0.4, speed=1.4)
+        self.audio.sfx("sprite_slipping_sound", 0.4)
         self.particles.burst("dust", self.xue.x - 60, C.S12_FEET_Y + 20, 18)
         self.rig.shake(0.25)
         self.tweens.after(0.9, self._calm_down)
@@ -191,6 +190,7 @@ class RecruitmentScene(CounterScene):
 
     # ---- 2. Pretend not to hear: Sean whistles, Xue Xian leans in uncomfortably close
     def _pretend_gag(self):
+        self.sean.pose = "whistle"
         self.audio.sfx("whistle", 0.8)
         self.floater(self.text_of("s2.whistle"), self.sean.x + 40, 760, (140, 220, 255), 40)
         self.tweens.to(self.xue, "x", C.S2_PRETEND_LEAN_X, 0.7, "in_out_cubic")
@@ -199,6 +199,7 @@ class RecruitmentScene(CounterScene):
         self.tweens.after(1.0, lambda: self.say_key("s2.pretend", on_done=self._lean_back))
 
     def _lean_back(self):
+        self.sean.pose = "idle"
         self.tweens.to(self.xue, "x", C.S12_XUEXIAN_X, 0.6, "in_out_cubic")
         self.tweens.to(self.xue, "scale", C.S12_CAST_SCALE, 0.6, "in_out_cubic")
         self.rig.push_in(C.S12_PUSH_IN[0], 0.6, focus=(C.CX, C.CY - 80))

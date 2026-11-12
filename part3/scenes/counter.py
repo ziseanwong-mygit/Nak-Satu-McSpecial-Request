@@ -16,8 +16,45 @@ import arcade
 from .. import config as C
 from ..core.scene import Scene
 from ..core.tween import Spring, clamp
+from ..core.assets import get_assets
 from .kitchen_stations import tex
 from .kitchen import Actor, script
+
+
+class CastActor(Actor):
+    """The S3 Actor plus two things the counter scenes need:
+      - a missing pose (e.g. joshua_talk) falls back to the idle pose instead of the MISSING box
+      - `mirror` draws a left-right flipped copy (Jayvee walking left). NEVER used for Sean:
+        his polo is asymmetric (blue left / white / red right).
+    The drawing maths is the same as Actor.draw (breathing, talk pulse, walking bob, lean)."""
+    mirror = False
+
+    def _texture(self, pose):
+        asset_id = f"{self.name}_{pose}" if get_assets().has(f"{self.name}_{pose}") else f"{self.name}_idle"
+        if not self.mirror or self.name == "sean":
+            return tex(asset_id)
+        if asset_id not in _MIRRORED:
+            _MIRRORED[asset_id] = tex(asset_id).flip_left_right()
+        return _MIRRORED[asset_id]
+
+    def draw(self):
+        if not self.visible:
+            return
+        pose = self.pose
+        if self.talking and pose == "idle" and math.sin(self.t * 8.5) > 0.1:
+            pose = "talk"
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        pulse = self.talk_amt * math.sin(self.t * 8.5) * 0.035
+        sq = self.squash.value * 0.06 + pulse
+        t = self._texture(pose)
+        w, h = t.width * self.scale * (1 - sq) / breathe, t.height * self.scale * (1 + sq) * breathe
+        bob = abs(math.sin(self.phase)) * 22 * self.walk + self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
+        ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + self.talk_amt * math.sin(self.t * 3.1) * 2.0
+        cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+        arcade.draw_texture_rect(t, arcade.XYWH(self.x, cy, w, h), alpha=self.alpha, angle=ang)
+
+
+_MIRRORED: dict = {}
 
 
 class CounterScene(Scene):
@@ -30,9 +67,9 @@ class CounterScene(Scene):
         self.state, self.state_t = "intro", 0.0
         self.floaters: list[dict] = []
         sc, fy = C.S12_CAST_SCALE, C.S12_FEET_Y
-        self.sean = Actor("sean", C.S12_SEAN_X, fy, sc)
+        self.sean = CastActor("sean", C.S12_SEAN_X, fy, sc)
         jx, jy, js = C.S12_JOSHUA
-        self.joshua = Actor("joshua", jx, jy, js)
+        self.joshua = CastActor("joshua", jx, jy, js)
         self.joshua_sip = Spring(0.0, 0.0, 200, 9)
         self.crowd = [self._new_walker(random.uniform(*C.S12_CROWD["x_range"])) for _ in range(C.S12_CROWD["count"])]
 
@@ -134,12 +171,22 @@ class CounterScene(Scene):
             k = f["t"] / 1.4
             pop = min(1.0, f["t"] * 8) * (1 + 0.25 * math.sin(min(1.0, f["t"] * 6) * math.pi))
             a = int(255 * clamp(1.6 - k * 1.6))
-            size = f["size"] * pop
+            # font size must stay > 0 (Windows DirectWrite rejects size 0) and is snapped to 4 px steps,
+            # so the pop-in does not build a brand-new font for every frame
+            size = max(12, int(f["size"] * pop / 4) * 4)
             y = f["y"] + 120 * k
-            self.text.draw(f"fl{id(f)}s", f["text"], f["x"] + 4, y - 4, size, (20, 16, 24, a),
-                           anchor_x="center", bold=True, font_name=C.FONT)
-            self.text.draw(f"fl{id(f)}", f["text"], f["x"], y, size, (*f["color"][:3], a),
-                           anchor_x="center", bold=True, font_name=C.FONT)
+            self._floater_text(f"fl{id(f)}s", f["text"], f["x"] + 4, y - 4, size, (20, 16, 24, a))   # shadow
+            self._floater_text(f"fl{id(f)}", f["text"], f["x"], y, size, (*f["color"][:3], a))
+
+    def _floater_text(self, key, text, x, y, size, rgba):
+        """Pop-in size comes from the cache key; the fade-out alpha is set here every frame
+        (TextCache only updates the colour when the RGB changes)."""
+        # one cached Text per 4 px size step: changing font_size on a live Text crashes pyglet
+        t = self.text.get(f"{key}@{size}", text, size, rgba, anchor_x="center", bold=True, font_name=C.FONT)
+        if tuple(t.color) != tuple(rgba):
+            t.color = rgba
+        t.x, t.y = x, y
+        t.draw()
 
     # ================================================================ helpers
     def world_mouse(self, x, y):
