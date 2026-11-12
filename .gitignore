@@ -1,5 +1,6 @@
 CLAUDE.md
 docs/*
+!docs/16_FINAL_SPRINT_PLAN.md
 prompts/*
 __pycache__/
 *.pyc
