@@ -58,5 +58,83 @@
   "s5.lost": "{item} DOWN!",
   "s5.win_banner": "DELIVERED!",
   "s5.win": [{"s": "Jayvee", "t": "Finally! I'm starving over here!"}],
-  "s5.hints": ["Hold DOWN to steady the tray", "SPACE to jump"]
+  "s5.hints": ["Hold DOWN to steady the tray", "SPACE to jump"],
+
+  "s6.intro": [
+    {"s": "Narrator", "t": "When Sean arrives at Jayvee's table, he puts all the ingredients on the table and start constructing the most scrumptious burger by dropping the ingredients."},
+    {"s": "Xue Xian", "t": "You are doing good so far! Now you just need to assemble the burger with all the toppings, but don't misplace it."},
+    {"s": "Jayvee", "t": "I'm excited!"},
+    {"s": "Narrator", "t": "The hand moves from left to right non-stop, and the player must press a key to drop the held ingredient on the burger box. If the player manages to build the burger successfully, the next scene continues."}
+  ],
+  "s6.card": {
+    "title": "BURGER ARCHITECT",
+    "intro": "Press Space to drop the ingredient on the burger.",
+    "controls": [
+      "SPACE: let go of the ingredient. The hand never stops swinging, so time it!",
+      "Land it on the stack. Dead centre = PERFECT. Off the edge = miss (3 misses and it's over)",
+      "SAUCE: hold the mouse button and trace the zigzag over the burger"
+    ],
+    "rule": "Build it like the Big Mac on the easel. A crooked tower wobbles... and can topple!",
+    "go": "Press SPACE to start building"
+  },
+  "s6.go": "BUILD IT!",
+  "s6.perfect": ["PERFECT!", "SPOT ON!", "CHEF'S KISS!"],
+  "s6.good": ["NICE!", "OK!", "ALMOST!"],
+  "s6.miss": "MISSED! ({n}/{max})",
+  "s6.sauce_prompt": "HOLD the mouse and trace the zigzag!",
+  "s6.sauce_done": "SAUCY! {pct}%",
+  "s6.drum": "Jayvee is drumming the table!",
+  "s6.next": "NEXT: {item}",
+  "s6.topple": "TIMBERRR!",
+  "s6.fail_topple": "Oops, the burger collapsed. Try again!",
+  "s6.fail_miss": "Oops, the burger collapsed. Try again!",
+  "s6.win_banner": "BIG MAC COMPLETE!",
+  "s6.win": [{"s": "Jayvee", "t": "Wow, that looks delicious!"}],
+  "s6.hints": ["SPACE = drop", "Watch the shadow!"],
+  "s1.intro": [
+    {"s": "Narrator", "t": "After Jayvee has made payment successfully, he informs Sean that he will search for two empty seats for him and Sean to have a meal nicely with a spacious space."}
+  ],
+  "s1.growl": [{"s": "Jayvee", "t": "Sorry, that was my stomach."}],
+  "s1.seats": [
+    {"s": "Jayvee", "t": "I will find seats for us"},
+    {"s": "Jayvee", "t": "Window seat or aircon?"}
+  ],
+  "s1.seat_prompt": "Where should Jayvee look?",
+  "s1.seat_options": ["Window seat", "Aircon, please", "Anywhere, just eat!"],
+  "s1.seat_reply": [
+    [{"s": "Jayvee", "t": "Window seat it is. Great view of the drive-thru!"}],
+    [{"s": "Jayvee", "t": "Aircon! Smart. I'm melting already."}],
+    [{"s": "Jayvee", "t": "Anywhere? Then the first empty table is ours!"}]
+  ],
+  "s1.agree": [
+    {"s": "Narrator", "t": "Sean agrees with Jayvee's plan and Jayvee walks away from the counter to begin looking for seats."},
+    {"s": "Sean", "t": "Alright, I will catch up with you"}
+  ],
+  "s1.explore_hint": "Click around the counter!   SPACE: go find seats",
+  "s1.hot.menu": [{"s": "Sean", "t": "So many burgers... and I'm not even the hungry one."}],
+  "s1.hot.icecream": [{"s": "Sean", "t": "The ice cream machine is... broken. Of course it is."}],
+  "s1.hot.kiosk": [{"s": "Sean", "t": "The kiosk asks: 'Add fries?' The answer is always yes."}],
+  "s1.hot.joshua": [{"s": "Joshua", "t": "*sips coffee* ...Hmm. Interesting."}],
+  "s1.growl_word": "GRRRUMBLE!",
+
+  "s2.ding": "DING!",
+  "s2.receipt": "ORDER #4096: {n} ITEMS",
+  "s2.intro": [
+    {"s": "Narrator", "t": "Before Sean also starts to find seats, Xue Xian politely greets Sean and requests his help in facilitating the operations of the kitchen, due to low manpower at the restaurant."},
+    {"s": "Xue Xian", "t": "Hello sir, sorry to interrupt, but I would like to request your help in making meals, as I'm the only worker here."}
+  ],
+  "s2.ponder": [{"s": "Sean", "t": "...", "style": "thought"}],
+  "s2.choice_prompt": "Sean thinks...",
+  "s2.choice_options": ["Run for it!", "Pretend not to hear", "Help out"],
+  "s2.run": [{"s": "Xue Xian", "t": "Careful, sir! That's the order slip... all of it."}],
+  "s2.pretend": [{"s": "Xue Xian", "t": "...Sir? I can see you."}],
+  "s2.help": [{"s": "Sean", "t": "Hmm... the queue IS out the door."}],
+  "s2.agree": [
+    {"s": "Narrator", "t": "Sean ponders for some time, but eventually agrees to assist Xue Xian in helping out at the kitchen."},
+    {"s": "Sean", "t": "Urm... sure I can do that."}
+  ],
+  "s2.thanks": [{"s": "Xue Xian", "t": "Thank you! This way to the kitchen!"}],
+  "s2.bonk": "BONK!",
+  "s2.whistle": "~ whistle ~"
 }
+

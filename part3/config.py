@@ -304,6 +304,7 @@ MUSIC_TRACK_FADE = 0.8          # seconds: scene-track fade-in (audio.play_track
 # ---- walk cycles (core/walkcycle.py): baked leg rig used until real run frames exist ----
 WALK_FRAMES = 8                 # frames per stride when baking
 WALK_SHEET_FRAMES = {"sean_run_sheet": 8}   # frames in a delivered sprite sheet (side by side)
+WALK_FRAME_BOB = 14            # px the body sinks on contact frames of drawn walk frames (sean_run_a..)
 WALK_SHEET_FEET_PAD = 24        # transparent px under the shoes in delivered frames
 WALK_RIG = {                    # where to cut an approved standing pose: y in image px, x relative to the feet point
     "sean_carry": dict(hem_y=704, split_dx=-1, overlap=6, hip_dx=dict(left=-51, right=52),
@@ -409,3 +410,176 @@ S5_XUEXIAN_BUBBLE = (330, 800)  # B9: Xue Xian is off-screen, bubble top-left
 S5_BOT_JUMP_TIME = 0.30         # jump when the hazard is this many seconds away
 S5_BOT_SLIPS_FIRST = True       # the very first demo run ignores one hazard to show slip -> retry
 S5_BOT_SLIP_AT = 2              # index in S5_HAZARDS
+
+
+# =====================================================================================
+# --- S6 --- Burger Architect: every tunable of the scene (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "crumb": dict(colors=[(236, 178, 96), (250, 230, 170), (200, 140, 70)], size=(3, 7), speed=(120, 380), life=(0.4, 0.9), gravity=1300, drag=0.6, shape="confetti", grow=1.0, alpha=255, angle=(20, 160)),
+    "sauce": dict(colors=[(250, 190, 120), (240, 165, 100)], size=(4, 8), speed=(60, 200), life=(0.25, 0.5), gravity=1500, drag=0.4, shape="circle", grow=0.9, alpha=255, angle=(240, 300)),
+    "ring":  dict(colors=[(255, 240, 140), (255, 255, 255)], size=(4, 8), speed=(380, 460), life=(0.35, 0.5), gravity=0, drag=2.5, shape="spark", grow=1.0, alpha=255, angle=(0, 360)),
+})
+
+# ---- layout (docs/03 panel 6: cast seated behind the table, burger mat in the middle, easel on the right) ----
+S6_TABLE_TOP = 250              # fg_table is cropped to its top S6_FG_CROP px and drawn with its top edge here
+S6_FG_CROP = 260
+S6_SURFACE_Y = 205              # y the food rests on (the visible table top)
+S6_MAT = (930, 196, 1.15)       # burger_mat: centre x, centre y, scale
+S6_STACK_X = 930                # x of the bottom bun = centre of the target column
+S6_PLATE = (250, 150, 1.25)     # plate on the left holding the waiting ingredients
+S6_SAUCE_STAND = (530, 262, 0.58)
+S6_EASEL = (1655, 360, 0.95)    # easel_board with the Big Mac target picture
+S6_EASEL_BURGER = (0, 70, 0.62) # big_mac on the board: offset from the easel centre, scale
+S6_CAST = [                     # (character, x, y of the image bottom, scale): lower bodies hidden by the table
+    ("xuexian", 200, 70, 0.62),
+    ("jayvee", 600, 60, 0.62),
+    ("joshua", 1270, 90, 0.56),
+]
+S6_GHOST_ALPHA = 46             # ghost Big Mac drawn behind the stack = the target
+S6_GHOST_SCALE = 0.90
+
+# ---- the swinging hand: a pendulum hung from a pivot above the screen ----
+S6_PIVOT = (930, 1580)          # pendulum pivot (off-screen, above the stack)
+S6_ROPE = 760                   # pivot -> fist distance
+S6_SWING_DEG = 30.0             # amplitude: about +-380 px at the fist
+S6_SWING_PERIOD = 2.7           # seconds per full swing at the start
+S6_SWING_SPEEDUP = 0.045        # period shrinks 4.5% per successful drop (8 drops now, so a bit less than docs/03's 6%)
+S6_HAND_SCALE = 0.85
+S6_GRIP_OVERLAP = 14            # the held ingredient's top edge tucks this many px into the fist
+S6_INHERIT = 0.10               # how much of the hand's sideways speed a dropped ingredient keeps (lead the swing a little)
+S6_RESPAWN_S = 0.65             # time for the hand to fetch the next ingredient
+
+# ---- stack physics (Pymunk). Boxes = the ingredient's physical slab; the texture is drawn on top ----
+S6_GRAVITY = 2600.0
+S6_SUBSTEPS = 6
+S6_ITERATIONS = 30
+S6_ITEMS = {                    # tex = layer art (side view), icon = picture on the plate / order queue,
+                                # scale, draw_h (px, None = natural), box (w, h) = physical slab, mass, friction
+    "bun_bottom": dict(tex="bun_bottom", icon="bun_bottom", scale=0.82, draw_h=None, box=(250, 78), mass=3.0, friction=1.0, label="BOTTOM BUN"),
+    "patty":      dict(tex="patty_side", icon="patty_cooked", scale=0.84, draw_h=None, box=(250, 44), mass=2.2, friction=0.95, label="PATTY"),
+    "cheese":     dict(tex="cheese_side", icon="cheese", scale=0.84, draw_h=None, box=(240, 16), mass=0.6, friction=0.7, label="CHEESE"),
+    "pickles":    dict(tex="pickle_side", icon="pickles", scale=0.74, draw_h=None, box=(220, 22), mass=0.6, friction=0.9, label="PICKLES"),
+    "onions":     dict(tex="onion_side", icon="onions", scale=0.76, draw_h=None, box=(230, 20), mass=0.5, friction=0.95, label="ONIONS"),
+    "bun_middle": dict(tex="bun_middle", icon="bun_middle", fallback="bun_bottom", scale=0.82, draw_h=None, box=(248, 52), mass=2.0, friction=1.0, label="MIDDLE BUN"),
+    "bun_top":    dict(tex="bun_top", icon="bun_top", scale=0.84, draw_h=None, box=(256, 92), mass=2.4, friction=1.0, label="TOP BUN"),
+}
+# drop order: the whole Big Mac from the bottom bun up (Sean asked 13 Nov: player builds the bottom bun too,
+# middle bun + second patty like a real Big Mac). "sauce" = trace step. fallback = picture used until the art exists.
+S6_ORDER = ["bun_bottom", "patty", "cheese", "bun_middle", "patty", "pickles", "onions", "sauce", "bun_top"]
+S6_ORDER_GAP = 100              # px between icons in the order bar
+S6_ACCEPT_DX = 70               # landed within this many px of the stack centre = accepted
+S6_PERFECT_DX = 16              # ... within this = "PERFECT!"
+S6_SETTLE_SPEED = 30.0          # an item counts as landed when slower than this ...
+S6_SETTLE_S = 0.22              # ... for this long
+S6_MAX_MISSES = 3               # 3 misses = fail (docs/03)
+S6_TOPPLE_DEG = 38.0            # any stacked layer tilted more than this = the tower collapses
+S6_TOPPLE_DX = 150              # ... or slid this far from the column
+S6_WOBBLE_K = (190, 5.5)        # visual wobble spring (stiffness, damping) on top of the physics
+S6_WOBBLE_KICK = 0.9            # degrees of wobble impulse per px of landing offset
+S6_WOBBLE_DEG = 1.2             # shear: degrees per unit spring value at the top of the stack
+
+# ---- sauce: trace the zigzag with the mouse (hold the button) ----
+S6_SAUCE_POINTS = 7             # zigzag corners across the top layer
+S6_SAUCE_W = 210                # zigzag width
+S6_SAUCE_H = 34                 # zigzag height (up/down)
+S6_SAUCE_LIFT = 40              # zigzag drawn this far above the current top of the stack
+S6_SAUCE_RADIUS = 46            # a checkpoint counts when the nozzle passes this close while squeezing
+S6_SAUCE_TIME = 7.0             # seconds before the sauce step ends by itself
+S6_SAUCE_GOOD = 0.75            # coverage counted as a good sauce
+S6_SAUCE_COLOR = (246, 176, 112)
+S6_SAUCE_WIDTH = 11
+S6_SAUCE_HINT = (520, 640)      # the 'trace the zigzag' pill (screen space, above Xue Xian and Jayvee)
+
+# ---- distraction: Jayvee drums on the table (shakes the stack) ----
+S6_DRUM_AFTER = 2               # first drum after this many accepted drops ...
+S6_DRUM_EVERY = (6.0, 9.0)      # ... then every 6-9 s while playing
+S6_DRUM_WARN = 1.0              # Jayvee bounces this long before the knock lands
+S6_DRUM_IMPULSE = 160.0         # sideways velocity kick on every stacked item (px/s, random sign)
+
+# ---- scoring (docs/03 exit state: burger_quality) ----
+S6_Q_MISS = 0.20                # quality lost per miss
+S6_Q_NONPERFECT = 0.25          # quality lost if NO drop was perfect (scaled by the share of non-perfect drops)
+S6_Q_SAUCE = 0.25               # quality lost for no sauce at all (scaled by missing coverage)
+S6_STARS_BY_QUALITY = ((0.85, 3), (0.6, 2), (0.0, 1))
+S6_HYPE_PER_STAR = 5
+
+# ---- music / sounds ----
+S6_MUSIC = dict(intro="music_s6_intro", play="music_s6_build")
+S6_MUSIC_VOL = dict(intro=0.75, play=0.8)
+S6_JINGLE = dict(win=("jingle_win", 0.9), fail=("jingle_fail", 0.85))
+S6_XUEXIAN_BUBBLE = (360, 820)  # B10 top-left
+S6_JAYVEE_BUBBLE = (760, 690)   # B11 next to Jayvee
+
+# ---- demo bot: drops when the hand is over the stack, traces the zigzag ----
+S6_BOT_TOLERANCE = 10           # px from the column centre (ignores the inherited speed on purpose: small error)
+S6_BOT_MISS_FIRST = False       # True: the first demo run throws one ingredient wide to show a miss
+S6_BOT_MISS_AT = 1              # ... at this step of the order
+S6_ORDER_PANEL = (960, 1010)           # order queue centre (top middle, clear of the HUD corners)
+S6_MISS_PIPS = (1700, 900)      # first miss pip (under the HUD stars)
+
+
+# =====================================================================================
+# --- S1 S2 --- Seat Hunt + Recruitment (counter scenes): every tunable (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "mote":  dict(colors=[(255, 236, 170), (255, 250, 220)], size=(2, 5), speed=(6, 22), life=(3.0, 6.0), gravity=-4, drag=0.2, shape="circle", grow=1.0, alpha=150, angle=(0, 360)),
+    "sweat": dict(colors=[(150, 210, 255), (200, 235, 255)], size=(6, 11), speed=(160, 320), life=(0.4, 0.8), gravity=1100, drag=0.4, shape="circle", grow=0.8, alpha=230, angle=(40, 140)),
+})
+
+# ---- shared counter set (bg_counter_back, docs/03 panels 1-2: cast in front of the counter) ----
+S12_BG = "bg_counter_back"
+S12_FEET_Y = 22                 # floor line of the standing cast
+S12_CAST_SCALE = 0.72           # standing height ~0.56 of the screen (docs/03)
+S12_JAYVEE_X = 900              # x0.47
+S12_SEAN_X = 1420               # x0.73-0.76
+S12_XUEXIAN_X = 940             # x0.49 (S2, where Jayvee stood)
+S12_JOSHUA = (1560, 300, 0.34)  # the secret inspector sips coffee by the kiosks (x, feet y, scale)
+S12_PUSH_IN = (1.035, 22.0)     # slow camera push-in over the scene (zoom, seconds)
+S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.15))   # docs/03 + docs/08 levels
+S12_MUSIC_VOL = 0.55
+S12_STEAM = (820, 560)          # steam from the kitchen pass-through window
+S12_CROWD = dict(count=5, y=(330, 420), speed=(60, 130), scale=(0.55, 0.8), alpha=70, x_range=(1150, 2100))
+S12_MENU_RECT = (375, 780, 570, 380)     # menu board on the wall (cx, cy, w, h): flickers + hotspot
+S12_KIOSK_SCREENS = ((1850, 555, 80, 270), (1768, 558, 36, 116), (1160, 810, 90, 80), (1265, 785, 85, 80))  # glowing screens
+
+# ---- S1 Seat Hunt ----
+S1_MUSIC = "mcd_dining_music"   # docs/08 required name (generated by tools/make_sfx_s1s2.py)
+S1_GROWL_SHAKE = 0.45
+S1_WALK_OFF_X = -360            # Jayvee walks off-screen to the left ...
+S1_WALK_OFF_S = 2.5             # ... in this many seconds (docs/03)
+S1_STEP_EVERY = 0.32            # footstep sound interval while walking
+S1_SEAT_CHOICES = ("window", "aircon", "anywhere")   # stored in S.choices["seat"] (later gags read it)
+S1_SEAT_HYPE = (4, 4, 8)
+S1_EXPLORE_S = 14.0             # free look-around time (click hotspots) before the scene moves on
+S1_HOTSPOT_HYPE = 2
+S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in dialogue.json s1.hot.<id>
+    "menu": S12_MENU_RECT,
+    "icecream": (1660, 655, 110, 130),
+    "kiosk": (1850, 470, 150, 520),
+    "joshua": (1560, 440, 140, 320),
+}
+
+# ---- S2 Recruitment ----
+S2_BELL_AT = 0.6                # seconds: kitchen bell, then the receipt printer starts
+S2_PRINTER = (330, 420)         # mouth of the receipt printer on the left register
+S2_RECEIPT_W = 64
+S2_RECEIPT_FLOOR_Y = 70         # the slip runs down the counter front, then along the floor ...
+S2_RECEIPT_END_X = 2200         # ... off the right edge of the screen (absurdly long)
+S2_RECEIPT_SPEED = 900          # px of paper per second
+S2_RECEIPT_ITEMS = 87           # shown on the floater ("ORDER #...: 87 ITEMS")
+S2_RUN_IN_S = 0.75              # Xue Xian sprints in from the left
+S2_RUN_IN_DELAY = 1.6
+S2_PONDER_S = 1.5               # B3t thought bubble "..." stays this long (docs/04)
+S2_CHOICE_HYPE = (0, 2, 6)      # Run / Pretend / Help
+S2_CHOICE_IDS = ("run", "pretend", "help")
+S2_RUN_TO_X = 1680              # how far Sean gets before he trips on the receipt
+S2_PRETEND_LEAN_X = 1200        # Xue Xian leans in really close
+S2_CARD_DELAY = 0.4             # after B4: ID card slam, confetti, jingle
+S2_THANKS_AFTER_CARD = 1.9      # Xue Xian thanks Sean once the ID card has gone back up (no overlap)
+S2_EXIT_AFTER_CARD = 3.4        # then the iris wipe into the kitchen (TRANSITION_AFTER[2])
+S2_MUSIC = dict(calm="mcd_dining_music", panic="music_s2_panic", ponder="music_s2_ponder")
+
+# ---- demo bot (record.py --demo / tests/s1s2_sim.py) ----
+S1_BOT_SEAT = 0
+S2_BOT_CHOICE = 0               # 0 = Run: shows the trip gag
