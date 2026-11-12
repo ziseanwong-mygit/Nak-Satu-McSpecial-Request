@@ -5,7 +5,8 @@
                                                       build/review/preview (never assets/gen) so you can judge them
     python tools/prep_assets.py --selftest            synthetic-image test of keying/alignment (no real art needed)
 
-Input : assets_gen/{characters,props,backgrounds}/<id>.png on flat magenta #FF00FF (or green #00FF00)
+Input : assets_gen/{characters,props,backgrounds}/<id>.png as a real transparent PNG (preferred since 12 Nov),
+        or on flat magenta #FF00FF / green #00FF00 (still keyed as before). Fake checkerboards are reported.
 Output: assets/gen/{characters,props,backgrounds}/<id>.png (+ assets/gen/characters/meta.json),
         build/review/gen_sheet.png (contact sheet) and build/review/prep_report.txt
 
@@ -52,7 +53,12 @@ def detect_key(rgb: np.ndarray) -> str:
 
 def key_image(img: Image.Image, key: str | None = None) -> tuple[np.ndarray, str]:
     """Returns straight-alpha float RGBA (0..255, shape HxWx4) with the key removed, and the key used."""
+    if key is None and has_real_alpha(img):            # transparent PNG from ChatGPT: nothing to key
+        return clean_alpha(img), "alpha"
     rgb = np.asarray(img.convert("RGB"), dtype=np.float32)
+    if key is None and looks_like_fake_checkerboard(rgb):
+        print(f"!! {getattr(img, 'filename', '?')}: background looks like a FAKE grey/white checkerboard "
+              "(not real transparency). Regenerate it: ask ChatGPT again for a real transparent PNG.")
     key = key or detect_key(rgb.astype(np.uint8))
     K = np.array(KEYS[key], dtype=np.float32)
     R, G, B = rgb[..., 0], rgb[..., 1], rgb[..., 2]
@@ -78,6 +84,39 @@ def key_image(img: Image.Image, key: str | None = None) -> tuple[np.ndarray, str
     col = _fill_from_solid(col, solid, alpha > 0, iters=3)
     out = np.dstack([np.clip(col, 0, 255), alpha * 255.0])
     return out, key
+
+
+# ---- transparent input (docs/13: since 12 Nov we ask ChatGPT for real transparent PNGs; magenta still works)
+def has_real_alpha(img: Image.Image) -> bool:
+    """True when the PNG already has real transparency: most of its 1px border is see-through."""
+    if img.mode not in ("RGBA", "LA", "PA") and not (img.mode == "P" and "transparency" in img.info):
+        return False
+    a = np.asarray(img.convert("RGBA"))[..., 3]
+    border = np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]])
+    return float(np.median(border)) < 16
+
+
+def clean_alpha(img: Image.Image) -> np.ndarray:
+    """Use the image's own alpha. Drops near-invisible dust and gives soft edge pixels the colour of the
+    nearest solid pixel, so a white/grey halo left by the generator cannot show on dark backgrounds."""
+    rgba = np.asarray(img.convert("RGBA"), dtype=np.float32)
+    alpha = rgba[..., 3] / 255.0
+    alpha = np.where(alpha < 0.03, 0.0, alpha)
+    col = _fill_from_solid(rgba[..., :3], alpha >= 0.98, alpha > 0, iters=3)
+    return np.dstack([np.clip(col, 0, 255), alpha * 255.0])
+
+
+def looks_like_fake_checkerboard(rgb: np.ndarray) -> bool:
+    """A 'transparent' image that is really a painted grey/white checkerboard: the border is light,
+    unsaturated and made of exactly two grey levels."""
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]]).astype(np.int32)
+    sat = border.max(axis=1) - border.min(axis=1)
+    lum = border.mean(axis=1)
+    if (sat < 12).mean() < 0.9 or (lum > 150).mean() < 0.9:
+        return False
+    levels = np.unique((lum // 8).astype(int), return_counts=True)[1]
+    top2 = np.sort(levels)[-2:]
+    return len(levels) >= 2 and top2.sum() / len(lum) > 0.8 and top2.min() / len(lum) > 0.2
 
 
 _SHIFTS = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dy, dx) != (0, 0)]
@@ -477,6 +516,13 @@ def _prop_green():
     return img.resize((800, 800), Image.LANCZOS)
 
 
+def _prop_transparent():
+    img = Image.new("RGBA", (600, 400), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse([60, 60, 540, 340], fill=(10, 10, 10, 255)); d.ellipse([75, 75, 525, 325], fill=(255, 0, 255, 255))  # magenta plate
+    return img
+
+
 def selftest() -> bool:
     tmp = Path(tempfile.mkdtemp(prefix="prep_selftest_"))
     src = tmp / "assets_gen"
@@ -490,6 +536,7 @@ def selftest() -> bool:
     _figure(white_ring=True, dx=-60, dy=30, draw_scale=1.0, seed=5).save(src / "characters" / "jayvee_talk.png")
     _figure(seed=6).save(src / "characters" / "joshua_idle.png")            # NOT approved -> must be skipped
     _prop_green().save(src / "props" / "patty_raw.png")
+    _prop_transparent().save(src / "props" / "plate.png")
     (src / "APPROVED.txt").write_text("sean_idle\nsean_talk\nsean_jump\njayvee_idle\njayvee_talk\n", encoding="utf-8")
 
     out, review = tmp / "out", tmp / "review"
@@ -535,6 +582,15 @@ def selftest() -> bool:
     gsp = ((p[..., 1] - np.maximum(p[..., 0], p[..., 2]) > 40) & (p[..., 3] > 0)).sum()
     check(gsp == 0, f"green-key prop: no green fringe ({int(gsp)})")
     check(p[p[..., 3] > 250][:, 0].mean() > 150 and p.shape[2] == 4, "pink patty kept its pink (not keyed out by the green key)")
+    # transparent-PNG prop: alpha used as is (no keying), magenta inside the object survives
+    q = np.asarray(Image.open(out / "props" / "plate.png")).astype(int)
+    check(q.shape[2] == 4 and q[0, 0, 3] == 0, "transparent prop: corners stay transparent")
+    check(((q[..., 0] > 200) & (q[..., 1] < 60) & (q[..., 2] > 200) & (q[..., 3] > 250)).sum() > 100,
+          "transparent prop: magenta INSIDE the object is kept (not keyed)")
+    chk = np.indices((64, 64)).sum(axis=0) // 8 % 2
+    fake = np.where(chk[..., None] == 1, 255, 204).repeat(3, axis=2).astype(np.float32)
+    check(looks_like_fake_checkerboard(fake), "fake grey/white checkerboard is detected")
+    check(not looks_like_fake_checkerboard(np.full((64, 64, 3), (255, 0, 255), np.float32)), "magenta is not a checkerboard")
     shutil.rmtree(tmp, ignore_errors=True) if ok else print("kept for inspection:", tmp)
     print("SELFTEST", "PASSED" if ok else "FAILED")
     # keep the sheet for the user

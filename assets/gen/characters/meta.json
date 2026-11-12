@@ -34,11 +34,11 @@
     "sean": {
       "scale": 0.668842,
       "canvas": [
-        462,
+        592,
         946
       ],
       "baseline_y": 922,
-      "anchor_x": 231.0,
+      "anchor_x": 296.0,
       "flippable": false
     },
     "xuexian": {
@@ -143,44 +143,77 @@
     "sean_carry": {
       "kind": "standing",
       "size": [
-        462,
+        592,
         946
       ],
       "feet": [
-        231.0,
+        296.0,
+        922
+      ]
+    },
+    "sean_cheer": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
         922
       ]
     },
     "sean_idle": {
       "kind": "standing",
       "size": [
-        462,
+        592,
         946
       ],
       "feet": [
-        231.0,
+        296.0,
         922
       ]
     },
     "sean_talk": {
       "kind": "standing",
       "size": [
-        462,
+        592,
         946
       ],
       "feet": [
-        231.0,
+        296.0,
         922
       ]
     },
     "sean_think": {
       "kind": "standing",
       "size": [
-        462,
+        592,
         946
       ],
       "feet": [
-        231.0,
+        296.0,
+        922
+      ]
+    },
+    "sean_walk_a": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_walk_b": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
         922
       ]
     },
