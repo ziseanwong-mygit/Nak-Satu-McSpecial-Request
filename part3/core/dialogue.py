@@ -1,0 +1,324 @@
+"""Dialogue: speech/thought bubbles in speaker colours, narration box, typewriter,
+per-speaker talk blips, optional VO clip per line, and choice menus.
+
+Text lives in part3/data/dialogue.json (rule 7); scenes call play_key("s1.intro").
+Input (already converted to game coordinates by Scene): on_key / on_click / on_move.
+"""
+import json
+import math
+import arcade
+from .. import config as C
+from .draw import TextCache, outlined_rounded_rect, rounded_rect, alpha
+from .tween import TweenManager, Value, Spring
+
+_scratch = None
+
+
+def _measure(text, size, bold=False):
+    global _scratch
+    if _scratch is None:
+        _scratch = arcade.Text("x", 0, 0, font_size=size, font_name=C.FONT, bold=bold)
+    _scratch.font_size, _scratch.bold, _scratch.text = size, bold, text
+    return _scratch.content_width
+
+
+def wrap(text, max_w, size, bold=False):
+    """Greedy word wrap using real glyph widths, so the typewriter never reflows mid-line."""
+    lines = []
+    for para in text.split("\n"):
+        cur = ""
+        for word in para.split(" "):
+            trial = (cur + " " + word).strip()
+            if cur and _measure(trial, size, bold) > max_w:
+                lines.append(cur); cur = word
+            else:
+                cur = trial
+        lines.append(cur)
+    return lines
+
+
+class _Line:
+    def __init__(self, speaker, text, anchor, style, vo, on_done):
+        self.speaker, self.text, self.anchor, self.style = speaker, text, anchor, style
+        self.vo, self.on_done = vo, on_done
+        narr = style == "narration"
+        size = C.BUBBLE_FONT_SIZE
+        max_w = C.BUBBLE_MAX_W if not narr else C.W - 360
+        max_h = C.BUBBLE_MAX_H if not narr else C.NARRATION_BOX_H - 74
+        while True:                     # shrink the font until the text fits its box (never overflows)
+            self.lines = wrap(text, max_w, size, narr)
+            if len(self.lines) * size * C.TEXT_LINE_H <= max_h or size <= C.TEXT_MIN_SIZE:
+                break
+            size -= 2
+        self.size = size
+        self.wrapped = "\n".join(self.lines)
+        self.w = max(_measure(l, size, narr) for l in self.lines)
+        self.h = len(self.lines) * size * C.TEXT_LINE_H
+        self.shown = 0.0
+        self.pause = 0.0
+        self.done_typing = False
+        self.pop = Value(0.0)          # 0 -> 1 elastic pop-in
+        self.bounce = Spring(0.0, 0.0, 400, 10)   # little hop on each new line
+        self.leaving = False
+        self.last_blip = 0
+        self.done_t = 0.0
+        self.tw = TweenManager()
+
+
+class Dialogue:
+    def __init__(self, scene):
+        self.scene = scene
+        self.audio = scene.audio
+        self.queue: list[_Line] = []
+        self.cur: _Line | None = None
+        self.choice = None             # dict(prompt, options, on_pick, hover, pop)
+        self.text = TextCache()
+        self.t = 0.0
+        self._data = None
+        self.auto = C.BUBBLE_AUTO_ADVANCE_S or None   # seconds to wait after typing, None = wait for input
+        self.cps_mult = 1.0                           # demo/recorder speed-up
+
+    # ------------------------------------------------------------------ API
+    @property
+    def busy(self): return self.cur is not None or bool(self.queue) or self.choice is not None
+
+    def say(self, speaker, text, anchor=None, style=None, vo=None, on_done=None):
+        """Queue one line. style: bubble | thought | narration (Narrator defaults to narration)."""
+        style = style or ("narration" if speaker == "Narrator" else "bubble")
+        self.queue.append(_Line(speaker, text, anchor, style, vo, on_done))
+
+    def play(self, lines, anchors=None, on_done=None):
+        """lines: [{"s": speaker, "t": text, "style"?: .., "vo"?: clip}, ...]"""
+        anchors = anchors or {}
+        for i, ln in enumerate(lines):
+            last = i == len(lines) - 1
+            self.say(ln["s"], ln["t"], anchors.get(ln["s"]), ln.get("style"), ln.get("vo"), on_done if last else None)
+
+    def play_key(self, key, anchors=None, on_done=None):
+        if self._data is None:
+            self._data = json.loads(C.DIALOGUE_JSON.read_text(encoding="utf-8"))
+        self.play(self._data[key], anchors, on_done)
+
+    def ask(self, prompt, options, on_pick, speaker="Sean"):
+        """Choice menu. on_pick(index, label). Keys 1..9 or click."""
+        self.choice = dict(prompt=prompt, options=list(options), on_pick=on_pick, speaker=speaker,
+                           hover=-1, pop=Value(0.0), picked=-1)
+        self.scene.tweens.to(self.choice["pop"], "v", 1.0, 0.45, "out_back")
+        self.audio.sfx("pop")
+
+    # ------------------------------------------------------------------ update
+    def update(self, dt):
+        self.t += dt
+        if self.cur is None and self.queue and self.choice is None:
+            self._start(self.queue.pop(0))
+        c = self.cur
+        if c:
+            c.tw.update(dt)
+            c.bounce.update(dt)
+            if not c.leaving:
+                self._type(c, dt)
+                if c.done_typing and self.auto is not None:
+                    c.done_t += dt
+                    if c.done_t >= self.auto:
+                        self._advance()
+        if self.choice:
+            ch = self.choice
+            if ch["picked"] >= 0 and ch["pop"].v <= 0.02:
+                cb, i, label = ch["on_pick"], ch["picked"], ch["options"][ch["picked"]]
+                self.choice = None
+                cb(i, label)
+
+    def _start(self, line: _Line):
+        self.cur = line
+        line.tw.to(line.pop, "v", 1.0, C.BUBBLE_POP_TIME, "out_elastic")
+        line.bounce.kick(5)
+        self.audio.begin_speaking()
+        if line.vo:
+            self.audio.vo(line.vo)
+
+    def _type(self, c: _Line, dt):
+        if c.done_typing:
+            return
+        if c.pause > 0:
+            c.pause -= dt
+            return
+        c.shown = min(len(c.wrapped), c.shown + C.TYPEWRITER_CPS * self.cps_mult * dt)
+        n = int(c.shown)
+        if n - c.last_blip >= C.BLIP_EVERY_N_CHARS and n > 0:
+            ch = c.wrapped[n - 1]
+            if ch not in " \n":
+                self.audio.blip(c.speaker)          # one babble blip per couple of letters
+                self._talk(c, True)
+            c.last_blip = n
+        if n > 0 and c.wrapped[n - 1] in ".,!?" and c.shown < len(c.wrapped):
+            c.pause = C.TYPEWRITER_PUNCT_PAUSE
+        if c.shown >= len(c.wrapped):
+            c.done_typing = True
+            self._talk(c, False)
+
+    def _talk(self, c, on):
+        """Let the scene's rigs flap their mouths: scene.speaking_rigs maps speaker -> Rig."""
+        rig = getattr(self.scene, "speaking_rigs", {}).get(c.speaker)
+        if rig:
+            rig.talking = on
+
+    # ------------------------------------------------------------------ input
+    def on_key(self, sym) -> bool:
+        if self.choice:
+            i = sym - arcade.key.KEY_1
+            if 0 <= i < len(self.choice["options"]):
+                self._pick(i)
+            return True
+        if self.cur and sym in (arcade.key.SPACE, arcade.key.ENTER, arcade.key.RETURN):
+            self._advance()
+            return True
+        return False
+
+    def on_click(self, x, y) -> bool:
+        if self.choice:
+            i = self._hit(x, y)
+            if i >= 0:
+                self._pick(i)
+            return True
+        if self.cur:
+            self._advance()
+            return True
+        return False
+
+    def on_move(self, x, y):
+        if self.choice and self.choice["picked"] < 0:
+            h = self._hit(x, y)
+            if h != self.choice["hover"] and h >= 0:
+                self.audio.sfx("pop", 0.3, speed=1.4)
+            self.choice["hover"] = h
+
+    def _advance(self):
+        c = self.cur
+        if not c.done_typing:           # first press = finish typing instantly
+            c.shown = len(c.wrapped)
+            c.done_typing = True
+            self._talk(c, False)
+            return
+        c.leaving = True
+        self.audio.end_speaking()
+        c.tw.to(c.pop, "v", 0.0, 0.18, "in_back", on_done=lambda: self._finish(c))
+
+    def _finish(self, c):
+        if self.cur is c:
+            self.cur = None
+        if c.on_done:
+            c.on_done()
+
+    def _pick(self, i):
+        ch = self.choice
+        if ch["picked"] >= 0:
+            return
+        ch["picked"] = i
+        self.audio.sfx("chime")
+        self.scene.tweens.to(ch["pop"], "v", 0.0, 0.3, "in_back", delay=0.15)
+
+    # ------------------------------------------------------------------ layout helpers
+    def _choice_rects(self):
+        ch = self.choice
+        n = len(ch["options"])
+        total = n * C.CHOICE_H + (n - 1) * C.CHOICE_GAP
+        top = C.H * 0.46 + total / 2
+        return [(C.W / 2, top - C.CHOICE_H / 2 - i * (C.CHOICE_H + C.CHOICE_GAP)) for i in range(n)]
+
+    def _hit(self, x, y):
+        if not self.choice:
+            return -1
+        for i, (cx, cy) in enumerate(self._choice_rects()):
+            if abs(x - cx) <= C.CHOICE_W / 2 and abs(y - cy) <= C.CHOICE_H / 2:
+                return i
+        return -1
+
+    # ------------------------------------------------------------------ draw (screen space)
+    def draw(self):
+        if self.cur:
+            c = self.cur
+            if c.style == "narration":
+                self._draw_narration(c)
+            else:
+                self._draw_bubble(c)
+        if self.choice:
+            self._draw_choices()
+
+    def _draw_bubble(self, c: _Line):
+        spec = C.SPEAKERS.get(c.speaker, C.SPEAKERS[C.SPEAKER_DEFAULT])
+        pad = C.BUBBLE_PAD
+        w, h = c.w + pad * 2, c.h + pad * 2
+        ax, ay = c.anchor or (C.W / 2, 300)             # anchor = character's head position
+        cx = max(w / 2 + 30, min(C.W - w / 2 - 30, ax))
+        cy = min(C.H - h / 2 - 40, ay + 120 + h / 2) + c.bounce.value
+        s = max(0.001, c.pop.v)
+        ww, hh = w * s, h * s
+
+        # tail first (under the bubble body), pointing at the speaker
+        edge = spec["edge"]
+        if c.style == "thought":
+            for i, r in enumerate((16, 11, 7)):
+                px = cx + (ax - cx) * (i + 1) / 6          # little trail of circles toward the thinker
+                py = cy - hh / 2 - 14 - i * 26
+                arcade.draw_circle_filled(px, py, r * s, edge)
+                arcade.draw_circle_filled(px, py, (r - 3) * s, spec["fill"])
+        else:
+            bx = max(cx - ww / 2 + 50, min(cx + ww / 2 - 50, ax))
+            tip = (ax, max(ay + 70, cy - hh / 2 - 60 * s))
+            arcade.draw_triangle_filled(bx - 30, cy - hh / 2 + 6, bx + 30, cy - hh / 2 + 6, tip[0], tip[1], edge)
+            arcade.draw_triangle_filled(bx - 22, cy - hh / 2 + 10, bx + 22, cy - hh / 2 + 10, tip[0], tip[1] + 8, spec["fill"])
+        outlined_rounded_rect(cx, cy, ww, hh, C.BUBBLE_RADIUS * s, spec["fill"], edge, C.BUBBLE_OUTLINE)
+
+        if s < 0.85:
+            return
+        # name tag
+        rounded_rect(cx - ww / 2 + 90, cy + hh / 2 + 8, _measure(c.speaker, C.BUBBLE_NAME_SIZE, True) + 36, 34, 14, spec["name"])
+        self.text.draw("name", c.speaker, cx - ww / 2 + 90, cy + hh / 2 - 2, C.BUBBLE_NAME_SIZE, C.WHITE,
+                       anchor_x="center", bold=True, font_name=C.FONT)
+        shown = c.wrapped[: int(c.shown)]
+        t = self.text.get(f"body{c.size}", shown, c.size, C.BLACK, width=int(c.w + 60), multiline=True,
+                          font_name=C.FONT, anchor_y="top", italic=(c.style == "thought"))
+        if t.width != int(c.w + 60):
+            t.width = int(c.w + 60)
+        t.x, t.y = cx - c.w / 2, cy + c.h / 2 + 4
+        t.draw()
+        if c.done_typing:   # bobbing "next" arrow
+            by = cy - hh / 2 + 18 + math.sin(self.t * 8) * 4
+            arcade.draw_triangle_filled(cx + ww / 2 - 52, by + 8, cx + ww / 2 - 28, by + 8, cx + ww / 2 - 40, by - 8, edge)
+
+    def _draw_narration(self, c: _Line):
+        spec = C.SPEAKERS["Narrator"]
+        s = max(0.001, c.pop.v)
+        h = C.NARRATION_BOX_H
+        y = 20 + h / 2 - (1 - s) * 220
+        arcade.draw_lbwh_rectangle_filled(0, y - h / 2, C.W, h, (20, 14, 26, 215))
+        arcade.draw_lbwh_rectangle_filled(0, y + h / 2 - 5, C.W, 5, C.GOLD)
+        if s < 0.9:
+            return
+        self.text.draw("nar_tag", "NARRATOR", 60, y + h / 2 - 34, 18, C.GOLD, bold=True, font_name=C.FONT)
+        shown = c.wrapped[: int(c.shown)]
+        t = self.text.get(f"nar{c.size}", shown, c.size, spec["fill"], width=C.W - 280, multiline=True,
+                          font_name=C.FONT, anchor_y="top", bold=True)
+        t.x, t.y = 180, y + h / 2 - 48
+        t.draw()
+        if c.done_typing:
+            by = y - h / 2 + 26 + math.sin(self.t * 8) * 4
+            arcade.draw_triangle_filled(C.W - 90, by + 8, C.W - 62, by + 8, C.W - 76, by - 8, C.GOLD)
+
+    def _draw_choices(self):
+        ch = self.choice
+        s = max(0.001, ch["pop"].v)
+        spec = C.SPEAKERS.get(ch["speaker"], C.SPEAKERS[C.SPEAKER_DEFAULT])
+        arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, (10, 8, 16, int(120 * min(1, s))))   # dim the scene
+        self.text.draw("ch_prompt", ch["prompt"], C.W / 2, C.H * 0.46 + (len(ch["options"]) * (C.CHOICE_H + C.CHOICE_GAP)) / 2 + 40 * s,
+                       36, C.WHITE, anchor_x="center", bold=True, font_name=C.FONT)
+        for i, (cx, cy) in enumerate(self._choice_rects()):
+            hov = i == ch["hover"] or i == ch["picked"]
+            grow = (1.06 if hov else 1.0) * s
+            off = (1 - s) * (300 if i % 2 else -300)           # alternate sides slide in
+            outlined_rounded_rect(cx + off, cy, C.CHOICE_W * grow, C.CHOICE_H * grow, 24,
+                                  C.GOLD if hov else spec["fill"], spec["edge"], 6)
+            if s < 0.7:
+                continue
+            self.text.draw(f"ch{i}", f"{i + 1}.  {ch['options'][i]}", cx + off, cy - 12, 30, C.BLACK,
+                           anchor_x="center", bold=True, font_name=C.FONT)

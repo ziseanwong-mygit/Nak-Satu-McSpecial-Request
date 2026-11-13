@@ -1,0 +1,665 @@
+"""All Part 3 tunables live here (CLAUDE.md rule 7). No magic numbers in scenes."""
+from pathlib import Path
+
+# ---- game space: single source of truth is the group's constants.py (docs/15) ----
+try:
+    from constants import SCREEN_WIDTH as W, SCREEN_HEIGHT as H, FPS
+except ImportError:  # running from an odd cwd; keep the same numbers
+    W, H, FPS = 1920, 1080, 60
+CX, CY = W / 2, H / 2
+
+# ---- paths ----
+ROOT = Path(__file__).resolve().parent.parent
+GEN_DIR = ROOT / "assets" / "gen"          # prepared AI art, looked up by id
+SOUND_DIRS = [ROOT / "assets" / "sounds", ROOT / "assets" / "vo"]
+CACHE_DIR = ROOT / ".cache"                # synthesized placeholder audio etc.
+LOG_DIR = ROOT / "logs"
+DIALOGUE_JSON = Path(__file__).resolve().parent / "data" / "dialogue.json"
+
+# ---- shared look (reuse the group's ui.py when it exists, docs/15) ----
+try:
+    from ui import FONT, RED, GOLD  # type: ignore
+except Exception:
+    FONT = ("Comic Sans MS", "Arial")
+    RED = (214, 40, 40)
+    GOLD = (255, 200, 40)
+BLACK = (20, 16, 24)
+WHITE = (255, 255, 255)
+
+# ---- scenes (storyboard order is law: CLAUDE.md rule 1) ----
+SCENE_TITLES = {
+    1: "S1  The Seat Hunt",
+    2: "S2  The Recruitment",
+    3: "S3  Kitchen Rush",
+    4: "S4  The Special Request",
+    5: "S5  Tray Run: Wet Floor Rampage",
+    6: "S6  Burger Architect",
+}
+SCENE_BG = {  # placeholder background colours
+    1: (232, 178, 96), 2: (96, 168, 200), 3: (172, 176, 190),
+    4: (214, 150, 120), 5: (120, 190, 140), 6: (190, 140, 200),
+}
+# transition used when LEAVING scene n (docs/12 section 4)
+TRANSITION_AFTER = {1: "wipe", 2: "iris", 3: "fade", 4: "tray", 5: "wipe", 6: "fade"}
+TRANSITION_RETRY = "fade"
+TRANSITION_TIME = 0.55          # seconds for cover; reveal takes the same
+
+# ---- hand-off state defaults (docs/15) ----
+HYPE_START, HYPE_MIN, HYPE_MAX = 40, 0, 100
+MAX_STARS_PER_SCENE = 3
+MAX_RETRIES_BEFORE_SKIP_OFFER = 3
+
+# ---- speakers: bubble colours + blip voice (pitch in Hz) ----
+SPEAKERS = {
+    "Narrator":  dict(fill=(255, 244, 214), edge=(60, 40, 20),  name=(120, 70, 20),  pitch=150, wave="tri"),
+    "Sean":      dict(fill=(214, 236, 255), edge=(30, 50, 90),  name=(40, 90, 190),  pitch=220, wave="sq"),
+    "Jayvee":    dict(fill=(255, 226, 190), edge=(90, 50, 20),  name=(220, 120, 20), pitch=170, wave="tri"),
+    "Xue Xian":  dict(fill=(255, 214, 232), edge=(100, 30, 70), name=(220, 60, 130), pitch=340, wave="sq"),
+    "Joshua":    dict(fill=(226, 226, 232), edge=(40, 40, 50),  name=(90, 90, 110),  pitch=120, wave="tri"),
+    "Boss":      dict(fill=(255, 205, 205), edge=(100, 20, 20), name=(200, 30, 30),  pitch=100, wave="sq"),
+}
+SPEAKER_DEFAULT = "Narrator"
+
+# ---- dialogue ----
+TYPEWRITER_CPS = 38.0           # characters per second
+TYPEWRITER_PUNCT_PAUSE = 0.12   # extra pause after . , ! ? (seconds)
+BLIP_EVERY_N_CHARS = 2
+BLIP_LEN = 0.055
+BLIP_PITCH_JITTER = 0.06
+BUBBLE_MAX_W = 820
+BUBBLE_PAD = 26
+BUBBLE_RADIUS = 30
+BUBBLE_OUTLINE = 6
+BUBBLE_FONT_SIZE = 30
+BUBBLE_NAME_SIZE = 22
+BUBBLE_POP_TIME = 0.35
+BUBBLE_AUTO_ADVANCE_S = 0.0     # 0 = wait for click/space
+NARRATION_BOX_H = 230
+BUBBLE_MAX_H = 300              # bubbles shrink their font to stay under this height
+TEXT_MIN_SIZE = 18
+TEXT_LINE_H = 2.0               # measured line pitch of arcade multiline Text, as a multiple of font_size
+CHOICE_W, CHOICE_H, CHOICE_GAP = 520, 84, 22
+
+# ---- camera ----
+CAM_SHAKE_MAX_OFFSET = 38.0
+CAM_SHAKE_MAX_ROLL = 2.2        # degrees
+CAM_SHAKE_DECAY = 1.8           # trauma per second
+CAM_SHAKE_FREQ = 26.0
+CAM_DRIFT_AMPLITUDE = (14.0, 9.0)   # idle sway: scenes are never still (Quality Bar 1)
+CAM_DRIFT_SPEED = (0.31, 0.43)
+
+# ---- audio ----
+AUDIO_ORDER = ("directsound", "openal", "silent")   # pyglet driver preference on Windows
+SAMPLE_RATE = 22050
+VOL_MASTER = 0.9
+VOL_BUS = dict(music=0.45, amb=0.8, sfx=0.9, vo=1.0, blip=0.35)
+DUCK_AMOUNT = 0.35              # music/amb multiplier while VO speaks
+DUCK_ATTACK, DUCK_RELEASE = 0.08, 0.5
+MUSIC_FADE_SPEED = 1.2          # volume units per second for layer crossfade
+MUSIC_LAYERS = ("calm", "mid", "tense")
+MUSIC_LOOP_SECONDS = 8.0
+
+# ---- particles ----
+PARTICLE_CAP = 1800
+PARTICLES = {
+    #            colours (rgb)                           size   speed   life       gravity drag  shape    grow  fade
+    "smoke":    dict(colors=[(90, 90, 96), (60, 60, 66)], size=(18, 34), speed=(20, 60), life=(1.2, 2.2), gravity=-30, drag=0.6, shape="circle", grow=1.8, alpha=110, angle=(70, 110)),
+    "steam":    dict(colors=[(245, 245, 250)],            size=(10, 22), speed=(40, 90), life=(0.9, 1.6), gravity=-60, drag=0.8, shape="circle", grow=1.6, alpha=90,  angle=(75, 105)),
+    "bubble":   dict(colors=[(180, 225, 255)],            size=(5, 12),  speed=(30, 80), life=(0.8, 1.6), gravity=-90, drag=0.5, shape="bubble", grow=1.0, alpha=200, angle=(60, 120)),
+    "spark":    dict(colors=[(255, 230, 120), (255, 150, 40), (255, 255, 220)], size=(2, 4), speed=(220, 520), life=(0.25, 0.6), gravity=900, drag=0.9, shape="spark", grow=1.0, alpha=255, angle=(0, 360)),
+    "dust":     dict(colors=[(210, 190, 160), (190, 170, 140)], size=(6, 14), speed=(30, 120), life=(0.4, 0.9), gravity=-20, drag=1.8, shape="circle", grow=1.5, alpha=140, angle=(0, 180)),
+    "confetti": dict(colors=[(255, 90, 90), (255, 210, 60), (90, 200, 255), (140, 230, 120), (240, 130, 220)], size=(8, 14), speed=(300, 800), life=(1.4, 2.6), gravity=700, drag=1.4, shape="confetti", grow=1.0, alpha=255, angle=(55, 125)),
+}
+
+# ---- rig ----
+RIG_BREATHE_AMOUNT, RIG_BREATHE_SPEED = 0.018, 2.1
+RIG_BLINK_EVERY = (2.0, 5.0)
+RIG_LEG_SWING_DEG = 28.0
+RIG_STEP_RATE = 2.4             # steps per second at speed 1.0
+
+# ---- post fx ----
+VIGNETTE_STRENGTH = 0.62        # 0..1 alpha at corners
+GLOW_STRENGTH = 0.16          # 0..1 additive intensity of the warm glow
+GLOW_PULSE_SPEED = 0.8
+GRADE_TINT = (255, 214, 160, 18)  # warm fast-food colour grade
+
+# ---- HUD ----
+HUD_MARGIN = 28
+HYPE_BAR_W, HYPE_BAR_H = 320, 30
+HUD_POP_TIME = 0.4
+ID_CARD_HOLD = 1.2              # seconds the employee card stays on screen
+
+# ---- demo mode (placeholder flow / recorder) ----
+DEMO_SCENE_SECONDS = 0.8
+DEMO_TRANSITION_TIME = 0.28
+DEMO_CPS_MULT = 3.0
+DEMO_AUTO_ADVANCE = 0.25
+DEMO_FAIL_SCENE = 5             # demo fails this scene once to show game over -> retry
+DEMO_GAMEOVER_SECONDS = 0.9
+
+# ---- dev keys ----
+DEV_KEYS = True
+
+# ---- art prep (tools/prep_assets.py, docs/13 section 7) ----
+ASSET_SRC = ROOT / "assets_gen"            # raw ChatGPT downloads (magenta / green key)
+REVIEW_DIR = ROOT / "build" / "review"
+CHAR_STAND_H = 820          # px: feet to top of the IDLE pose in assets/gen; all standing poses share this scale
+CHAR_PAD = 24               # transparent padding around the shared character canvas
+FEET_BAND = 0.06            # bottom fraction of a silhouette used to find the feet anchor x
+KEY_LO, KEY_HI = 0.35, 0.90  # matte choke: opacity estimate below LO -> 0 (kills halos), above HI -> 1
+AIRBORNE_IDS = {"sean_jump", "sean_slip"}   # never baseline-aligned: original canvas position + scale, pivot in meta.json
+NO_FLIP = {"sean"}          # asymmetric polo (blue left / white / red right): never mirror
+PROP_DEFAULT_MAX = 320      # px, longest side of a prop unless listed below
+PROP_MAX = {
+    "fryer": 560, "soda_dispenser": 620, "griddle": 640, "vent_hood": 640, "easel_board": 520, "cleaning_bot": 360,
+    "tray": 520, "plate": 360, "big_mac": 420, "wet_sign": 420, "hand_grip": 420, "hand_open": 420, "hand_bottle": 420,
+    "puddle": 400, "burger_mat": 480, "fry_basket_front": 300, "fx_smoke_puff": 256, "fx_flame_1": 256, "fx_flame_2": 256, "fx_flame_3": 256, "wet_towel": 320, "salt_shaker": 260, "hand_spatula": 420, "tickets": 260, "ticket_blank": 385, "title_card": 1400, "fryer_empty": 560
+}
+BG_SIZE = (W, H)
+STRIP_IDS = {"steel_counter", "bg_counter_front", "bg_dining1_floor", "fg_table"}   # keyed, full width, trimmed vertically
+BG_KEYED = {"bg_counter_front", "bg_dining1_floor", "fg_table", "title_card"}       # backgrounds that sit on magenta
+KEY_OVERRIDE = {}           # id -> "green" for pink/red-magenta objects (raw patty ...), else auto-detected
+
+
+# =====================================================================================
+# ---- S3 Kitchen Rush (Milestone A): every tunable of the scene (CLAUDE.md rule 7) ----
+# =====================================================================================
+# extra particle looks used by S3 (spill, fizz, flames, grease splatter)
+PARTICLES.update({
+    "drop":   dict(colors=[(70, 34, 20), (96, 50, 28)], size=(4, 9), speed=(120, 360), life=(0.5, 1.0), gravity=1100, drag=0.4, shape="circle", grow=0.8, alpha=235, angle=(30, 150)),
+    "fizz":   dict(colors=[(255, 255, 255)], size=(3, 7), speed=(20, 70), life=(0.4, 0.9), gravity=-120, drag=0.6, shape="bubble", grow=1.0, alpha=230, angle=(70, 110)),
+    "flame":  dict(colors=[(255, 120, 20), (255, 190, 40), (255, 70, 20)], size=(10, 22), speed=(60, 170), life=(0.35, 0.8), gravity=-260, drag=1.0, shape="circle", grow=0.4, alpha=215, angle=(70, 110)),
+    "grease": dict(colors=[(230, 160, 30), (250, 200, 60)], size=(3, 7), speed=(160, 420), life=(0.4, 0.8), gravity=1000, drag=0.5, shape="circle", grow=0.9, alpha=235, angle=(40, 140)),
+})
+
+# flow / rules
+S3_SHIFT_SECONDS = 110          # shift clock for BOTH waves; 0:00 = fail ("Too slow!")
+S3_MAX_MISTAKES = 3             # burnt / dropped / overflow / expired ticket; the 3rd one = fail
+S3_COUNTDOWN_STEP = 0.8         # seconds per "3 .. 2 .. 1 .. GO!"
+S3_WAVE_BANNER_S = 1.9
+S3_LAST_SECONDS = 10            # red vignette pulse + tick sfx in the last N seconds
+S3_STOCK_CAP = {"fries": 2, "patty": 3, "cola": 1, "sprite": 1}   # finished items waiting on the pass
+S3_STAR_TIME_FRAC = 0.25        # 3 stars need 0 mistakes AND this fraction of the shift left
+S3_HYPE_PER_STAR = 4
+S3_COMBO_FOR_BONUS = 3
+S3_SHOUT_COOLDOWN = 9.0         # boss-pressure shout: minimum gap
+S3_SHOUT_SECONDS = 2.8
+S3_TICKET_PANIC_FRAC = 0.22     # a ticket under this fraction of its time makes Xue Xian shout
+# waves: each order is a tuple of lines (kinds: fries / patty / cola / sprite), max 3 lines per ticket
+S3_WAVES = [
+    dict(name="WAVE 1", ticket_time=50.0, gap=3.5,
+         orders=[("fries", "cola"), ("patty", "sprite"), ("fries", "patty", "cola")]),
+    dict(name="WAVE 2 - RUSH HOUR", ticket_time=42.0, gap=2.4,
+         orders=[("patty", "cola"), ("fries", "patty", "sprite"), ("patty", "cola"), ("fries", "sprite", "patty")]),
+]
+S3_ITEM_LABEL = {"fries": "FRIES", "patty": "PATTY", "cola": "COLA", "sprite": "SPRITE"}
+
+# layout (game space 1920x1080, y up). Stations total ~1450 px at 0.9x so they fit with gaps.
+S3_COUNTER_SCALE = 0.9          # steel_counter tiled horizontally at the bottom
+S3_STATION_BASE_Y = 118         # stations stand on the counter top face
+S3_STATION_X = dict(fryer=300, soda=905, griddle=1500)
+S3_STATION_SCALE = dict(fryer=0.9, soda=0.9, griddle=0.9)
+S3_HOOD_SCALE = 0.85            # vent_hood above the fryer and the griddle
+S3_HOOD_BOTTOM_Y = 700
+S3_FLUE_W = 120
+S3_GAUGE_Y = 34                 # gauges / plates on the counter front
+S3_GAUGE_W, S3_GAUGE_H = 300, 22
+# ticket rail (top centre). ticket_blank is 180x385 px with three grey lines.
+S3_TICKET_SCALE = 0.8
+S3_TICKET_SLOT_X0, S3_TICKET_SLOT_DX = 650, 150
+S3_TICKET_TOP_MARGIN = 14
+S3_TICKET_LINE_Y = (92, 145, 198)   # y of the grey lines measured from the TOP of ticket_blank (px at scale 1)
+S3_TICKET_FONT = 19
+S3_TICKET_SLIDE = 9.0               # follow speed when slots compact
+# gauge palette
+S3_COL_RAW = (110, 160, 215)
+S3_COL_GOOD = (255, 205, 60)
+S3_COL_BURNT = (225, 60, 50)
+S3_COL_OK = (90, 215, 120)
+
+# hands = the player's cursor (hotspot as fraction of the sprite: x from left, y from top)
+S3_HAND_SCALE = 0.42
+S3_HAND_HOTSPOT = (0.5, 0.78)
+
+# ---- fryer: grab the basket, drop it in the oil (it latches), shake it, lift it out ----
+S3_FRY_SECONDS = 9.0            # doneness 0 -> 1
+S3_FRY_GOLD = (0.60, 0.85)      # lift inside this window = golden
+S3_FRY_PERFECT_HALF = 0.09      # +/- around the window centre counts as "perfect"
+S3_FRY_PORTIONS = 2             # one basket = this many portions of fries
+S3_STICK_SECONDS = 6.0          # seconds in oil until the fries clump together
+S3_SHAKE_MIN_SPEED = 500.0      # px/s sideways to count a shake reversal
+S3_SHAKE_POWER = 0.14           # stick removed per reversal
+S3_CLUMP_SLOWDOWN = 0.5         # cook speed multiplier while clumped
+S3_FRYER_VAT = (0.30, 0.35)     # left vat: centre x (fraction of fryer width), oil surface y (fraction of height from the top)
+S3_BASKET_W, S3_BASKET_H = 150, 78   # front-view basket drawn in code (fits the vat)
+S3_HANDLE_H = 78                # height of the bail handle above the rim
+S3_BASKET_RIM_ABOVE = 14        # px the rim stays above the oil surface when sunk
+S3_BASKET_LIFT = 150            # px the basket rests above the oil line
+S3_RELOAD_DELAY = 1.2
+
+# ---- griddle: four patties, flick up to flip, click to scoop ----
+S3_GRILL_SECONDS = 8.0          # one side 0 -> 1
+S3_GRILL_COOKED_MIN = 0.50      # both sides at least this
+S3_GRILL_BURNT = 0.85           # either side above this = overdone; 1.0 = charred (automatic mistake)
+S3_GRILL_PERFECT = (0.58, 0.82)
+S3_PATTY_SCALE = 0.27
+S3_GRIDDLE_SLOT_X = (0.20, 0.40, 0.60, 0.80)
+S3_GRIDDLE_ROW_Y = 0.40         # fraction of griddle height from the TOP
+S3_PATTY_PICK_R = 56
+S3_PATTY_REFILL_DELAY = 1.3
+S3_FLICK_MIN = 1000.0           # px/s: slower is a nudge / click
+S3_FLICK_MAX = 4600.0           # px/s: harder than this and the patty leaves the griddle
+S3_CLICK_DRAG_PX = 26
+S3_TOSS_TIME, S3_TOSS_HEIGHT = 0.62, 190
+S3_FLICK_WINDOW = 0.12          # seconds of mouse history used to measure flick speed
+S3_FLIP_HINT_FROM = 0.42        # show "flick up!" once the bottom side passes this
+S3_SPATULA_SCALE = 0.5
+S3_SPATULA_PICK_R = 80          # click radius of the spatula on its hook
+
+# ---- soda: hold to pour, tilt the cup with the mouse to control foam, stop at the line ----
+S3_POUR_SECONDS = 3.0           # fill 0 -> 1 if there were no foam
+S3_TILT_IDEAL, S3_TILT_WIDTH = 0.55, 0.55   # best tilt (0..1, mouse right of the nozzle) and how forgiving
+S3_TILT_RANGE_PX = 240.0        # mouse distance from the nozzle that means full tilt
+S3_TILT_MAX_DEG = 24.0
+S3_FOAM_SHARE = (0.08, 0.85)    # share of the poured volume that becomes foam: (perfect tilt, worst tilt)
+S3_FOAM_COLLAPSE = 0.55         # foam volume per second that turns back into liquid
+S3_FOAM_TO_LIQUID = 0.35        # fraction of collapsed foam that stays as liquid
+S3_SODA_OK = (0.80, 1.0)        # settled level: below = top up, above 1.0 = overflow
+S3_SODA_PERFECT_HI = 0.95
+S3_SODA_SETTLE = 1.0            # seconds after release before the level is judged
+S3_CUP_W, S3_CUP_H = 92, 150     # cup is drawn in code (clear plastic, starts empty)
+S3_NOZZLE_FRAC = dict(sprite=0.09, cola=0.90)   # nozzle x as a fraction of the dispenser width
+S3_NOZZLE_TIP_FRAC = 0.731      # nozzle tip y as a fraction of the dispenser height from the top
+S3_CUP_INNER = (0.44, 0.29, -0.46, 0.42)       # liquid polygon: half-width top, half-width bottom, y bottom, y top (x cup size)
+S3_LIQUID_COL = dict(cola=(62, 28, 18, 225), sprite=(190, 238, 175, 215))
+S3_FOAM_COL = dict(cola=(255, 244, 225), sprite=(240, 255, 246))
+S3_PUDDLE_SCALE, S3_PUDDLE_FADE = 0.55, 6.0
+
+# ---- characters in the scene (intro, boss shout) ----
+S3_ACTOR_SCALE = 0.78           # standing sprite scale in the intro
+S3_ACTOR_FEET_PAD = 24          # transparent px under the feet inside the sprite canvases
+S3_XUEXIAN_X, S3_SEAN_X = 330, 1590
+S3_PEEK_X, S3_PEEK_SCALE, S3_PEEK_VISIBLE = 1805, 0.55, 330   # Xue Xian's boss-shout peek from the bottom edge
+
+# ---- juice ----
+S3_SHAKE_MISTAKE = 0.65
+S3_HITSTOP_MISTAKE = 0.08
+S3_HITSTOP_PERFECT = 0.04
+S3_FLASH_FADE = 2.2
+S3_FLOATER_SECONDS = 1.1
+S3_FLY_TIME = 0.7
+
+# ---- demo bot (tools/record.py --demo): drives the SAME mouse handlers a player uses ----
+S3_BOT_SPEED = 2600.0           # cursor px/s between targets
+S3_BOT_FLICK_SPEED = 2300.0
+S3_BOT_SHAKE_SPEED = 1500.0
+
+S3_COUNT_SIZE = 140            # countdown digit size (very large glyphs overflow pyglet's glyph atlas)
+
+WINDOW_PRESETS = [(960, 540), (1280, 720), (1600, 900), (1920, 1080)]   # F6 / F7 in dev
+
+
+MUSIC_TRACK_FADE = 0.8          # seconds: scene-track fade-in (audio.play_track)
+
+# ---- walk cycles (core/walkcycle.py): baked leg rig used until real run frames exist ----
+WALK_FRAMES = 8                 # frames per stride when baking
+WALK_SHEET_FRAMES = {"sean_run_sheet": 8}   # frames in a delivered sprite sheet (side by side)
+WALK_FRAME_BOB = 14            # px the body sinks on contact frames of drawn walk frames (sean_run_a..)
+WALK_SHEET_FEET_PAD = 24        # transparent px under the shoes in delivered frames
+WALK_RIG = {                    # where to cut an approved standing pose: y in image px, x relative to the feet point
+    "sean_carry": dict(hem_y=704, split_dx=-1, overlap=6, hip_dx=dict(left=-51, right=52),
+                       pad=70, swing_deg=14, push_deg=6, lift_px=34, fold=0.16),
+}
+
+# =====================================================================================
+# --- S5 --- Tray Run: every tunable of the scene (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "star":  dict(colors=[(255, 230, 90), (255, 255, 255), (255, 180, 60)], size=(5, 10), speed=(260, 620), life=(0.5, 1.0), gravity=500, drag=1.2, shape="confetti", grow=1.0, alpha=255, angle=(20, 160)),
+    "water": dict(colors=[(170, 215, 250), (220, 240, 255)], size=(3, 7), speed=(160, 420), life=(0.35, 0.7), gravity=1200, drag=0.5, shape="circle", grow=0.8, alpha=230, angle=(30, 150)),
+})
+
+# ---- level ----
+S5_LEVEL_LEN = 9600             # world width = 5 mirror-tiled copies of bg_dining1 (1920 px each)
+S5_FLOOR_Y = 118                # y of the floor line Sean walks on
+S5_START_X = 420
+S5_GOAL_X = 8900                # Jayvee's table: reaching it wins
+S5_CAM_LEAD = 600               # Sean sits this far from the left screen edge (he runs right)
+S5_CAM_SMOOTH = 6.0
+
+# ---- Sean: momentum movement + jump ----
+S5_SEAN_SCALE = 0.60
+S5_FEET_PAD = 24                # transparent px under the feet inside the sprite canvas
+S5_MAX_SPEED = 620.0
+S5_ACCEL = 1500.0               # holding a direction
+S5_FRICTION = 1300.0            # no key held: slow down
+S5_SKID = 3400.0                # holding AGAINST the motion: hard brake (throws the tray items forward)
+S5_BRACE_SPEED = 250.0          # top speed while bracing (hold Down)
+S5_GRAVITY = 3000.0
+S5_JUMP_V = 1180.0              # apex = v^2 / 2g = about 230 px, air time about 0.8 s
+S5_JUMP_CUT = 0.45              # releasing Space early keeps only this fraction of the upward speed
+S5_COYOTE = 0.10                # may still jump this long after leaving the ground
+S5_JUMP_BUFFER = 0.12           # a jump pressed this long before landing still happens
+S5_FEET_HALF_W = 34             # Sean's hit box is only his shoes (fair)
+S5_STEP_LEN = 150.0             # px per footstep (walk-cycle speed + footstep sound)
+S5_WALK_BASE = "sean_carry"     # pose the 8-frame walk is baked from (until sean_run_sheet / sean_run_a.. exist)
+S5_WALK_MIN_SPEED = 25.0        # slower than this = standing pose
+S5_LEAN_DEG = 7.0               # body leans into acceleration
+
+# ---- tray physics (Pymunk). The tray is simulated in ITS OWN frame of reference:
+#      Sean's acceleration shows up as a sideways "inertial" force on the items. ----
+S5_TRAY_SCALE = 1.05            # sean_carry_tray sprite (320 x 38)
+S5_TRAY_OFFSET = (0, 222)       # tray surface relative to Sean's feet
+S5_TRAY_LIP = 12                # small rim at both ends
+S5_TRAY_GRAVITY = 1800.0
+S5_INERTIA = 0.30               # how much of Sean's acceleration the items feel
+S5_BRACE_INERTIA = 0.10         # ... while bracing
+S5_AIR_GRAVITY = 0.45           # items feel lighter while Sean is in the air
+S5_LAND_KICK = 0.20             # landing speed x this = upward hop of the items
+S5_BRACE_KICK = 0.05
+S5_TRAY_TILT = 0.004            # visual tilt, degrees per px/s^2
+S5_TRAY_TILT_MAX = 9.0
+S5_ITEM_FRICTION = 0.85
+S5_ITEMS = [                    # id, textures (bottom to top), scale, physics box (w, h), start x on the tray, mass, label
+    dict(id="fries", tex=("fries_box",), scale=0.34, box=(78, 104), x=-108, mass=1.0, label="FRIES"),
+    dict(id="burger", tex=("plate", "patty_side"), scale=0.36, box=(126, 46), x=4, mass=1.6, label="PATTY"),
+    dict(id="coke", tex=("coke_bottle",), scale=0.40, box=(34, 124), x=118, mass=0.9, label="COKE"),
+]
+S5_MAX_LOST = 2                 # losing this many items = fail (the burger can't be built)
+S5_STARS_BY_LOST = {0: 3, 1: 2}
+S5_HYPE_PER_STAR = 4
+
+# ---- hazards. w/h = hit box at floor level; speed = px/s towards Sean once he is `wake` px away ----
+S5_HAZARD_SPEC = {
+    "puddle":       dict(tex="puddle", scale=0.60, w=190, h=16, speed=0, wake=0, mirror=False, roll=False),
+    "ice_pile":     dict(tex="ice_pile", scale=0.36, w=96, h=56, speed=0, wake=0, mirror=False, roll=False),
+    "wet_sign":     dict(tex="wet_sign", scale=0.50, w=96, h=84, speed=0, wake=0, mirror=False, roll=False),   # hit box = lower 40% (docs/03)
+    "soda_can":     dict(tex="soda_can", scale=0.30, w=90, h=46, speed=250, wake=1300, mirror=False, roll=True),
+    "toy_car":      dict(tex="toy_car", scale=0.42, w=120, h=80, speed=430, wake=1500, mirror=True, roll=False),
+    "cleaning_bot": dict(tex="cleaning_bot", scale=0.48, w=150, h=112, speed=140, wake=1400, mirror=True, roll=False),
+}
+S5_HAZARDS = [                  # (kind, world x) in running order
+    ("puddle", 1500), ("ice_pile", 2150), ("wet_sign", 2800), ("soda_can", 3900), ("puddle", 4350),
+    ("toy_car", 5600), ("wet_sign", 5750), ("ice_pile", 6400), ("cleaning_bot", 7500), ("puddle", 7700),
+    ("puddle", 8150), ("soda_can", 8950),
+]
+
+# ---- music: one song per phase (audio.play_track); the adaptive layers rest while a song plays ----
+S5_MUSIC = dict(intro="music_s5_intro", play="music_s5_run")    # intro + how-to card / the run
+S5_MUSIC_VOL = dict(intro=0.8, play=0.85)
+S5_JINGLE = dict(win=("jingle_win", 0.9), fail=("jingle_fail", 0.85))
+
+# ---- slip sequence ----
+S5_SLIP_SLOWMO = (0.22, 1.7)    # time scale, real seconds
+S5_SLIP_HITSTOP = 0.10
+S5_SLIP_SHAKE = 0.9
+S5_SLIP_END_S = 2.4             # real seconds until the Game Over card
+S5_FLOATER_SECONDS = 1.2
+
+# ---- set dressing ----
+S5_LAMP_EVERY = 1100            # hanging lamps in the foreground (parallax)
+S5_LAMP_PARALLAX = 1.35
+S5_JOSHUA_X, S5_JOSHUA_SCALE = 5050, 0.42     # the secret inspector watches from the background
+S5_JAYVEE_X, S5_JAYVEE_SCALE = 9400, 0.60
+S5_TABLE_DX = 300                # Jayvee's table stands this far behind the finish line
+S5_BG_CROP = 40                 # px cut from both sides of bg_dining1 (its dark frame would show as a seam)
+S5_JUMP_SPRITE_LIFT = 70        # sean_jump is drawn this much higher so his hands meet the tray
+S5_XUEXIAN_BUBBLE = (330, 800)  # B9: Xue Xian is off-screen, bubble top-left
+
+# ---- demo bot (record.py --demo): presses the same keys a player would ----
+S5_BOT_JUMP_TIME = 0.30         # jump when the hazard is this many seconds away
+S5_BOT_SLIPS_FIRST = True       # the very first demo run ignores one hazard to show slip -> retry
+S5_BOT_SLIP_AT = 2              # index in S5_HAZARDS
+
+
+# =====================================================================================
+# --- S6 --- Burger Architect: every tunable of the scene (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "crumb": dict(colors=[(236, 178, 96), (250, 230, 170), (200, 140, 70)], size=(3, 7), speed=(120, 380), life=(0.4, 0.9), gravity=1300, drag=0.6, shape="confetti", grow=1.0, alpha=255, angle=(20, 160)),
+    "sauce": dict(colors=[(250, 190, 120), (240, 165, 100)], size=(4, 8), speed=(60, 200), life=(0.25, 0.5), gravity=1500, drag=0.4, shape="circle", grow=0.9, alpha=255, angle=(240, 300)),
+    "ring":  dict(colors=[(255, 240, 140), (255, 255, 255)], size=(4, 8), speed=(380, 460), life=(0.35, 0.5), gravity=0, drag=2.5, shape="spark", grow=1.0, alpha=255, angle=(0, 360)),
+})
+
+# ---- layout (docs/03 panel 6: cast seated behind the table, burger mat in the middle, easel on the right) ----
+S6_TABLE_TOP = 250              # fg_table is cropped to its top S6_FG_CROP px and drawn with its top edge here
+S6_FG_CROP = 260
+S6_SURFACE_Y = 205              # y the food rests on (the visible table top)
+S6_MAT = (930, 196, 1.15)       # burger_mat: centre x, centre y, scale
+S6_STACK_X = 930                # x of the bottom bun = centre of the target column
+S6_PLATE = (250, 150, 1.25)     # plate on the left holding the waiting ingredients
+S6_SAUCE_STAND = (530, 262, 0.58)
+S6_EASEL = (1655, 360, 0.95)    # easel_board with the Big Mac target picture
+S6_EASEL_BURGER = (0, 70, 0.62) # big_mac on the board: offset from the easel centre, scale
+S6_CAST = [                     # (character, x, y of the image bottom, scale): lower bodies hidden by the table
+    ("xuexian", 200, 70, 0.62),
+    ("jayvee", 600, 60, 0.62),
+    ("joshua", 1270, 90, 0.56),
+]
+S6_GHOST_ALPHA = 46             # ghost Big Mac drawn behind the stack = the target
+S6_GHOST_SCALE = 0.90
+
+# ---- the swinging hand: a pendulum hung from a pivot above the screen ----
+S6_PIVOT = (930, 1580)          # pendulum pivot (off-screen, above the stack)
+S6_ROPE = 760                   # pivot -> fist distance
+S6_SWING_DEG = 30.0             # amplitude: about +-380 px at the fist
+S6_SWING_PERIOD = 2.7           # seconds per full swing at the start
+S6_SWING_SPEEDUP = 0.045        # period shrinks 4.5% per successful drop (8 drops now, so a bit less than docs/03's 6%)
+S6_HAND_SCALE = 0.85
+S6_GRIP_OVERLAP = 14            # the held ingredient's top edge tucks this many px into the fist
+S6_INHERIT = 0.10               # how much of the hand's sideways speed a dropped ingredient keeps (lead the swing a little)
+S6_RESPAWN_S = 0.65             # time for the hand to fetch the next ingredient
+
+# ---- stack physics (Pymunk). Boxes = the ingredient's physical slab; the texture is drawn on top ----
+S6_GRAVITY = 2600.0
+S6_SUBSTEPS = 6
+S6_ITERATIONS = 30
+S6_ITEMS = {                    # tex = layer art (side view), icon = picture on the plate / order queue,
+                                # scale, draw_h (px, None = natural), box (w, h) = physical slab, mass, friction
+    "bun_bottom": dict(tex="bun_bottom", icon="bun_bottom", scale=0.82, draw_h=None, box=(250, 78), mass=3.0, friction=1.0, label="BOTTOM BUN"),
+    "patty":      dict(tex="patty_side", icon="patty_cooked", scale=0.84, draw_h=None, box=(250, 44), mass=2.2, friction=0.95, label="PATTY"),
+    "cheese":     dict(tex="cheese_side", icon="cheese", scale=0.84, draw_h=None, box=(240, 16), mass=0.6, friction=0.7, label="CHEESE"),
+    "pickles":    dict(tex="pickle_side", icon="pickles", scale=0.74, draw_h=None, box=(220, 22), mass=0.6, friction=0.9, label="PICKLES"),
+    "onions":     dict(tex="onion_side", icon="onions", scale=0.76, draw_h=None, box=(230, 20), mass=0.5, friction=0.95, label="ONIONS"),
+    "bun_middle": dict(tex="bun_middle", icon="bun_middle", fallback="bun_bottom", scale=0.82, draw_h=None, box=(248, 52), mass=2.0, friction=1.0, label="MIDDLE BUN"),
+    "bun_top":    dict(tex="bun_top", icon="bun_top", scale=0.84, draw_h=None, box=(256, 92), mass=2.4, friction=1.0, label="TOP BUN"),
+}
+# drop order: the whole Big Mac from the bottom bun up (Sean asked 13 Nov: player builds the bottom bun too,
+# middle bun + second patty like a real Big Mac). "sauce" = trace step. fallback = picture used until the art exists.
+S6_ORDER = ["bun_bottom", "patty", "cheese", "bun_middle", "patty", "pickles", "onions", "sauce", "bun_top"]
+S6_ORDER_GAP = 100              # px between icons in the order bar
+S6_ACCEPT_DX = 70               # landed within this many px of the stack centre = accepted
+S6_PERFECT_DX = 16              # ... within this = "PERFECT!"
+S6_SETTLE_SPEED = 30.0          # an item counts as landed when slower than this ...
+S6_SETTLE_S = 0.22              # ... for this long
+S6_MAX_MISSES = 3               # 3 misses = fail (docs/03)
+S6_TOPPLE_DEG = 38.0            # any stacked layer tilted more than this = the tower collapses
+S6_TOPPLE_DX = 150              # ... or slid this far from the column
+S6_WOBBLE_K = (190, 5.5)        # visual wobble spring (stiffness, damping) on top of the physics
+S6_WOBBLE_KICK = 0.9            # degrees of wobble impulse per px of landing offset
+S6_WOBBLE_DEG = 1.2             # shear: degrees per unit spring value at the top of the stack
+
+# ---- sauce: trace the zigzag with the mouse (hold the button) ----
+S6_SAUCE_POINTS = 7             # zigzag corners across the top layer
+S6_SAUCE_W = 210                # zigzag width
+S6_SAUCE_H = 34                 # zigzag height (up/down)
+S6_SAUCE_LIFT = 40              # zigzag drawn this far above the current top of the stack
+S6_SAUCE_RADIUS = 46            # a checkpoint counts when the nozzle passes this close while squeezing
+S6_SAUCE_TIME = 7.0             # seconds before the sauce step ends by itself
+S6_SAUCE_GOOD = 0.75            # coverage counted as a good sauce
+S6_SAUCE_COLOR = (246, 176, 112)
+S6_SAUCE_WIDTH = 11
+S6_SAUCE_HINT = (520, 640)      # the 'trace the zigzag' pill (screen space, above Xue Xian and Jayvee)
+
+# ---- distraction: Jayvee drums on the table (shakes the stack) ----
+S6_DRUM_AFTER = 2               # first drum after this many accepted drops ...
+S6_DRUM_EVERY = (6.0, 9.0)      # ... then every 6-9 s while playing
+S6_DRUM_WARN = 1.0              # Jayvee bounces this long before the knock lands
+S6_DRUM_IMPULSE = 160.0         # sideways velocity kick on every stacked item (px/s, random sign)
+
+# ---- scoring (docs/03 exit state: burger_quality) ----
+S6_Q_MISS = 0.20                # quality lost per miss
+S6_Q_NONPERFECT = 0.25          # quality lost if NO drop was perfect (scaled by the share of non-perfect drops)
+S6_Q_SAUCE = 0.25               # quality lost for no sauce at all (scaled by missing coverage)
+S6_STARS_BY_QUALITY = ((0.85, 3), (0.6, 2), (0.0, 1))
+S6_HYPE_PER_STAR = 5
+
+# ---- music / sounds ----
+S6_MUSIC = dict(intro="music_s6_intro", play="music_s6_build")
+S6_MUSIC_VOL = dict(intro=0.75, play=0.8)
+S6_JINGLE = dict(win=("jingle_win", 0.9), fail=("jingle_fail", 0.85))
+S6_XUEXIAN_BUBBLE = (360, 820)  # B10 top-left
+S6_JAYVEE_BUBBLE = (760, 690)   # B11 next to Jayvee
+
+# ---- demo bot: drops when the hand is over the stack, traces the zigzag ----
+S6_BOT_TOLERANCE = 10           # px from the column centre (ignores the inherited speed on purpose: small error)
+S6_BOT_MISS_FIRST = False       # True: the first demo run throws one ingredient wide to show a miss
+S6_BOT_MISS_AT = 1              # ... at this step of the order
+S6_ORDER_PANEL = (960, 1010)           # order queue centre (top middle, clear of the HUD corners)
+S6_MISS_PIPS = (1700, 900)      # first miss pip (under the HUD stars)
+
+
+# =====================================================================================
+# --- S1 S2 --- Seat Hunt + Recruitment (counter scenes): every tunable (CLAUDE.md rule 7). Units: game px, seconds.
+# =====================================================================================
+PARTICLES.update({
+    "mote":  dict(colors=[(255, 236, 170), (255, 250, 220)], size=(2, 5), speed=(6, 22), life=(3.0, 6.0), gravity=-4, drag=0.2, shape="circle", grow=1.0, alpha=150, angle=(0, 360)),
+    "sweat": dict(colors=[(150, 210, 255), (200, 235, 255)], size=(6, 11), speed=(160, 320), life=(0.4, 0.8), gravity=1100, drag=0.4, shape="circle", grow=0.8, alpha=230, angle=(40, 140)),
+})
+
+# ---- shared counter set (bg_counter_back, docs/03 panels 1-2: cast in front of the counter) ----
+S12_BG = "bg_counter_back"
+S12_FEET_Y = 22                 # floor line of the standing cast
+S12_CAST_SCALE = 0.72           # standing height ~0.56 of the screen (docs/03)
+S12_JAYVEE_X = 900              # x0.47
+S12_SEAN_X = 1420               # x0.73-0.76
+S12_XUEXIAN_X = 940             # x0.49 (S2, where Jayvee stood)
+S12_JOSHUA = (1560, 300, 0.34)  # the secret inspector sips coffee by the kiosks (x, feet y, scale)
+S12_PUSH_IN = (1.035, 22.0)     # slow camera push-in over the scene (zoom, seconds)
+S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.15))   # docs/03 + docs/08 levels
+S12_MUSIC_VOL = 0.55
+S12_STEAM = (820, 560)          # steam from the kitchen pass-through window
+S12_CROWD = dict(count=5, y=(330, 420), speed=(60, 130), scale=(0.55, 0.8), alpha=70, x_range=(1150, 2100))
+S12_MENU_RECT = (375, 780, 570, 380)     # menu board on the wall (cx, cy, w, h): flickers + hotspot
+S12_KIOSK_SCREENS = ((1850, 555, 80, 270), (1768, 558, 36, 116), (1160, 810, 90, 80), (1265, 785, 85, 80))  # glowing screens
+
+# ---- S1 Seat Hunt ----
+S1_MUSIC = "mcd_dining_music"   # docs/08 required name (generated by tools/make_sfx_s1s2.py)
+S1_GROWL_SHAKE = 0.45
+S1_WALK_OFF_X = -360            # Jayvee walks off-screen to the left ...
+S1_WALK_OFF_S = 2.5             # ... in this many seconds (docs/03)
+S1_STEP_EVERY = 0.32            # footstep sound interval while walking
+S1_SEAT_CHOICES = ("window", "aircon", "anywhere")   # stored in S.choices["seat"] (later gags read it)
+S1_SEAT_HYPE = (4, 4, 8)
+S1_EXPLORE_S = 14.0             # free look-around time (click hotspots) before the scene moves on
+S1_HOTSPOT_HYPE = 2
+S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in dialogue.json s1.hot.<id>
+    "menu": S12_MENU_RECT,
+    "icecream": (1660, 655, 110, 130),
+    "kiosk": (1850, 470, 150, 520),
+    "joshua": (1560, 440, 140, 320),
+}
+
+# ---- S2 Recruitment ----
+S2_BELL_AT = 0.6                # seconds: kitchen bell, then the receipt printer starts
+S2_PRINTER = (330, 420)         # mouth of the receipt printer on the left register
+S2_RECEIPT_W = 64
+S2_RECEIPT_FLOOR_Y = 70         # the slip runs down the counter front, then along the floor ...
+S2_RECEIPT_END_X = 2200         # ... off the right edge of the screen (absurdly long)
+S2_RECEIPT_SPEED = 900          # px of paper per second
+S2_RECEIPT_ITEMS = 87           # shown on the floater ("ORDER #...: 87 ITEMS")
+S2_RUN_IN_S = 0.75              # Xue Xian sprints in from the left
+S2_RUN_IN_DELAY = 1.6
+S2_PONDER_S = 1.5               # B3t thought bubble "..." stays this long (docs/04)
+S2_CHOICE_HYPE = (0, 2, 6)      # Run / Pretend / Help
+S2_CHOICE_IDS = ("run", "pretend", "help")
+S2_RUN_TO_X = 1680              # how far Sean gets before he trips on the receipt
+S2_PRETEND_LEAN_X = 1200        # Xue Xian leans in really close
+S2_CARD_DELAY = 0.4             # after B4: ID card slam, confetti, jingle
+S2_THANKS_AFTER_CARD = 1.9      # Xue Xian thanks Sean once the ID card has gone back up (no overlap)
+S2_EXIT_AFTER_CARD = 3.4        # then the iris wipe into the kitchen (TRANSITION_AFTER[2])
+S2_MUSIC = dict(calm="mcd_dining_music", panic="music_s2_panic", ponder="music_s2_ponder")
+
+# ---- demo bot (record.py --demo / tests/s1s2_sim.py) ----
+S1_BOT_SEAT = 0
+S2_BOT_CHOICE = 0               # 0 = Run: shows the trip gag
+
+# =====================================================================================
+# --- S4 + FINALE --- The Special Request + the Inspector's Verdict: every tunable (CLAUDE.md rule 7).
+# docs/16 pairs S4 with the finale. The finale is scene 7 (between S6 and the DiningView hand-off).
+# =====================================================================================
+SCENE_TITLES[7] = "FIN The Inspector's Verdict"
+SCENE_BG[7] = (40, 34, 30)
+TRANSITION_AFTER[7] = "iris"
+PARTICLES.update({
+    "crumb": dict(colors=[(214, 160, 80), (240, 200, 120), (120, 70, 40), (250, 240, 200)], size=(4, 9), speed=(250, 620), life=(0.6, 1.2), gravity=1400, drag=0.5, shape="circle", grow=0.9, alpha=255, angle=(20, 160)),
+    "heat":  dict(colors=[(255, 220, 170), (255, 240, 220)], size=(10, 20), speed=(40, 90), life=(0.8, 1.5), gravity=-70, drag=0.7, shape="circle", grow=1.9, alpha=40, angle=(80, 100)),
+})
+
+# ---- S4 set (bg_kitchen_area, docs/03 panel 4: Xue Xian x0.40, Sean x0.63, height ~0.55) ----
+S4_BG = "bg_kitchen_area"
+S4_FEET_Y = 40
+S4_CAST_SCALE = 0.66
+S4_XUEXIAN_X = 770
+S4_SEAN_X = 1210
+S4_PUSH_IN = (1.04, 20.0)       # slow push-in over the whole scene (zoom, seconds)
+S4_AMB = (("mcd_machine_sound", 0.50), ("food_sizzling_sound", 0.20), ("food_frying_sound", 0.20))   # docs/03 S4 audio
+S4_STEAM = (1760, 560)          # steam / heat from the stove on the right
+S4_LAMP = (1830, 800)           # the warm heat lamp: flickers (docs/03: overlay alpha 0.03-0.06)
+S4_LAMP_FLICKER = (8, 15)       # alpha range of the warm full-screen flicker
+S4_BUBBLE_TOP = 330              # bubbles are kept this far below the top edge
+
+# ---- S4 tone choices (docs/12: polite / cheeky / dramatic) ----
+S4_TONE_IDS = ("polite", "cheeky", "dramatic")
+S4_TONE_HYPE = (4, 6, 10)       # Jayvee's hype rises more for a bigger show
+S4_DRAMA_ZOOM = 1.22            # dramatic: camera push-in on Sean + spotlight
+S4_PONDER_S = 1.6               # Xue Xian's "..." thought bubble
+
+# ---- S4 mise-en-place montage: ingredients fly onto the tray one by one ----
+S4_SIDE_X = (430, 1530)         # Xue Xian / Sean step aside to these x for the montage
+S4_COUNTER = (960, 0, 860, 0.9) # prep counter (steel_counter crop): centre x, bottom y, crop width px, scale
+S4_TRAY = (960, 262, 1.25)      # tray: centre x, y the food rests on, scale
+S4_TRAY_SINK = 22               # the tray sprite is drawn this much above that y (food sits inside the tray)
+S4_FLY_TIME = 0.55              # seconds per item flight
+S4_FLY_EVERY = 0.42             # auto gap between items (Space/click throws the next one sooner)
+S4_FLY_ARC = 260                # extra height of the flight arc
+S4_GROWL_AT = 4                 # after this many items, Jayvee's stomach growls from far away
+S4_GROWL_AT_XY = (430, 860)     # where GRRRUMBLE pops up (Jayvee is off to the left, in the dining area)
+S4_ITEMS = [                    # (asset id, dx on tray, dy above the tray surface, scale, label) - back row first
+    ("plate",        -175, 4,  0.62, "PLATE"),
+    ("patty_cooked", -175, 18, 0.42, "PATTY"),
+    ("bun_bottom",   -30,  26, 0.40, "BUN"),
+    ("bun_top",      -30,  62, 0.40, "TOP BUN"),
+    ("cheese",        95,  20, 0.30, "CHEESE"),
+    ("pickles",       95,  60, 0.24, "PICKLES"),
+    ("onions",       170,  24, 0.24, "ONIONS"),
+    ("sauce_bottle", -300, 70, 0.42, "SPECIAL SAUCE"),
+    ("fries_box",    240,  66, 0.40, "FRIES"),
+    ("coke_bottle",  320,  76, 0.46, "COKE"),
+]
+S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
+S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
+S4_BOT_TONE = 2                 # demo bot picks "dramatic"
+
+# ---- FINALE (bg_dining2 + fg_table, same seating as S6) ----
+FIN_CAST = [("xuexian", 200, 70, 0.62), ("jayvee", 600, 60, 0.62), ("joshua", 1270, 90, 0.56)]
+FIN_SEAN = (1640, 40, 0.62)     # Sean stands behind the table on the right (legs hidden by it)
+FIN_TABLE_TOP = 250
+FIN_FG_CROP = 260
+FIN_BURGER = (930, 330, 0.75)   # the finished Big Mac on the mat (x, centre y, scale)
+FIN_MAT = (930, 196, 1.15)
+FIN_MOUTH = (790, 450)          # where the burger meets Jayvee's mouth (to his right, never over his face)
+FIN_BITES = 3                   # CHOMP x3, the burger shrinks each time
+FIN_BITE_GAP = 0.75
+FIN_SPOT_ALPHA = 175            # darkness around Joshua at the reveal
+FIN_CARD = (700, 560, 900, 740)     # rating card: centre x, centre y, w, h (left of Joshua's bubble)
+FIN_ROW_H = 90                  # one row per mini-game
+FIN_STAR_X = 60                 # first star, from the card centre
+FIN_STAMP = (250, 80)           # APPROVED stamp: x from card centre, y from card bottom
+FIN_OUTRO_BUBBLE = (1560, 640)  # Joshua's last line sits right of the card
+FIN_STAR_GAP = 0.45             # seconds between star pops on the card
+FIN_RATED_SCENES = ((3, "Kitchen Rush"), (5, "Tray Run"), (6, "Burger Architect"))
+FIN_GRADES = ((8, "LEGENDARY"), (6, "EXCELLENT"), (4, "VERY GOOD"), (2, "NOT BAD"), (0, "...EDIBLE"))   # total stars >= n
+FIN_MUSIC = "mcd_dining_music"
+FIN_MUSIC_VOL = 0.5
+FIN_AUTO_END = 9.0              # in demo mode the card leaves by itself after this many seconds

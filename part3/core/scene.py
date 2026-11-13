@@ -1,0 +1,142 @@
+"""Scene: base class for every Part 3 view.
+
+Gives each scene (all required by docs/15 + CLAUDE.md):
+  self.camera / self.ui_camera   Camera2D, LRBT centred 1920x1080 (the group's GameWindow fits self.camera)
+  self.rig         CameraRig  (shake, push-in, pan, idle drift)
+  self.tweens      TweenManager       self.particles  ParticleSystem
+  self.dialogue    Dialogue           self.audio      AudioManager (shared)
+  self.hud / self.postfx / flow.transitions are shared via Flow
+  hit_stop(), slow_mo(): time control for juice.
+
+Subclasses override: setup(), update_scene(dt), draw_world(), draw_ui(), on_press(x, y), on_key_scene(sym).
+"""
+import arcade
+from .. import config as C
+from .camera import CameraRig
+from .dialogue import Dialogue
+from .draw import TextCache
+from .particles import ParticleSystem
+from .tween import TweenManager
+
+
+def make_camera() -> arcade.Camera2D:
+    """The exact camera pattern from docs/15."""
+    return arcade.Camera2D(projection=arcade.LRBT(-C.W / 2, C.W / 2, -C.H / 2, C.H / 2), position=(C.W / 2, C.H / 2))
+
+
+class Scene(arcade.View):
+    index = 0
+    bg_color = (30, 30, 40)
+    music_intensity = 0.0
+
+    def __init__(self, flow):
+        super().__init__()
+        self.flow = flow
+        self.audio = flow.audio
+        self.hud = flow.hud
+        self.postfx = flow.postfx
+        self.camera = make_camera()
+        self.ui_camera = make_camera()
+        self.rig = CameraRig(self.camera)
+        self.tweens = TweenManager()
+        self.particles = ParticleSystem()
+        self.dialogue = Dialogue(self)
+        self.text = TextCache()
+        self.speaking_rigs: dict = {}
+        self.time = 0.0
+        self.time_scale = 1.0
+        self._hitstop = 0.0
+        self.audio.owner = self                 # loops started in setup() belong to this scene
+        self.setup()
+
+    # ---------- hooks for subclasses ----------
+    def setup(self): pass
+    def update_scene(self, dt): pass
+    def draw_world(self): pass
+    def draw_ui(self): pass
+    def on_press(self, x, y): pass
+    def on_key_scene(self, sym): pass
+
+    # ---------- juice ----------
+    def hit_stop(self, seconds=0.07):
+        """Freeze gameplay for a few frames on impact (camera, audio and UI keep running)."""
+        self._hitstop = max(self._hitstop, seconds)
+
+    def slow_mo(self, scale=0.3, duration=1.0):
+        self.time_scale = scale
+        self.audio.muffled = True
+        self.tweens.after(duration * scale, self.end_slow_mo)
+
+    def end_slow_mo(self):
+        self.time_scale = 1.0
+        self.audio.muffled = False
+
+    # ---------- arcade.View ----------
+    def on_show_view(self):
+        self.audio.owner = self
+        self.window.background_color = self.bg_color
+        self.audio.start_music()
+        self.audio.set_intensity(self.music_intensity)
+        self.on_resize(*self.window.get_size())
+
+    def on_hide_view(self):
+        self.audio.stop_scene_loops(self)       # this scene's loops never leak into the next scene
+        self.audio.muffled = False
+
+    def on_resize(self, width, height):
+        self.camera.match_window(viewport=True, projection=False, scissor=True, position=False)
+        self.ui_camera.match_window(viewport=True, projection=False, scissor=True, position=False)
+
+    def on_update(self, dt):
+        dt = min(dt, 1 / 20)                    # tab-out / load spikes must not teleport things
+        real_dt = dt
+        if self._hitstop > 0:
+            self._hitstop -= dt
+            dt = 0.0
+        dt *= self.time_scale
+        self.time += dt
+
+        self.flow.transitions.update(real_dt)
+        self.audio.update(real_dt)
+        self.hud.update(real_dt)
+        self.postfx.update(real_dt)
+        self.rig.update(real_dt)                # camera keeps drifting even during hit-stop
+        self.tweens.update(dt)
+        self.particles.update(dt)
+        self.dialogue.update(real_dt)
+        for r in self.speaking_rigs.values():
+            r.update(dt)
+        self.update_scene(dt)
+
+    def on_draw(self):
+        self.clear()
+        self.camera.use()
+        self.draw_world()
+        self.particles.draw()
+        self.ui_camera.use()
+        self.postfx.draw()
+        self.draw_ui()
+        self.hud.draw()
+        self.dialogue.draw()
+        if self.flow.overlay:
+            self.flow.draw_overlay(self)
+        self.flow.transitions.draw()
+
+    # ---------- input (mouse converted to game space 1920x1080) ----------
+    def to_game(self, x, y):
+        p = self.ui_camera.unproject((x, y))
+        return p.x, p.y
+
+    def on_mouse_press(self, x, y, button, modifiers):
+        gx, gy = self.to_game(x, y)
+        if not self.dialogue.on_click(gx, gy):
+            self.on_press(gx, gy)
+
+    def on_mouse_motion(self, x, y, dx, dy):
+        self.dialogue.on_move(*self.to_game(x, y))
+
+    def on_key_press(self, symbol, modifiers):
+        if C.DEV_KEYS and self.flow.dev_key(symbol, self):
+            return
+        if not self.dialogue.on_key(symbol):
+            self.on_key_scene(symbol)

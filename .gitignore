@@ -1,0 +1,19 @@
+CLAUDE.md
+docs/*
+!docs/16_FINAL_SPRINT_PLAN.md
+prompts/*
+__pycache__/
+*.pyc
+.cache/
+logs/
+recordings/
+
+__pycache__/
+*.pyc
+.cache/
+logs/
+recordings/
+build/
+
+# backups of the magenta/green raw art (originals are also in git history)
+assets_gen/_keyed_originals/

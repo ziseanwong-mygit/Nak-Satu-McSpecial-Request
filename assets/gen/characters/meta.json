@@ -1,0 +1,443 @@
+{
+  "_notes": [
+    "Standing poses share one canvas, scale and feet baseline per character (feet at baseline_y, centred on anchor_x).",
+    "Airborne poses keep the ORIGINAL canvas position/scale (same factor as idle, untrimmed). To place one: put its 'ground' point at the character's feet position; 'pivot' is the hip stand-in (mask centre of mass, override via assets_gen/pivots.json).",
+    "SEAN SPRITES ARE NOT FLIPPABLE: his polo is asymmetric (blue left / white / red right). Never mirror sean_*."
+  ],
+  "flippable": {
+    "jayvee": true,
+    "joshua": true,
+    "sean": false,
+    "xuexian": true
+  },
+  "characters": {
+    "jayvee": {
+      "scale": 0.671031,
+      "canvas": [
+        534,
+        874
+      ],
+      "baseline_y": 850,
+      "anchor_x": 267.0,
+      "flippable": true
+    },
+    "joshua": {
+      "scale": 0.669935,
+      "canvas": [
+        372,
+        875
+      ],
+      "baseline_y": 851,
+      "anchor_x": 186.0,
+      "flippable": true
+    },
+    "sean": {
+      "scale": 0.668842,
+      "canvas": [
+        592,
+        946
+      ],
+      "baseline_y": 922,
+      "anchor_x": 296.0,
+      "flippable": false
+    },
+    "xuexian": {
+      "scale": 0.690236,
+      "canvas": [
+        1012,
+        899
+      ],
+      "baseline_y": 875,
+      "anchor_x": 506.0,
+      "flippable": true
+    }
+  },
+  "sprites": {
+    "hand_bottle": {
+      "kind": "part",
+      "size": [
+        147,
+        420
+      ]
+    },
+    "hand_grip": {
+      "kind": "part",
+      "size": [
+        160,
+        420
+      ]
+    },
+    "hand_open": {
+      "kind": "part",
+      "size": [
+        160,
+        420
+      ]
+    },
+    "jayvee_eat": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_excited": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_hungry": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_idle": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_laugh": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_talk": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_walk_a": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_walk_b": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "joshua_idle": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_inspector": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_sip": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_thumbs": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "sean_carry": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_cheer": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_idle": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_a": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_b": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_c": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_run_d": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_talk": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_think": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_walk_a": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_walk_b": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_whistle": {
+      "kind": "standing",
+      "size": [
+        592,
+        946
+      ],
+      "feet": [
+        296.0,
+        922
+      ]
+    },
+    "sean_jump": {
+      "kind": "airborne",
+      "size": [
+        685,
+        1027
+      ],
+      "scale": 0.668842,
+      "pivot": [
+        301.3,
+        486.9
+      ],
+      "ground": [
+        354.8,
+        924.3
+      ],
+      "pivot_method": "mask centre of mass (hip stand-in)"
+    },
+    "sean_slip": {
+      "kind": "airborne",
+      "size": [
+        685,
+        1027
+      ],
+      "scale": 0.668842,
+      "pivot": [
+        312.8,
+        538.4
+      ],
+      "ground": [
+        354.8,
+        924.3
+      ],
+      "pivot_method": "mask centre of mass (hip stand-in)"
+    },
+    "xuexian_idle": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_panic": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_point": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_run": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_talk": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_thumbs": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    }
+  },
+  "preview_only": false
+}
