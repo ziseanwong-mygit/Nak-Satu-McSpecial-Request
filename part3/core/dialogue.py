@@ -10,6 +10,7 @@ import arcade
 from .. import config as C
 from .draw import TextCache, outlined_rounded_rect, rounded_rect, alpha
 from .tween import TweenManager, Value, Spring
+from . import vo as vo_lookup
 
 _scratch = None
 
@@ -63,6 +64,9 @@ class _Line:
         self.last_blip = 0
         self.done_t = 0.0
         self.tw = TweenManager()
+        self.voice = None              # playing VO clip (audio _Voice) or None
+        self.cps = C.TYPEWRITER_CPS    # typing speed; fitted to the clip length when voiced
+        self.voice_left = 0.0          # seconds of clip still to play (own clock: works with any audio driver)
 
 
 class Dialogue:
@@ -115,9 +119,14 @@ class Dialogue:
         if c:
             c.tw.update(dt)
             c.bounce.update(dt)
+            c.voice_left -= dt
+            if c.voice and (c.voice_left <= 0 or not self.audio.is_playing(c.voice)):
+                c.voice = None
+                c.done_typing = c.done_typing or c.shown >= len(c.wrapped)
+                self._talk(c, False)
             if not c.leaving:
                 self._type(c, dt)
-                if c.done_typing and self.auto is not None:
+                if c.done_typing and c.voice is None and self.auto is not None:   # auto-advance waits for the clip
                     c.done_t += dt
                     if c.done_t >= self.auto:
                         self._advance()
@@ -133,8 +142,20 @@ class Dialogue:
         line.tw.to(line.pop, "v", 1.0, C.BUBBLE_POP_TIME, "out_elastic")
         line.bounce.kick(5)
         self.audio.begin_speaking()
-        if line.vo:
-            self.audio.vo(line.vo)
+        clip = line.vo or vo_lookup.find_clip(line.speaker, line.text)
+        if clip:
+            self._start_voice(line, clip)
+
+    def _start_voice(self, line: _Line, clip):
+        """Voiced line: play the clip and fit the typewriter to its length, so the words appear
+        as they are spoken (text done at VO_TYPE_LEAD of the clip). Blips stay quiet meanwhile."""
+        line.voice = self.audio.vo(clip)
+        secs = self.audio.length(clip)
+        line.voice_left = secs or C.VO_FALLBACK_LEN
+        if secs:
+            lo, hi = C.VO_CPS_RANGE
+            line.cps = max(lo, min(hi, len(line.wrapped) / max(0.2, secs * C.VO_TYPE_LEAD)))
+        self._talk(line, True)          # mouth flaps for the whole clip
 
     def _type(self, c: _Line, dt):
         if c.done_typing:
@@ -142,8 +163,12 @@ class Dialogue:
         if c.pause > 0:
             c.pause -= dt
             return
-        c.shown = min(len(c.wrapped), c.shown + C.TYPEWRITER_CPS * self.cps_mult * dt)
+        c.shown = min(len(c.wrapped), c.shown + c.cps * self.cps_mult * dt)
         n = int(c.shown)
+        if c.voice:                     # voiced: no blips or punctuation pauses, the clip sets the pace
+            if c.shown >= len(c.wrapped):
+                c.done_typing = True
+            return
         if n - c.last_blip >= C.BLIP_EVERY_N_CHARS and n > 0:
             ch = c.wrapped[n - 1]
             if ch not in " \n":
@@ -194,13 +219,18 @@ class Dialogue:
 
     def _advance(self):
         c = self.cur
-        if not c.done_typing:           # first press = finish typing instantly
+        if not c.done_typing:           # first press = finish typing instantly (a clip keeps playing)
             c.shown = len(c.wrapped)
             c.done_typing = True
-            self._talk(c, False)
+            if not c.voice:
+                self._talk(c, False)
             return
         c.leaving = True
         self.audio.end_speaking()
+        if c.voice:                     # skipping a line cuts its clip
+            self.audio.stop(c.voice, C.VO_STOP_FADE)
+            c.voice = None
+            self._talk(c, False)
         c.tw.to(c.pop, "v", 0.0, 0.18, "in_back", on_done=lambda: self._finish(c))
 
     def _finish(self, c):

@@ -56,6 +56,8 @@
   "s5.fail_lost": "The food fell off the tray. Nothing left to serve!",
   "s5.slip_words": ["WHOOPS!", "WAAAH!", "NOT THE FRIES!"],
   "s5.lost": "{item} DOWN!",
+  "s5.catch_prompt": "CLICK TO CATCH!",
+  "s5.saved": "SAVED!",
   "s5.win_banner": "DELIVERED!",
   "s5.win": [{"s": "Jayvee", "t": "Finally! I'm starving over here!"}],
   "s5.hints": ["Hold DOWN to steady the tray", "SPACE to jump"],
@@ -264,6 +266,7 @@
   "fin.total": "Total stars",
   "fin.stamp": "APPROVED",
   "fin.continue": "Press SPACE to continue",
+  "fin.recap": "Your story:",
   "fin.outro": [
     {
       "s": "Joshua",

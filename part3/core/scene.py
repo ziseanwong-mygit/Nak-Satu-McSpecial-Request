@@ -120,6 +120,7 @@ class Scene(arcade.View):
         self.dialogue.draw()
         if self.flow.overlay:
             self.flow.draw_overlay(self)
+        self.flow.draw_toast(self)
         self.flow.transitions.draw()
 
     # ---------- input (mouse converted to game space 1920x1080) ----------
@@ -136,6 +137,8 @@ class Scene(arcade.View):
         self.dialogue.on_move(*self.to_game(x, y))
 
     def on_key_press(self, symbol, modifiers):
+        if self.flow.audio_key(symbol):         # M mute, - / + volume (always available)
+            return
         if C.DEV_KEYS and self.flow.dev_key(symbol, self):
             return
         if not self.dialogue.on_key(symbol):

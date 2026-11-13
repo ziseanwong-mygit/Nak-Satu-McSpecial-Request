@@ -85,6 +85,14 @@ class Tray:
                 vx, vy = it.body.velocity
                 it.body.velocity = (vx + random.uniform(-25, 25), vy + abs(land_speed) * k)
 
+    def toss_one(self, vx, vy):
+        """Last-chance catch: the top-most item is thrown off as the price of the save."""
+        on = [it for it in self.items if it.on_tray]
+        if on:
+            it = max(on, key=lambda i: i.body.position.y)
+            it.body.velocity = (vx, vy)
+            it.body.angular_velocity = random.uniform(-8, 8)
+
     def pop_lost(self):
         """Items that slid or bounced off the tray since the last call."""
         lost = []

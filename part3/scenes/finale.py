@@ -19,6 +19,7 @@ from .counter import CounterScene
 from .burger import Seated
 from .kitchen import Actor
 from .kitchen_stations import tex, draw_tex
+from ..core.assets import get_assets
 from .special import draw_pop_floaters
 
 
@@ -47,6 +48,7 @@ class FinaleScene(CounterScene):
         self.burger_size = Value(1.0)
         self.burger_sq = Spring(0.0, 0.0, 300, 9)
         self.bites = 0
+        self.roll = None                             # drumroll loop voice during the reveal
         self.dark = Value(0.0)                       # spotlight on Joshua
         # rating card
         self.card_y = Value(C.H + 600)
@@ -89,7 +91,8 @@ class FinaleScene(CounterScene):
         self.cast["jayvee"].hop.kick(18)
         self.burger_sq.kick(-10)
         self.tweens.to(self.burger_size, "v", 1.0 - self.bites / C.FIN_BITES, 0.15, "out_back")
-        self.audio.sfx("food_squish_sound", 0.9)
+        self.audio.sfx("chomp_crunch", 1.0, speed=1.0 - 0.06 * self.bites)   # each bite sounds bigger
+        self.audio.sfx("food_squish_sound", 0.7)
         self.audio.sfx("bonk", 0.4)
         self.hit_stop(0.09)
         self.rig.shake(0.5)
@@ -114,7 +117,7 @@ class FinaleScene(CounterScene):
     # ================================================================ Joshua: the secret inspector
     def _reveal(self):
         self.state, self.state_t = "reveal", 0.0
-        self.audio.sfx("drumroll", 0.8)
+        self.roll = self.audio.loop("drumroll_loop", "sfx", C.FIN_ROLL_VOL)   # suspense: rolls until the reveal
         self.tweens.to(self.dark, "v", 1.0, 0.8)
         j = self.cast["joshua"]
         self.rig.push_in(1.15, 1.0, focus=(j.x, 560))
@@ -125,7 +128,10 @@ class FinaleScene(CounterScene):
         j.pose = "inspector"
         j.hop.kick(20)
         self.cast["xuexian"].pose = "panic"
+        self.audio.stop(self.roll, 0.05)
         self.audio.sfx("thunk", 1.0)
+        self.audio.sfx("sting_reveal", 0.9)
+        self.audio.sfx("crowd_ooh", 0.7)
         self.rig.shake(0.6)
         self.hit_stop(0.08)
         self.particles.burst("spark", j.x, 650, 40)
@@ -163,6 +169,8 @@ class FinaleScene(CounterScene):
     def _stamp_hit(self):
         self.audio.sfx("thunk", 1.0)
         self.audio.sfx("jingle_win", 0.9)
+        self.audio.sfx("crowd_cheer", 0.8)
+        self._confetti_cannons()
         self.rig.shake(0.7)
         self.hit_stop(0.1)
         self.cast["joshua"].pose = "thumbs"
@@ -173,6 +181,24 @@ class FinaleScene(CounterScene):
         self.particles.emitter("confetti", C.CX, C.H + 20, 25, spread=(900, 10), angle=(260, 280), speed=(50, 120))
         self.audio.play_track(C.FIN_MUSIC, C.FIN_MUSIC_VOL)
         self.dialogue.play_key("fin.outro", {"Joshua": C.FIN_OUTRO_BUBBLE}, on_done=self._allow_continue)
+
+    def _confetti_cannons(self):
+        """Two cannons in the bottom corners fire confetti up and inwards (three volleys)."""
+        for i in range(C.FIN_CANNON_VOLLEYS):
+            self.tweens.after(i * 0.35, self._cannon_volley)
+
+    def _cannon_volley(self):
+        n, speed = C.FIN_CANNON_N, C.FIN_CANNON_SPEED
+        self.particles.burst("confetti", 40, 120, n, angle=(50, 80), speed=speed)
+        self.particles.burst("confetti", C.W - 40, 120, n, angle=(100, 130), speed=speed)
+        self.audio.sfx("pop", 0.6, speed=0.7)
+
+    def _recap(self):
+        """One line on the card that remembers the player's story choices (S1 seat, S2 answer, S4 tone)."""
+        lab = C.FIN_RECAP_LABELS
+        bits = [lab[k].get(S.choices[k]) for k in ("seat", "recruit", "request_tone") if k in S.choices and k in lab]
+        bits = [b for b in bits if b]
+        return self.text_of("fin.recap") + "  " + "  +  ".join(bits) if bits else ""
 
     def _allow_continue(self):
         self.can_continue = True
@@ -244,7 +270,9 @@ class FinaleScene(CounterScene):
         sq = self.burger_sq.value * 0.05
         if self.state == "intro":                                      # golden glow while it waits
             arcade.draw_circle_filled(x, y, 230 + 15 * math.sin(self.time * 3), (255, 230, 120, 60))
-        draw_tex("big_mac", x, y, s, angle=math.sin(self.time * 2) * 2 * (1 - k), sx=1 - sq, sy=1 + sq)
+        # after the first CHOMP swap to the bitten burger art (falls back to the whole one if missing)
+        tid = "big_mac_bitten" if self.bites >= 1 and get_assets().has("big_mac_bitten") else "big_mac"
+        draw_tex(tid, x, y, s, angle=math.sin(self.time * 2) * 2 * (1 - k), sx=1 - sq, sy=1 + sq)
 
     # ================================================================ draw (screen): the rating card
     def draw_ui(self):
@@ -276,6 +304,9 @@ class FinaleScene(CounterScene):
                     f"     {self.text_of('fin.retries')}: {sum(S.retries.values())}")
             self.text.draw("fin_i0", info[0], cx, y - 20, 36, C.RED, anchor_x="center", bold=True, font_name=C.FONT)
             self.text.draw("fin_i1", info[1], cx, y - 80, 24, (60, 40, 30), anchor_x="center", font_name=C.FONT)
+            recap = self._recap()
+            if recap:
+                self.text.draw("fin_i2", recap, cx - 30, y - 124, 19, (110, 80, 60), anchor_x="center", italic=True, font_name=C.FONT)
         if self.stamp.v > 0:
             self._draw_stamp(cx + C.FIN_STAMP[0], cy - h / 2 + C.FIN_STAMP[1])
         if self.can_continue and int(self.time * 2) % 2 == 0:

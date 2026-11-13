@@ -222,7 +222,7 @@ class RecruitmentScene(CounterScene):
         self.audio.stop_track()
         self.audio.sfx("jingle_win", 0.85)
         self.hud.slam_id_card()
-        self.tweens.after(0.55, lambda: (self.rig.shake(0.35), self.audio.sfx("thunk", 0.9)))
+        self.tweens.after(0.55, lambda: (self.rig.shake(0.35), self.audio.sfx("thunk", 0.9), self.audio.sfx("crowd_cheer", 0.6)))
         self.particles.burst("confetti", C.CX, C.H - 200, 70)
         self.xue.squash.kick(7)
         self.sean.squash.kick(5)

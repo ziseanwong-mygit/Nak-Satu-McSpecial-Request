@@ -27,11 +27,46 @@ class Flow:
         self.current = 0
         self.finished = False                      # set when hand-off happened (recorder stops on this)
         self._ov = {}
+        self._toast, self._toast_t = "", 0.0      # volume / mute label
 
     # ---------- scene registry (lazy import: scenes import the engine, not each other) ----------
     def make_scene(self, n):
         from .scenes import SCENES
         return SCENES[n](self, n)
+
+    # ---------- transitions with sound ----------
+    def _transition(self, kind, on_mid, dur=None):
+        """Start a transition and play its sound (config TRANSITION_SFX), e.g. a whoosh for the wipe."""
+        started = self.transitions.go(kind, on_mid, dur)
+        sfx = C.TRANSITION_SFX.get(kind) if started else None
+        if sfx:
+            self.audio.sfx(*sfx)
+        return started
+
+    # ---------- mute / volume (M, -, +) ----------
+    def audio_key(self, sym) -> bool:
+        K = arcade.key
+        a = self.audio
+        if sym == K.M:
+            a.toggle_mute()
+        elif sym in (K.MINUS, K.NUM_SUBTRACT):
+            a.set_master(a.master - C.VOL_STEP)
+        elif sym in (K.EQUAL, K.PLUS, K.NUM_ADD):
+            a.set_master(a.master + C.VOL_STEP)
+        else:
+            return False
+        self._toast = "MUTED" if a.muted else f"VOLUME {round(a.master * 100)}%"
+        self._toast_t = C.VOL_TOAST_S
+        return True
+
+    def draw_toast(self, scene, dt=1 / 60):
+        if self._toast_t <= 0:
+            return
+        self._toast_t -= dt
+        alpha_ = int(255 * min(1.0, self._toast_t / 0.3))
+        arcade.draw_lbwh_rectangle_filled(C.W - 380, C.H - 90, 350, 60, (0, 0, 0, int(alpha_ * 0.6)))
+        scene.text.draw("vol_toast", self._toast, C.W - 205, C.H - 70, 26, (255, 255, 255, alpha_),
+                        anchor_x="center", bold=True, font_name=C.FONT)
 
     # ---------- navigation ----------
     def start(self, n=1):
@@ -45,14 +80,14 @@ class Flow:
         kind = kind or C.TRANSITION_AFTER.get(self.current, "fade")
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
         if n > LAST_SCENE:
-            self.transitions.go(kind, self.handoff, dur)
+            self._transition(kind, self.handoff, dur)
             return
         n = max(1, n)
 
         def swap():
             self.current = n
             self.window.show_view(self.make_scene(n))
-        self.transitions.go(kind, swap, dur)
+        self._transition(kind, swap, dur)
 
     def complete(self, n, stars=3, hype=0):
         """Scene n finished: record stars/hype, move to the next scene (or hand off after S6)."""
@@ -65,11 +100,11 @@ class Flow:
         S.retries[n] = S.retries.get(n, 0) + 1
         from .scenes.gameover import GameOverView
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
-        self.transitions.go("fade", lambda: self.window.show_view(GameOverView(self, n, reason)), dur)
+        self._transition("fade", lambda: self.window.show_view(GameOverView(self, n, reason)), dur)
 
     def retry(self, n):
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
-        self.transitions.go(C.TRANSITION_RETRY, lambda: self.window.show_view(self.make_scene(n)), dur)
+        self._transition(C.TRANSITION_RETRY, lambda: self.window.show_view(self.make_scene(n)), dur)
 
     def handoff(self):
         """After S6: Jayvee's DiningView takes over (docs/15). State is in part3.state.S."""
@@ -115,7 +150,7 @@ class Flow:
                  f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
-                 f"F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
+                 f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
         arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
         for i, t in enumerate(lines):
             scene.text.draw(f"ov{i}", t, 14, 12 + (len(lines) - 1 - i) * 30, 18, (180, 255, 180), font_name="Consolas")

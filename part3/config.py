@@ -152,7 +152,7 @@ NO_FLIP = {"sean"}          # asymmetric polo (blue left / white / red right): n
 PROP_DEFAULT_MAX = 320      # px, longest side of a prop unless listed below
 PROP_MAX = {
     "fryer": 560, "soda_dispenser": 620, "griddle": 640, "vent_hood": 640, "easel_board": 520, "cleaning_bot": 360,
-    "tray": 520, "plate": 360, "big_mac": 420, "wet_sign": 420, "hand_grip": 420, "hand_open": 420, "hand_bottle": 420,
+    "tray": 520, "plate": 360, "big_mac": 420, "big_mac_bitten": 420, "wet_sign": 420, "hand_grip": 420, "hand_open": 420, "hand_bottle": 420,
     "puddle": 400, "burger_mat": 480, "fry_basket_front": 300, "fx_smoke_puff": 256, "fx_flame_1": 256, "fx_flame_2": 256, "fx_flame_3": 256, "wet_towel": 320, "salt_shaker": 260, "hand_spatula": 420, "tickets": 260, "ticket_blank": 385, "title_card": 1400, "fryer_empty": 560
 }
 BG_SIZE = (W, H)
@@ -394,6 +394,16 @@ S5_SLIP_SLOWMO = (0.22, 1.7)    # time scale, real seconds
 S5_SLIP_HITSTOP = 0.10
 S5_SLIP_SHAKE = 0.9
 S5_SLIP_END_S = 2.4             # real seconds until the Game Over card
+# ---- last-chance catch (Wow 2): the first slip of a run can be saved with a click / SPACE ----
+S5_CATCH_ENABLED = True
+S5_CATCH_WINDOW = 0.9           # real seconds to react
+S5_CATCH_SLOWMO = 0.2           # time scale while the ring shrinks
+S5_CATCH_RING = (300, 90)       # ring radius: start -> end (px, around the tray)
+S5_CATCH_SAFE_S = 1.2           # no new slip for this long after a save
+S5_CATCH_TOSS = (460, 780)      # the price of a save: one item is thrown off the tray (vx, vy)
+S5_CATCH_BOT_AT = 0.6           # demo bot clicks at this fraction of the window
+S5_CATCH_HYPE = 3
+S5_HAZARD_CUE = dict(cleaning_bot="bot_beep", toy_car="toy_whirr")   # sound when a moving hazard wakes up
 S5_FLOATER_SECONDS = 1.2
 
 # ---- set dressing ----
@@ -478,6 +488,11 @@ S6_TOPPLE_DX = 150              # ... or slid this far from the column
 S6_WOBBLE_K = (190, 5.5)        # visual wobble spring (stiffness, damping) on top of the physics
 S6_WOBBLE_KICK = 0.9            # degrees of wobble impulse per px of landing offset
 S6_WOBBLE_DEG = 1.2             # shear: degrees per unit spring value at the top of the stack
+S6_DANGER_WARN = 0.45           # tower danger (0..1) above which it creaks and the screen edge glows red
+S6_DANGER_WOBBLE = 0.012        # how much the visual wobble spring adds to the danger value
+S6_CREAK_EVERY = 0.7            # seconds between creaks while in danger
+S6_DANGER_GLOW = 150            # max alpha of the red edge glow
+S6_DROP_PITCH_STEP = 0.07       # the drop whoosh gets higher with every layer (rising tension)
 
 # ---- sauce: trace the zigzag with the mouse (hold the button) ----
 S6_SAUCE_POINTS = 7             # zigzag corners across the top layer
@@ -655,7 +670,7 @@ FIN_SPOT_ALPHA = 175            # darkness around Joshua at the reveal
 FIN_CARD = (700, 560, 900, 740)     # rating card: centre x, centre y, w, h (left of Joshua's bubble)
 FIN_ROW_H = 90                  # one row per mini-game
 FIN_STAR_X = 60                 # first star, from the card centre
-FIN_STAMP = (250, 80)           # APPROVED stamp: x from card centre, y from card bottom
+FIN_STAMP = (275, 64)           # APPROVED stamp: x from card centre, y from card bottom
 FIN_OUTRO_BUBBLE = (1560, 640)  # Joshua's last line sits right of the card
 FIN_STAR_GAP = 0.45             # seconds between star pops on the card
 FIN_RATED_SCENES = ((3, "Kitchen Rush"), (5, "Tray Run"), (6, "Burger Architect"))
@@ -663,3 +678,41 @@ FIN_GRADES = ((8, "LEGENDARY"), (6, "EXCELLENT"), (4, "VERY GOOD"), (2, "NOT BAD
 FIN_MUSIC = "mcd_dining_music"
 FIN_MUSIC_VOL = 0.5
 FIN_AUTO_END = 9.0              # in demo mode the card leaves by itself after this many seconds
+FIN_ROLL_VOL = 0.7              # drumroll_loop under the darkness, cut by the reveal sting
+FIN_CANNON_VOLLEYS, FIN_CANNON_N, FIN_CANNON_SPEED = 3, 45, (900, 1500)   # corner confetti cannons on the stamp
+FIN_RECAP_LABELS = {            # the card remembers the story choices (S.choices -> words)
+    "seat": dict(window="window seat", aircon="aircon seat", anywhere="any seat"),
+    "recruit": dict(run="tried to run", pretend="played innocent", help="helped at once"),
+    "request_tone": dict(polite="polite ask", cheeky="cheeky ask", dramatic="dramatic plea"),
+}
+
+# --- AUDIO --- (audio + wow pass 1: voice-over, mute/volume, transition sounds)
+VO_ENABLED = True
+VO_DIR = ROOT / "assets" / "vo"
+VO_HASH_LEN = 10                # clip name = vo_<speaker>_<md5(text)[:10]> (core/vo.py)
+VO_SKIP_SPEAKERS = ("Narrator",)   # Sean, 13 Nov: narrator lines stay text only (with blips)
+VO_CPS_RANGE = (10.0, 70.0)     # typewriter speed is fitted to the clip length, within these limits
+VO_TYPE_LEAD = 0.85             # text finishes typing at 85 % of the clip, so it is readable as it is said
+VO_STOP_FADE = 0.15             # seconds: a skipped line's clip fades out this fast
+VO_FALLBACK_LEN = 2.0          # seconds assumed when a clip length cannot be read
+# edge-tts voices (tools/make_vo.py). Pick one per character with `python tools/make_vo.py --audition`,
+# then type the chosen voice names here. A character left empty keeps its talk blips.
+VO_CANDIDATES = (
+    "en-SG-WayneNeural", "en-SG-LunaNeural", "en-PH-JamesNeural", "en-PH-RosaNeural",
+    "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-US-GuyNeural", "en-US-AriaNeural",
+    "en-IN-PrabhatNeural", "en-IN-NeerjaNeural", "en-AU-WilliamNeural", "en-US-AnaNeural",
+)
+VO_CAST = {"Sean": "en-GB-RyanNeural", "Jayvee": "en-AU-WilliamNeural", "Xue Xian": "en-US-GuyNeural",
+           "Joshua": "en-SG-WayneNeural", "Boss": ""}   # Sean, 13 Nov. Empty = that character uses blips
+VO_STYLE = {                    # edge-tts rate / pitch per character (acting, not a different voice)
+    "Sean":     dict(rate="+5%",  pitch="+0Hz"),
+    "Jayvee":   dict(rate="+10%", pitch="+0Hz"),
+    "Xue Xian": dict(rate="+15%", pitch="+10Hz"),
+    "Joshua":   dict(rate="-10%", pitch="-6Hz"),
+    "Boss":     dict(rate="+5%",  pitch="-10Hz"),
+}
+# transition sounds (played by flow when a transition starts; name, volume). None = silent
+TRANSITION_SFX = {"wipe": ("sfx_wipe", 0.8), "iris": ("sfx_iris", 0.8), "tray": ("sfx_tray_slide", 0.8), "fade": None}
+# mute + volume keys (always on, also outside dev mode)
+VOL_STEP = 0.1
+VOL_TOAST_S = 1.2               # seconds the "VOLUME 70%" label stays on screen

@@ -92,6 +92,8 @@ class BurgerScene(Scene):
         self.hand_ang = 0.0
         self.hand_in = Value(1.0)           # 1 = hand pulled up off-screen (fetching), 0 = swinging in place
         self.wobble = Spring(0.0, 0.0, *C.S6_WOBBLE_K)
+        self.danger = 0.0                   # smoothed 0..1: how close the tower is to toppling
+        self.creak_t = 0.0                  # countdown to the next creak
         self.misses, self.perfects, self.goods = 0, 0, 0
         self.miss_pips = [Spring(0, 0, 300, 9) for _ in range(C.S6_MAX_MISSES)]
         self.sauce_pts, self.sauce_hit, self.sauce_cov = [], [], 0.0
@@ -177,6 +179,7 @@ class BurgerScene(Scene):
             self._update_phase(dt)
             self._update_drums(dt)
             self._check_topple()
+            self._update_danger(dt)
             self.hint_t += dt
             if self.demo:
                 self._bot(dt)
@@ -246,7 +249,28 @@ class BurgerScene(Scene):
         self.falling = self.stack.drop(self.held.kind, x, y, self.hand_v * C.S6_INHERIT, self.hand_ang * 0.25)
         self.held = None
         self._set_phase("fall")
-        self.audio.sfx("whoosh_flick", 0.5)
+        self.audio.sfx("whoosh_flick", 0.5, speed=1.0 + C.S6_DROP_PITCH_STEP * self.step_i)
+
+    def _update_danger(self, dt):
+        """Warn before the fall: a leaning tower creaks, and the screen edges glow red (draw_ui)."""
+        raw = min(1.0, self.stack.danger() + abs(self.wobble.value) * C.S6_DANGER_WOBBLE)
+        self.danger += (raw - self.danger) * min(1.0, dt * 6)
+        self.creak_t -= dt
+        if self.danger > C.S6_DANGER_WARN and self.creak_t <= 0:
+            self.audio.sfx("creak", 0.4 + 0.5 * self.danger, speed=random.uniform(0.85, 1.2))
+            self.creak_t = C.S6_CREAK_EVERY * (1.3 - self.danger)
+
+    def _draw_danger(self):
+        k = clamp((self.danger - C.S6_DANGER_WARN) / (1 - C.S6_DANGER_WARN)) if self.state == "play" else 0.0
+        if k <= 0:
+            return
+        a = int(C.S6_DANGER_GLOW * k * (0.7 + 0.3 * math.sin(self.real_t * 12)))
+        for i in range(6):                              # soft red frame: stacked strips fading inwards
+            w, col = 26 * (i + 1), (255, 40, 40, a // (i + 2))
+            arcade.draw_lbwh_rectangle_filled(0, 0, w, C.H, col)
+            arcade.draw_lbwh_rectangle_filled(C.W - w, 0, w, C.H, col)
+            arcade.draw_lbwh_rectangle_filled(0, 0, C.W, w, col)
+            arcade.draw_lbwh_rectangle_filled(0, C.H - w, C.W, w, col)
 
     def _judge(self, layer):
         verdict, dx = self.stack.judge(layer)
@@ -302,6 +326,8 @@ class BurgerScene(Scene):
         self.slow_mo(0.35, 1.2)
         self.rig.shake(0.8)
         self.audio.sfx("tray_clatter", 0.9)
+        self.audio.sfx("topple_crash", 1.0)
+        self.particles.burst("dust", C.S6_STACK_X, C.S6_TABLE_TOP + 20, 30)
         self.tweens.after(0.4, lambda: self._jingle("fail"))
         self.floater(script()["s6.topple"], C.S6_STACK_X, 760, C.RED, 70)
         self.cast["xuexian"].pose = "panic"
@@ -593,6 +619,7 @@ class BurgerScene(Scene):
     def draw_ui(self):
         if self.flash.v > 0.01:
             arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, (255, 60, 60, int(110 * self.flash.v)))
+        self._draw_danger()
         if self.state in ("play", "win", "topple", "lost"):
             self._draw_order()
             self._draw_misses()

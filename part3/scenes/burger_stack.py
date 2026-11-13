@@ -155,6 +155,15 @@ class Stack:
         l.shape.sensor = True           # it stops pushing the stack while it fades out
         return "miss", dx
 
+    def danger(self):
+        """0 = rock solid .. 1 = about to topple: the worst layer's tilt or sideways drift, as a
+        fraction of the topple limits. Drives the creak sound and the red warning glow."""
+        worst = 0.0
+        for l in self.layers:
+            worst = max(worst, abs(math.degrees(l.body.angle)) / C.S6_TOPPLE_DEG,
+                        abs(l.body.position.x - C.S6_STACK_X) / C.S6_TOPPLE_DX)
+        return min(1.0, worst)
+
     def toppled(self):
         for l in self.layers:
             if abs(math.degrees(l.body.angle)) > C.S6_TOPPLE_DEG or abs(l.body.position.x - C.S6_STACK_X) > C.S6_TOPPLE_DX:

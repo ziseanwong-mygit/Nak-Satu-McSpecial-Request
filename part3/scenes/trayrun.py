@@ -56,6 +56,7 @@ class Hazard:
         self.index, self.kind, self.x = index, kind, float(x)
         self.spec = C.S5_HAZARD_SPEC[kind]
         self.awake = False          # moving hazards start rolling when Sean gets close
+        self.harmless = False       # set after a last-chance save: this one cannot trip Sean again
         self.spin = 0.0
         self.t = random.random() * 6
 
@@ -100,6 +101,9 @@ class TrayRunScene(Scene):
         self.tilt = 0.0
         self.hazards = [Hazard(i, k, x) for i, (k, x) in enumerate(C.S5_HAZARDS)]
         self.slip_at, self.spill_origin = 0.0, (0.0, 0.0)
+        self.catch_used = False             # the last-chance catch works once per run
+        self.catch_t, self.catch_hz, self.catch_tick = 0.0, None, 0.0
+        self.safe_t = 0.0                   # seconds of slip immunity after a save
         self.fallen = []                    # items that left the tray: simple falling sprites
         self.floaters = []
         self.lost = 0
@@ -178,6 +182,8 @@ class TrayRunScene(Scene):
             self._check_tray()
             self._check_goal()
             self.hint_t += dt
+        elif self.state == "catch":
+            self._update_catch(real)
         elif self.state in ("slip", "win", "lost"):
             self._coast(dt)
         self.tray.step(dt, self.ax if self.state == "play" else 0.0, not self.on_ground, self.brace)
@@ -285,15 +291,69 @@ class TrayRunScene(Scene):
             sp = hz.spec
             if sp["speed"] and not hz.awake and hz.x - self.x < sp["wake"]:
                 hz.awake = True
-                self.audio.sfx("whoosh", 0.4, speed=0.8)
+                self.audio.sfx(C.S5_HAZARD_CUE.get(hz.kind, "whoosh"), 0.5)   # each moving hazard announces itself
             if hz.awake:
                 hz.x -= sp["speed"] * dt
                 hz.spin += sp["speed"] * dt * 1.6
             # Sean's hit box is only his shoes: |dx| small AND his feet lower than the hazard's top
-            if abs(hz.x - self.x) < sp["w"] / 2 + C.S5_FEET_HALF_W and self.y < sp["h"]:
-                self._slip(hz)
+            if abs(hz.x - self.x) < sp["w"] / 2 + C.S5_FEET_HALF_W and self.y < sp["h"] and not hz.harmless and self.safe_t <= 0:
+                if C.S5_CATCH_ENABLED and not self.catch_used and not self.bot_slips:
+                    self._catch_start(hz)
+                else:
+                    self._slip(hz)
                 return
+        self.safe_t = max(0.0, self.safe_t - dt)
         self.hazards = [hz for hz in self.hazards if hz.x > self.cam_x - 400]
+
+    # ---------------------------------------------------------------- last-chance catch (Wow 2)
+    def _catch_start(self, hz):
+        """First slip of the run: time almost stops and a ring shrinks around the tray.
+        Click (or SPACE) before it closes = Sean catches his balance; too late = the normal slip."""
+        self.state, self.state_t = "catch", 0.0
+        self.catch_used, self.catch_hz, self.catch_t, self.catch_tick = True, hz, 0.0, 0.0
+        self.time_scale = C.S5_CATCH_SLOWMO
+        self.audio.muffled = True
+        self.flash.v = 0.6
+        self.tweens.to(self.flash, "v", 0.0, 0.1)
+        self.rig.shake(0.35)
+        self.audio.sfx("sprite_slipping_sound", 0.5, speed=0.7)
+
+    def _update_catch(self, real):
+        self.catch_t += real
+        u = clamp(self.catch_t / C.S5_CATCH_WINDOW)
+        if self.catch_t >= self.catch_tick:              # ticks speed up as the ring closes
+            self.audio.sfx("catch_tick", 0.8, speed=1.0 + 0.6 * u)
+            self.catch_tick = self.catch_t + 0.16 - 0.10 * u
+        if self.demo and u >= C.S5_CATCH_BOT_AT:
+            self._catch_save()
+        elif u >= 1.0:                                   # too late: the slip happens after all
+            self._catch_end()
+            self._slip(self.catch_hz)
+
+    def _catch_end(self):
+        self.time_scale = 1.0
+        self.audio.muffled = False
+
+    def _catch_save(self):
+        if self.state != "catch":
+            return
+        self._catch_end()
+        self.state, self.state_t = "play", 0.0
+        self.catch_hz.harmless = True                    # this obstacle is behind him now
+        self.safe_t = C.S5_CATCH_SAFE_S
+        self.vx *= 0.45                                  # the stumble costs speed...
+        if self.lost < C.S5_MAX_LOST - 1:                # ...and one item (never the one that would end the run)
+            self.tray.toss_one(*C.S5_CATCH_TOSS)
+        else:
+            self.tray.kick(500, False)
+        self.squash.kick(12)
+        self.hit_stop(0.08)
+        self.rig.shake(0.4)
+        self.audio.sfx("sting_success", 0.9)
+        ox, oy = self._tray_pos()
+        self.particles.burst("star", ox, oy + 60, 30)
+        self.floater(script()["s5.saved"], self.x, C.S5_FLOOR_Y + 620, C.GOLD, 64)
+        S.add_hype(C.S5_CATCH_HYPE)
 
     def _slip(self, hz):
         """Proposal rule: touching an obstacle = slip = Game Over. Slow-mo, food flies (Pymunk), clatter."""
@@ -315,6 +375,8 @@ class TrayRunScene(Scene):
         self.flash.v = 1.0
         self.tweens.to(self.flash, "v", 0.0, 0.5)
         self.audio.sfx("sprite_slipping_sound", 0.9)
+        if hz.kind == "puddle":
+            self.audio.sfx("splash", 0.9)
         self.tweens.after(0.35, lambda: self._jingle("fail"))
         self.particles.burst("star", self.x, C.S5_FLOOR_Y + 330, 26)
         self.particles.burst("water" if hz.kind in ("puddle", "ice_pile") else "spark", hz.x, C.S5_FLOOR_Y + 20, 22)
@@ -424,6 +486,7 @@ class TrayRunScene(Scene):
         self._draw_fallen()
         self._draw_sean()
         self._draw_tray()
+        self._draw_catch_ring()
         self._draw_lamps()
         self._draw_speed_lines()
         self._draw_floaters()
@@ -503,6 +566,8 @@ class TrayRunScene(Scene):
         lean += math.sin(self.step_phase * math.pi) * 1.5 * speed       # small waddle
         if self.pose == "slip":
             lean = self.spin.v
+        if self.state == "catch":                        # arms-windmilling wobble while time is slow
+            lean = 16 + math.sin(self.real_t * 22) * 7
         fx, fy = self.x, C.S5_FLOOR_Y + self.y + (C.S5_JUMP_SPRITE_LIFT if self.pose == "jump" else 0)
         if self._walking():
             fy -= self.cycle.body_offset(self.stride) * sc
@@ -564,6 +629,21 @@ class TrayRunScene(Scene):
             x = self.cam_x + rnd.uniform(0, C.W)
             arcade.draw_line(x, y, x - rnd.uniform(90, 240), y, (255, 255, 255, int(70 * k)), 3)
 
+    def _draw_catch_ring(self):
+        """Shrinking gold ring around the tray + a fixed target ring: click before they meet."""
+        if self.state != "catch":
+            return
+        u = clamp(self.catch_t / C.S5_CATCH_WINDOW)
+        r0, r1 = C.S5_CATCH_RING
+        ox, oy = self._tray_pos()
+        oy += 50
+        arcade.draw_circle_outline(ox, oy, r1, (255, 255, 255, 230), 6, num_segments=48)
+        arcade.draw_circle_outline(ox, oy, r0 + (r1 - r0) * u, (*C.GOLD[:3], 255), 12, num_segments=64)
+        ty = oy + r0 * 0.75 + math.sin(self.real_t * 30) * 6
+        for key, dx, col in (("catch_s", 4, C.BLACK), ("catch", 0, C.WHITE)):       # drop shadow, then the text
+            self.text.draw(key, script()["s5.catch_prompt"], ox + dx, ty - dx, 52, col,
+                           anchor_x="center", bold=True, font_name=C.FONT)
+
     def _draw_floaters(self):
         for f in self.floaters:
             u = f["t"] / C.S5_FLOATER_SECONDS
@@ -579,7 +659,7 @@ class TrayRunScene(Scene):
     def draw_ui(self):
         if self.flash.v > 0.01:
             arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, (255, 255, 255, int(150 * self.flash.v)))
-        if self.state in ("play", "win", "slip", "lost"):
+        if self.state in ("play", "catch", "win", "slip", "lost"):
             self._draw_progress()
             self._draw_hints()
             self._draw_banner()
@@ -658,13 +738,19 @@ class TrayRunScene(Scene):
 
     # ================================================================ input
     def on_press(self, x, y):
-        self._go()
+        if self.state == "catch":
+            self._catch_save()
+        else:
+            self._go()
 
     def on_key_scene(self, sym):
         if self.state == "card" and sym in (K.SPACE, K.ENTER, K.RETURN):
             self._go()
             return
         self.keys.add(sym)
+        if self.state == "catch" and sym in KEYS_JUMP:   # a fresh press, a held key does not count
+            self._catch_save()
+            return
         if sym in KEYS_JUMP and self.state == "play":
             self.jump_buf = C.S5_JUMP_BUFFER            # remembered for a moment (jump buffer)
 
