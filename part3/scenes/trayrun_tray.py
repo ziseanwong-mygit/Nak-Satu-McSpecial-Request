@@ -169,6 +169,16 @@ class Tray:
                 vx, vy = it.body.velocity
                 it.body.velocity = (vx + random.uniform(-25, 25), vy + abs(land_speed) * k)
 
+    def jiggle(self, kick):
+        """Animation revamp: one of Sean's footfalls. Every piece still on the tray gets a tiny upward
+        velocity (no sideways push, so steps alone never throw food off)."""
+        if self.spilled:
+            return
+        for it in self.items:
+            if it.on_tray:
+                vx, vy = it.body.velocity
+                it.body.velocity = (vx, vy + kick)
+
     def toss_one(self, vx, vy):
         """Last-chance catch: the top-most ingredient is thrown off as the price of the save."""
         on = [it for it in self.items if it.on_tray and it.counted]

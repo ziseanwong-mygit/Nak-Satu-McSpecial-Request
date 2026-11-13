@@ -37,8 +37,22 @@ class CastActor(Actor):
             _MIRRORED[asset_id] = tex(asset_id).flip_left_right()
         return _MIRRORED[asset_id]
 
+    def _pose_scale(self, asset_id):
+        return C.S12_POSE_SCALE.get(asset_id, 1.0)
+
+    def _layer_tex(self, asset_id, mirror):
+        # the actor-wide `mirror` flag flips the standing poses; walk frames are flipped by the Animator,
+        # which knows the walking direction (the base class never flips Sean either way)
+        return super()._layer_tex(asset_id, mirror or (self.mirror and not self.anim.frames_used))
+
+    def _is_flipped(self, asset_id, mirror):
+        return super()._is_flipped(asset_id, mirror or (self.mirror and not self.anim.frames_used))
+
     def draw(self):
         if not self.visible:
+            return
+        if self.anim:                                    # revamp: Actor._draw_anim (+ the two hooks above)
+            self._draw_anim()
             return
         pose = self.pose
         if self.talking and pose == "idle" and math.sin(self.t * 8.5) > 0.1:
@@ -56,6 +70,31 @@ class CastActor(Actor):
 
 
 _MIRRORED: dict = {}
+
+
+class Customer(CastActor):
+    """A background customer (S1): door -> along the far floor -> forward to a counter spot -> stands a while ->
+    the same way back out -> waits off screen. Faces the counter (left) on the way in; turns round (mirror) to leave.
+    With the Animator on, walk frames are picked by distance and mirrored for walking right."""
+
+    def __init__(self, name, first_wait):
+        x, y = C.S1_NPC_DOOR
+        super().__init__(name, x, y, customer_scale(y))
+        if self.anim:
+            self.anim.facing = C.S1_NPC_ART_FACING
+        self.state, self.wait, self.spot = "away", first_wait, None
+        self.visible = False
+
+    def _step_weight(self):
+        """Background people: only the footfall squash. No dust, no step sound (the crowd bed covers them)."""
+        if self.anim.stepped:
+            self.squash.kick(-C.ANIM_STEP_SQUASH * 0.6)
+
+
+def customer_scale(feet_y):
+    """Perspective: further back on the floor (higher feet y) = smaller."""
+    (y0, s0), (y1, s1) = C.S1_NPC_SCALE
+    return s0 + (s1 - s0) * clamp((feet_y - y0) / (y1 - y0))
 
 
 class CounterScene(Scene):
@@ -83,6 +122,98 @@ class CounterScene(Scene):
         if self.demo:
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
+
+    # ================================================================ background customers (S1)
+    def setup_customers(self):
+        """Real customers walking to the counter and back. Only those whose art exists are created."""
+        self.customers: list[Customer] = []
+        self.npc_gap = 0.0
+        if not C.S1_NPC_ON:
+            return
+        have = get_assets().has
+        for i, name in enumerate(C.S1_NPCS):
+            if have(f"{name}_idle"):
+                first = C.S1_NPC_FIRST_S[min(i, len(C.S1_NPC_FIRST_S) - 1)]
+                self.customers.append(Customer(name, random.uniform(*first)))
+
+    def _spot_taken(self, i, me=None):
+        return any(o is not me and o.spot == i and o.state != "away" for o in self.customers)
+
+    def _free_spot(self):
+        """The furthest free spot whose way in is clear: the walk to spot i passes every spot after it."""
+        n = len(C.S1_NPC_SPOTS)
+        for i in range(n):
+            if not self._spot_taken(i) and not any(self._spot_taken(j) for j in range(i + 1, n)):
+                return i
+        return None
+
+    def update_customers(self, dt):
+        self.npc_gap -= dt
+        moving = any(c.state in ("in", "out") for c in self.customers)
+        for c in self.customers:
+            c.scale = customer_scale(c.feet_y)
+            c.update(dt)
+            if c.state in ("away", "order"):
+                c.wait -= dt
+            if not C.ANIM_ON:                                # kill-switch path: the old 2-frame toggle
+                walking = c.state in ("in", "out") and get_assets().has(f"{c.name}_walk_a")
+                c.pose = ("walk_a" if int(c.phase / math.pi) % 2 == 0 else "walk_b") if walking else "idle"
+        if moving or self.npc_gap > 0:                       # one walker at a time: nobody crosses anybody
+            return
+        n = len(C.S1_NPC_SPOTS)
+        for c in self.customers:
+            if c.wait > 0:
+                continue
+            if c.state == "away":
+                spot = self._free_spot()
+                if spot is not None:
+                    self._customer_go(c, spot, "in")
+                    return
+            elif c.state == "order" and not any(self._spot_taken(j, c) for j in range(c.spot + 1, n)):
+                self._customer_go(c, c.spot, "out")          # leaves only when nobody stands in the way out
+                return
+
+    def _customer_go(self, c, spot, state):
+        self.npc_gap = C.S1_NPC_GAP_S
+        c.state = state
+        if state == "in":
+            sx, sy = C.S1_NPC_SPOTS[spot]
+            c.spot = spot
+            c.x, c.feet_y = C.S1_NPC_DOOR
+            c._lastx = c.x                                   # appearing at the door is not a step
+            c.mirror, c.visible, c.pose = False, True, "idle"
+            c.alpha = 0
+            self.tweens.to(c, "alpha", 255, C.S1_NPC_FADE_S, "linear")   # walks in out of the back of the restaurant
+            path = [C.S1_NPC_TURN, (sx + random.uniform(-12, 12), sy)]
+        else:
+            c.mirror = True                                  # turn round, then walk out the way they came
+            path = [C.S1_NPC_TURN, C.S1_NPC_DOOR]
+        self._customer_leg(c, path)
+
+    def _customer_leg(self, c, path):
+        if not path:
+            self._customer_arrived(c)
+            return
+        tx, ty = path.pop(0)
+        dur = max(0.3, math.hypot(tx - c.x, ty - c.feet_y) / random.uniform(*C.S1_NPC_SPEED))
+        self.tweens.to(c, "feet_y", ty, dur, "linear")      # steady pace: the Animator shows walk frames all the way
+        self.tweens.to(c, "x", tx, dur, "linear", on_done=lambda: self._customer_leg(c, path))
+        if c.state == "out" and not path:                    # last leg: fade away into the back of the restaurant
+            self.tweens.to(c, "alpha", 0, C.S1_NPC_FADE_S, "linear", delay=max(0.0, dur - C.S1_NPC_FADE_S))
+
+    def _customer_arrived(self, c):
+        if c.state == "in":
+            c.state, c.wait = "order", random.uniform(*C.S1_NPC_STAND_S)
+            c.squash.kick(3)                                 # little "hello" bounce at the counter
+        else:
+            c.state, c.wait, c.spot = "away", random.uniform(*C.S1_NPC_AWAY_S), None
+            c.visible = False
+            c.alpha = 255
+
+    def draw_customers(self):
+        """Drawn before Joshua and the cast: customers are always further back than him on screen."""
+        for c in sorted(self.customers, key=lambda k: -k.feet_y):
+            c.draw()
 
     def music(self, name):
         self.audio.play_track(name, C.S12_MUSIC_VOL)

@@ -34,6 +34,7 @@ class SeatHuntScene(CounterScene):
         self.found: set[str] = set()       # hotspots already clicked
         self.hover = None
         self.step_t = 0.0
+        self.setup_customers()              # real customers queue at the counter and walk back (if their art exists)
         self.music(C.S1_MUSIC)
         self.tweens.after(0.5, lambda: self.say_key("s1.intro", on_done=self._growl))
 
@@ -92,8 +93,10 @@ class SeatHuntScene(CounterScene):
     # ================================================================ per frame
     def update_scene(self, dt):
         self.update_counter(dt)
-        if self.state == "walkoff":
-            # one walk frame per step: Actor.phase grows with distance, a step = half a sine period
+        self.update_customers(dt)
+        # With ANIM_ON the Animator plays Jayvee's walk frames by distance and plays the footsteps itself.
+        # The block below is only the kill-switch path (ANIM_ON = False = the old manual 2-frame toggle).
+        if self.state == "walkoff" and not C.ANIM_ON:
             self.jayvee.pose = "walk_a" if int(self.jayvee.phase / math.pi) % 2 == 0 else "walk_b"
             self.step_t += dt
             if self.step_t >= C.S1_STEP_EVERY:
@@ -125,6 +128,7 @@ class SeatHuntScene(CounterScene):
     # ================================================================ draw
     def draw_world(self):
         self.draw_set()
+        self.draw_customers()               # always behind Joshua
         if self.state == "explore":
             self._draw_hotspots()
         self.draw_joshua()

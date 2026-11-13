@@ -106,3 +106,9 @@ jayvee_idle_blink
 sean_idle_blink
 joshua_idle_blink
 xuexian_idle_blink
+npcauntie_idle
+npcauntie_walk_a
+npcauntie_walk_b
+npcstudent_idle
+npcstudent_walk_a
+npcstudent_walk_b

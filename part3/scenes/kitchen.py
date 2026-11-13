@@ -16,9 +16,11 @@ from ..core.assets import get_assets
 from ..core.draw import outlined_rounded_rect, rounded_rect, draw_star
 from ..core.scene import Scene
 from ..core.tween import Spring, Value, clamp, lerp, out_cubic, smoothstep
+from ..core.animator import Animator
 from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, rot, tex
 
 _script_cache = None
+_ANIM_MIRRORED: dict = {}               # flipped copies of mirror-able characters' frames (never Sean)
 
 
 def script():
@@ -51,6 +53,7 @@ class Actor:
         self.phase = 0.0
         self._lastx = x
         self.lean = 0.0
+        self.anim = Animator(name, scale) if C.ANIM_ON else None   # revamp: picks walk frames / mouth / fades
 
     def update(self, dt):
         self.t += dt
@@ -62,9 +65,81 @@ class Actor:
         self.phase += abs(dx) * 0.045                     # one bob per ~70 px travelled
         self.lean = clamp(dx / max(dt, 1e-3) / 900.0, -1, 1) * 4.0
         self.talk_amt += ((1.0 if self.talking else 0.0) - self.talk_amt) * min(1.0, dt * 8)
+        if self.anim:
+            self.anim.scale = self.scale
+            self.anim.update(dt, dx, self.talking)
+            self._step_weight()
+
+    # ---------------------------------------------------------------- revamp: weight on every step
+    def _step_weight(self):
+        """Classic animation principles on the Animator's events: anticipation (squash when a walk
+        starts), a tiny squash on every footfall, a settle when it stops. Footfalls also kick up
+        dust and play a quiet step, using the sound + particle systems of the scene on screen."""
+        a = self.anim
+        if a.started:
+            self.squash.kick(-C.ANIM_START_SQUASH)
+        if a.stopped:
+            self.squash.kick(-C.ANIM_STOP_SETTLE)
+        if not a.stepped or not self.visible or self.alpha <= 0:
+            return
+        self.squash.kick(-C.ANIM_STEP_SQUASH)
+        try:
+            view = arcade.get_window().current_view
+        except Exception:                                  # no window (pure unit test): no fx
+            return
+        if C.ANIM_STEP_DUST and getattr(view, "particles", None):
+            view.particles.burst("dust", self.x, self.feet_y + C.ANIM_DUST_DY, C.ANIM_DUST_N)
+        if C.ANIM_STEP_SFX and getattr(view, "audio", None):
+            view.audio.sfx(C.ANIM_STEP_SFX, C.ANIM_STEP_VOL, speed=random.uniform(*C.ANIM_STEP_PITCH))
+
+    def _pose_scale(self, asset_id):
+        """Some poses were drawn bigger/smaller by ChatGPT; CastActor corrects them (S12_POSE_SCALE)."""
+        return 1.0
+
+    def _layer_tex(self, asset_id, mirror):
+        if not mirror or self.name in C.NO_FLIP:          # second guard: Sean is NEVER mirrored
+            return tex(asset_id)
+        key = asset_id + ":mirror"
+        if key not in _ANIM_MIRRORED:
+            _ANIM_MIRRORED[key] = tex(asset_id).flip_left_right()
+        return _ANIM_MIRRORED[key]
+
+    def _draw_anim(self):
+        """Revamp draw: the same breathing / lean / nod maths as the old draw, but the image(s) come
+        from the Animator. While cross-fading there are two layers in the SAME rectangle (all poses of a
+        character share one canvas after prep_assets), the new one on top."""
+        a = self.anim
+        layers = a.layers(self.pose)
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        pulse = 0.0 if a.flapping else self.talk_amt * math.sin(self.t * 8.5) * 0.035   # a real mouth carries the speech
+        sq = self.squash.value * 0.06 + pulse
+        if a.frames_used:       # the drawn frames carry the leg motion: only a small dip on contact frames
+            bob = -C.ANIM_CONTACT_DROP if a.contact else 0.0
+        else:                   # no frames for this way (Sean walking left): the old step bob ("shuffle")
+            bob = abs(math.sin(self.phase)) * 22 * self.walk
+        bob += self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
+        ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + self.talk_amt * math.sin(self.t * 3.1) * 2.0
+        for aid, mirror, k in layers:
+            t = self._layer_tex(aid, mirror)
+            s = self.scale * self._pose_scale(aid)
+            fs = s * C.ANIM_FRAME_SCALE.get(aid, 1.0)            # frame normalising (edited art drawn smaller)
+            w, h = t.width * fs * (1 - sq) / breathe, t.height * fs * (1 + sq) * breathe
+            cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+            flipped = self._is_flipped(aid, mirror)
+            cx = self.x + C.ANIM_FRAME_DX.get(aid, 0) * s * (-1 if flipped else 1)   # body lines up with idle
+            alpha = int(clamp(self.alpha * k, 0, 255))
+            if alpha > 0:
+                arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), alpha=alpha, angle=ang)
+
+    def _is_flipped(self, asset_id, mirror):
+        """True if _layer_tex draws this layer mirrored (the frame offset then points the other way)."""
+        return bool(mirror) and self.name not in C.NO_FLIP
 
     def draw(self):
         if not self.visible:
+            return
+        if self.anim:
+            self._draw_anim()
             return
         pose = self.pose
         if self.talking and pose == "idle" and math.sin(self.t * 8.5) > 0.1:

@@ -126,6 +126,11 @@ class TrayRunScene(Scene):
         if self.demo:
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
+        # revamp: the drawn tray follows Sean's hands through a damped spring (lag + bounce), see _update_tray_spring
+        hx, hy = self._hands_pos()
+        k, d = C.ANIM_TRAY_SPRING
+        self.tray_sx, self.tray_sy = Spring(hx, hx, k, d), Spring(hy, hy, k, d)
+        self.step_side = 1                  # which foot lands next: the tray rolls a little to that side
         self._start_intro()
 
     # ================================================================ intro: the food drops onto the tray
@@ -188,6 +193,7 @@ class TrayRunScene(Scene):
         elif self.state in ("slip", "win", "lost"):
             self._coast(dt)
         self.tray.step(dt, self.ax if self.state == "play" else 0.0, not self.on_ground, self.brace)
+        self._update_tray_spring(dt)
         self._update_tilt(dt)
         self._update_fallen(dt)
         self._update_camera(dt)
@@ -265,6 +271,19 @@ class TrayRunScene(Scene):
         self.stride += self.vx * dt / (2 * C.S5_STEP_LEN)
         if int(self.step_phase) != before:
             self.audio.sfx("sprite_walking_sound", 0.5, speed=random.uniform(0.92, 1.1))
+            if C.ANIM_ON:
+                self._step_on_tray()
+
+    def _step_on_tray(self):
+        """Revamp: one footfall carrying a full tray. Dust at the shoe, the tray dips (spring kick) and
+        rolls a little towards the foot that landed (left, right, left...), and the Pymunk food gets a tiny
+        upward jiggle, so the load visibly reacts in time with his steps."""
+        self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, C.ANIM_DUST_N)
+        self.tray_sy.kick(-C.ANIM_TRAY_STEP_DIP)
+        brace = C.ANIM_TRAY_BRACE_DAMP if self.brace else 1.0      # braced hands steady the tray
+        self.tilt += self.step_side * C.ANIM_TRAY_STEP_ROLL_DEG * brace   # _update_tilt eases it back
+        self.step_side = -self.step_side
+        self.tray.jiggle(C.ANIM_TRAY_STEP_KICK * brace)
 
     def _coast(self, dt):
         """After the run ended (win / slip): Sean slides to a stop, gravity still applies."""
@@ -448,8 +467,28 @@ class TrayRunScene(Scene):
         return self.pose == "carry" and self.on_ground and abs(self.vx) > C.S5_WALK_MIN_SPEED
 
     def _tray_pos(self):
-        """World position of the tray picture's TOP EDGE centre (the tray's origin), worked out like
-        S4's SpecialRequestScene._hands: the tray's underside rests on Sean's palms."""
+        """Where the tray is drawn (its top-edge centre). With ANIM_ON it is the spring's position, which
+        trails the hands a little; otherwise exactly the hands (the old behaviour)."""
+        if not C.ANIM_ON:
+            return self._hands_pos()
+        return self.tray_sx.value, self.tray_sy.value
+
+    def _update_tray_spring(self, dt):
+        """Damped spring: acceleration = k * (hands - tray) - d * velocity (core/tween.Spring).
+        Speeding up, jumping or a step dip leave the tray a few px behind, then it catches up and
+        overshoots slightly. The lag is clamped so the tray never visibly leaves Sean's palms."""
+        hx, hy = self._hands_pos()
+        sx, sy = self.tray_sx, self.tray_sy
+        sx.target, sy.target = hx, hy
+        sx.update(dt)
+        sy.update(dt)
+        mx, my = C.ANIM_TRAY_MAX_LAG
+        sx.value = clamp(sx.value, hx - mx, hx + mx)
+        sy.value = clamp(sy.value, hy - my, hy + my)
+
+    def _hands_pos(self):
+        """World position of the tray picture's TOP EDGE centre when it rests on Sean's palms, worked out
+        like S4's SpecialRequestScene._hands: the tray's underside rests on Sean's palms."""
         bob = -self.cycle.drop(self.stride) * C.S5_SEAN_SCALE if self._walking() else 0.0   # the hands follow the body
         dx, dy = C.S4_CARRY_HANDS
         top = (dy - C.S5_FEET_PAD) * C.S5_SEAN_SCALE + self.tray.h - C.S4_TRAY_SINK * self.tray.g   # Sean's shoes are drawn S5_FEET_PAD lower

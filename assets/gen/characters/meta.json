@@ -7,6 +7,8 @@
   "flippable": {
     "jayvee": true,
     "joshua": true,
+    "npcauntie": true,
+    "npcstudent": true,
     "sean": false,
     "xuexian": true
   },
@@ -29,6 +31,26 @@
       ],
       "baseline_y": 851,
       "anchor_x": 186.0,
+      "flippable": true
+    },
+    "npcauntie": {
+      "scale": 0.626432,
+      "canvas": [
+        538,
+        869
+      ],
+      "baseline_y": 845,
+      "anchor_x": 269.0,
+      "flippable": true
+    },
+    "npcstudent": {
+      "scale": 0.606061,
+      "canvas": [
+        540,
+        868
+      ],
+      "baseline_y": 844,
+      "anchor_x": 270.0,
       "flippable": true
     },
     "sean": {
@@ -74,6 +96,13 @@
         420
       ]
     },
+    "hand_pinch": {
+      "kind": "part",
+      "size": [
+        121,
+        320
+      ]
+    },
     "jayvee_eat": {
       "kind": "standing",
       "size": [
@@ -108,6 +137,17 @@
       ]
     },
     "jayvee_idle": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_idle_blink": {
       "kind": "standing",
       "size": [
         534,
@@ -162,7 +202,51 @@
         850
       ]
     },
+    "jayvee_walk_c": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_walk_d": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
     "joshua_idle": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_idle_blink": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_idle_open": {
       "kind": "standing",
       "size": [
         372,
@@ -217,6 +301,72 @@
         851
       ]
     },
+    "npcauntie_idle": {
+      "kind": "standing",
+      "size": [
+        538,
+        869
+      ],
+      "feet": [
+        269.0,
+        845
+      ]
+    },
+    "npcauntie_walk_a": {
+      "kind": "standing",
+      "size": [
+        538,
+        869
+      ],
+      "feet": [
+        269.0,
+        845
+      ]
+    },
+    "npcauntie_walk_b": {
+      "kind": "standing",
+      "size": [
+        538,
+        869
+      ],
+      "feet": [
+        269.0,
+        845
+      ]
+    },
+    "npcstudent_idle": {
+      "kind": "standing",
+      "size": [
+        540,
+        868
+      ],
+      "feet": [
+        270.0,
+        844
+      ]
+    },
+    "npcstudent_walk_a": {
+      "kind": "standing",
+      "size": [
+        540,
+        868
+      ],
+      "feet": [
+        270.0,
+        844
+      ]
+    },
+    "npcstudent_walk_b": {
+      "kind": "standing",
+      "size": [
+        540,
+        868
+      ],
+      "feet": [
+        270.0,
+        844
+      ]
+    },
     "sean_carry": {
       "kind": "standing",
       "size": [
@@ -251,6 +401,17 @@
       ]
     },
     "sean_idle": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_idle_blink": {
       "kind": "standing",
       "size": [
         668,
@@ -349,6 +510,28 @@
         922
       ]
     },
+    "sean_walk_c": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walk_d": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
     "sean_whistle": {
       "kind": "standing",
       "size": [
@@ -405,6 +588,28 @@
         875
       ]
     },
+    "xuexian_idle_blink": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_idle_open": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
     "xuexian_panic": {
       "kind": "standing",
       "size": [
@@ -438,7 +643,51 @@
         875
       ]
     },
+    "xuexian_run_b": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_run_c": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_run_d": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
     "xuexian_talk": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_talk_shut": {
       "kind": "standing",
       "size": [
         1012,

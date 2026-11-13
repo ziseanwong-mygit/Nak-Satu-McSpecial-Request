@@ -632,6 +632,23 @@ S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in
     "kiosk": (1850, 470, 150, 520),
     "joshua": (1560, 440, 140, 320),
 }
+# Background customers (S1): walk in from the right along the far floor (BEHIND Joshua), come forward to the
+# counter, stand a while, walk back out the same way. A customer only appears once its <id>_idle art exists.
+# Only ONE customer walks at a time and nobody walks through a customer standing at the counter, so they never
+# overlap. Art: docs/asset_requests.md "S1 customers" (idle + walk_a + walk_b, facing LEFT).
+S1_NPC_ON = True
+S1_NPCS = ("npcauntie", "npcstudent")
+S1_NPC_DOOR = (1680, 490)       # where they appear / vanish (fade): the back of the restaurant, left of the kiosks
+S1_NPC_TURN = (1400, 338)       # corner of the walk (behind Sean): far floor -> forward to the counter
+S1_NPC_SPOTS = ((1105, 238), (1240, 250))   # spots in front of the counter (x, feet y), the FAR one first
+S1_NPC_SCALE = ((238, 0.47), (490, 0.22))   # perspective: (feet y, scale) pairs, linear in between
+S1_NPC_SPEED = (200, 240)       # walking speed, px/s (random per walk)
+S1_NPC_STAND_S = (3.5, 6.0)     # how long they stand at the counter
+S1_NPC_AWAY_S = (3.0, 7.0)      # off screen this long before coming back
+S1_NPC_FIRST_S = ((0.8, 1.6), (6.0, 9.0))   # first entrance delay of each customer (arrive at different times)
+S1_NPC_GAP_S = 1.2              # pause after a customer starts walking before the next one may move
+S1_NPC_FADE_S = 0.6             # fade in at the door / fade out on the last steps back to it
+S1_NPC_ART_FACING = "left"      # which way the customer walk art faces (the Animator mirrors it to walk right)
 
 # ---- S2 Recruitment ----
 S2_BELL_AT = 0.6                # seconds: kitchen bell, then the receipt printer starts
@@ -1082,3 +1099,67 @@ S5_HAZARDS += [("puddle", 9600), ("wet_sign", 10250), ("kid_running", 10900), ("
                ("soda_can", 14550)]
 S5_HAZARDS.sort(key=lambda h: h[1])
 S5_DELIVERED_DX, S5_DELIVERED_DY = 430, 210   # "11/11 INGREDIENTS DELIVERED!" pops up left of Sean (clear of Jayvee's sign)
+
+
+# --- ANIM (revamp) --- Phase 1, code only (docs/ANIMATION_REVAMP_PLAN.md). Read by core/animator.py,
+# Actor (scenes/kitchen.py), CastActor (scenes/counter.py) and the S5 tray (scenes/trayrun.py).
+ANIM_ON = True                      # False = exactly the old behaviour (kill switch for the demo)
+ANIM_WALK_MIN_SPEED = 80.0          # game px/s (smoothed); slower = standing. Tweened walks are 300-1000 px/s
+ANIM_SPEED_SMOOTH = 10.0            # 1/s, low-pass on the speed: S3's trembling peek never counts as walking
+ANIM_TELEPORT_PX = 250              # an x jump bigger than this in one frame is a reset, not a step
+ANIM_STRIDE_PX = {"sean": 230, "jayvee": 230, "xuexian": 260, "joshua": 220}   # px per full cycle (2 steps) at ANIM_STRIDE_REF_SCALE
+ANIM_STRIDE_PX_DEFAULT = 230
+ANIM_STRIDE_REF_SCALE = 0.72        # = S12_CAST_SCALE: bigger actors take proportionally longer steps
+ANIM_FACING = {"sean": "right", "jayvee": "left", "xuexian": "right", "joshua": "front"}   # which way the walk/run ART faces
+# Explicit frame ORDER per clip (only the ids that exist are used; < 2 = no clip). One cycle = two steps:
+# contact (feet wide) -> down (feet closer) -> passing (legs cross) -> contact, other leg -> down -> passing.
+# The art has only one "down" and one "passing" frame per character, so they are reused once each
+# (frame order checked by tests/anim_check.py; with identical trouser legs that reads as left/right steps).
+ANIM_CLIPS = {
+    "sean_walk": ["sean_walk_a", "sean_walk_b", "sean_walk_d", "sean_walk_c", "sean_walk_b", "sean_walk_d"],
+    "jayvee_walk": ["jayvee_walk_b", "jayvee_walk_a", "jayvee_walk_d", "jayvee_walk_c", "jayvee_walk_a", "jayvee_walk_d"],
+    "xuexian_run": ["xuexian_run", "xuexian_run_b", "xuexian_run_d", "xuexian_run_c", "xuexian_run_b", "xuexian_run_d"],
+}
+ANIM_WALK_CLIP = {"xuexian_run": "xuexian_run", "xuexian_panic": "xuexian_run"}   # pose -> clip while moving (default <name>_walk)
+ANIM_WALK_POSES = ("idle", "talk")  # only these poses use the default <name>_walk clip; others (carry, slip, ...) keep their pose
+# Frame normalising (fix-up for edited ChatGPT frames whose figure sits elsewhere on the shared canvas).
+# dx: canvas px added to x so the head + chest line up with <name>_idle (measured by tests/anim_check.py
+# --measure); scale: the figure was drawn smaller/bigger than its sibling. Mirrored frames get -dx.
+ANIM_FRAME_DX = {
+    "sean_walk_a": -1, "sean_walk_b": 14, "sean_walk_c": 0, "sean_walk_d": -5,
+    "jayvee_walk_a": -23, "jayvee_walk_b": -2, "jayvee_walk_c": 1, "jayvee_walk_d": -11,
+    "xuexian_run": 158, "xuexian_run_b": -45, "xuexian_run_c": 154, "xuexian_run_d": -90,
+    "xuexian_talk": -16, "xuexian_talk_shut": -16,
+}
+ANIM_FRAME_SCALE = {}              # e.g. {"<id>": 1.05} if an edited frame comes back smaller than its idle
+ANIM_ALIGN_TOL_PX = 6             # tests/anim_check.py: a frame whose body is further than this from idle fails
+ANIM_CONTACT_DROP = 8               # px the body dips on contact frames (a, c) when real walk frames are shown
+# squash "kicks" are Spring impulses (same units as actor.squash.kick(-7) on a landing)
+ANIM_START_SQUASH = 4.0             # anticipation when a walk starts
+ANIM_STOP_SETTLE = 3.0              # settle when a walk stops
+ANIM_STEP_SQUASH = 1.5              # tiny squash on every footfall
+ANIM_XFADE_S = 0.10                 # pose change cross-fade
+ANIM_MOUTH_HZ = 6.5                 # mouth flaps per second (irregular, see Animator._mouth)
+ANIM_MOUTH_OPEN_AT = 0.15           # higher = mouth open less often
+ANIM_MOUTH = {                      # pose id -> (mouth shut id, mouth open id), SAME body in both
+    "sean_idle": ("sean_idle", "sean_talk"),
+    "jayvee_idle": ("jayvee_idle", "jayvee_talk"),
+    "xuexian_idle": ("xuexian_idle", "xuexian_idle_open"),      # regenerated 14 Nov: same body, only the mouth (0.5% differ)
+    "xuexian_talk": ("xuexian_talk_shut", "xuexian_talk"),      # used once that art exists
+    "joshua_idle": ("joshua_idle", "joshua_idle_open"),         # B item; until then idle/joshua_talk as before
+}
+ANIM_TALK_HOLD = {"xuexian": "xuexian_talk"}   # no mouth pair yet: hold this pose for the whole line (no body popping)
+ANIM_BLINK_EVERY = (2.5, 5.0)       # seconds between blinks (only if <pose>_blink art exists)
+ANIM_BLINK_S = 0.12
+ANIM_BLINK_SKIP = set()            # blink ids NOT to use (kill switch per character if a blink art looks off)
+ANIM_STEP_DUST = True
+ANIM_DUST_N, ANIM_DUST_DY = 3, 18   # dust puff per footfall: particles, height above the feet line
+ANIM_STEP_SFX, ANIM_STEP_VOL = "sprite_walking_sound", 0.35   # same step sound S1 and S5 already use
+ANIM_STEP_PITCH = (0.92, 1.1)
+# S5 tray
+ANIM_TRAY_SPRING = (420.0, 18.0)    # stiffness, damping: lower stiffness = more lag
+ANIM_TRAY_MAX_LAG = (26.0, 22.0)    # px (x, y) the tray may trail the hands
+ANIM_TRAY_STEP_DIP = 90.0           # downward spring kick (px/s) on every footfall
+ANIM_TRAY_STEP_ROLL_DEG = 1.6       # roll towards the landing foot, eased back by _update_tilt
+ANIM_TRAY_STEP_KICK = 40.0          # upward velocity (px/s) for the Pymunk pieces on each step (about 0.5 px hop)
+ANIM_TRAY_BRACE_DAMP = 0.4          # bracing (hold Down) cuts the roll and the jiggle to this share

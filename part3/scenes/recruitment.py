@@ -171,8 +171,10 @@ class RecruitmentScene(CounterScene):
 
     # ---- 1. Run for it: Sean bolts right... and trips on the never-ending receipt
     def _run_gag(self):
-        self.sean.pose = "walk_a"
-        self.walk_anim = True
+        # ANIM_ON: Sean stays "idle" and the Animator shows his walk frames while x moves (by distance).
+        # Kill-switch path: the old manual toggle (walk_anim, see update_scene).
+        self.sean.pose = "idle" if C.ANIM_ON else "walk_a"
+        self.walk_anim = not C.ANIM_ON
         self.audio.sfx("whoosh", 0.7)
         self.tweens.to(self.sean, "x", C.S2_RUN_TO_X, 0.8, "in_quad", on_done=self._trip)
 
@@ -261,7 +263,7 @@ class RecruitmentScene(CounterScene):
             self.zoom_t += dt
         if self.thought:
             self.thought.update(dt)
-        if self.walk_anim:                               # alternate the two walk frames while running
+        if self.walk_anim:                               # kill-switch path only (ANIM_ON = False): time-based toggle
             self.sean.pose = "walk_a" if int(self.time * 8) % 2 == 0 else "walk_b"
         if self.sweat.on:
             hx, hy = self.xue.head
