@@ -1,8 +1,8 @@
 """
 One-off: builds the ordering scene's assets from Josh's source pictures.
 - cuts the Xue Xian, Jayvee and Sean pose sheets into transparent PNGs (<prefix>_<pose>.png)
-- cuts the 20 sen coin and four food pictures out of their photos
-- makes the 1920x1080 kiosk background (sharp photo over a blurred copy of itself)
+- cuts the 20 sen coin out of its photo
+(the menu's order_food_*.png are copies of the group's drawn props, not made here)
 - synthesises the alarm, steam hiss, kiosk beep and coin clink
 Run from the repo root: python tools/make_ordering_assets.py
 """
@@ -12,7 +12,7 @@ import wave
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
 IMG = os.path.join(ROOT, "assets", "images")
@@ -29,16 +29,6 @@ SHEETS = {
 }
 MIN_FIGURE = 20000      # pixels; smaller blobs (the sheet's label, stray marks) are ignored
 WHITE_TOL = 40          # how far from pure white still counts as background
-
-# food boxes (left, top, right, bottom) on order_food_source.jpg, a photo of a kiosk home screen
-# the burger's reward ring touches the bun's sides, so its box trims a few px off the bun's widest point
-FOOD = {"bigmac": (383, 410, 484, 502), "nuggets": (535, 428, 642, 502),
-        "fries": (603, 862, 664, 986), "coke": (566, 1076, 624, 1172)}
-# areas (source px) wiped before cutting, where a neighbour touches the food: the end of the reward
-# ring over the ketchup cup, the McFlurry and the tile's border line beside the fries, the Sprite and
-# Fanta glasses behind the Coke
-ERASE = {"nuggets": [(535, 428, 552, 469)], "fries": [(603, 940, 607, 986), (658, 983, 664, 986)],
-         "coke": [(566, 1112, 571, 1130), (615, 1076, 624, 1130)]}
 
 
 def feather(alpha: Image.Image) -> Image.Image:
@@ -87,41 +77,6 @@ def make_coin() -> None:
     print("wrote order_coin.png", coin.size)
 
 
-def make_food() -> None:
-    src = Image.open(os.path.join(IMG, "order_food_source.jpg")).convert("RGB")
-    for name, box in FOOD.items():
-        crop = src.crop(box)
-        a = np.asarray(crop).astype(int)
-        corners = np.array([a[0, 0], a[0, -1], a[-1, 0], a[-1, -1]])
-        bg = np.median(corners, axis=0)                     # the screen's own off-white
-        solid = np.abs(a - bg).max(axis=2) > 28
-        if name == "coke":      # the Fanta glass behind it touches the Coke glass; drop its orange
-            solid &= ~((a[..., 0] > 180) & (a[..., 1] > 90) & (a[..., 2] < 110))
-        for l, t_, r, b in ERASE.get(name, []):
-            solid[t_ - box[1]:b - box[1], l - box[0]:r - box[0]] = False
-        solid = solid.astype(np.uint8)
-        # keep only the biggest blob: drops bits of neighbouring items that the box still catches
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
-        biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-        alpha = Image.fromarray(((labels == biggest) * 255).astype(np.uint8))
-        crop.putalpha(feather(alpha))
-        crop.save(os.path.join(IMG, f"order_food_{name}.png"))
-        print("wrote", f"order_food_{name}.png", crop.size)
-
-
-def make_kiosk_bg() -> None:
-    photo = Image.open(os.path.join(IMG, "order_kiosk.jpg")).convert("RGB")
-    W, H = 1920, 1080
-    scale = max(W / photo.width, H / photo.height)
-    back = photo.resize((round(photo.width * scale), round(photo.height * scale)), Image.LANCZOS)
-    back = back.crop(((back.width - W) // 2, (back.height - H) // 2, (back.width + W) // 2, (back.height + H) // 2))
-    back = ImageEnhance.Brightness(back.filter(ImageFilter.GaussianBlur(30))).enhance(0.55)
-    front = photo.resize((round(photo.width * H / photo.height), H), Image.LANCZOS)
-    back.paste(front, ((W - front.width) // 2, 0))
-    back.save(os.path.join(IMG, "order_kiosk_bg.jpg"), quality=92)
-    print("wrote order_kiosk_bg.jpg", back.size)
-
-
 def write_wav(name: str, sig: np.ndarray) -> None:
     pcm = (np.clip(sig, -1, 1) * 32767).astype(np.int16)
     with wave.open(os.path.join(SND, name), "wb") as w:
@@ -153,6 +108,4 @@ if __name__ == "__main__":
     for prefix, (file, spots) in SHEETS.items():
         cut_sheet(prefix, file, spots)
     make_coin()
-    make_food()
-    make_kiosk_bg()
     make_sounds()

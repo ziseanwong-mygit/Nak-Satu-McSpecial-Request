@@ -1,0 +1,214 @@
+"""Headless self-check for the ordering scene (Josh, storyboard 2).
+Plays the scene in a hidden window down every path. Run from the repo root: python tests/test_ordering_scene.py"""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import pyglet
+
+import main                                   # noqa: E402  (GameWindow)
+from ordering_scene import (FLOOR_Y, MAX_ITEMS, PRICE, OrderingScene, add_item, cart_total,  # noqa: E402
+                            coin_step, counter_bottom_y, counter_top_y, new_coin, rm)
+
+pyglet.options["audio"] = ("silent",)         # after the imports: importing arcade resets this option
+
+window = main.GameWindow(1920, 1080, "test", visible=False)
+
+
+def frame(scene, n=1):
+    for _ in range(n):
+        scene.on_update(1 / 60)
+        scene.on_draw()
+
+
+def fresh():
+    s = OrderingScene()
+    window.show_view(s)
+    frame(s)
+    return s
+
+
+def to_kind(scene, kind, limit=3000):
+    """Click through dialogue (and let zooms play) until the current step is `kind`."""
+    for _ in range(limit):
+        if scene.kind == kind:
+            return
+        if scene.kind == "say":
+            scene.advance()
+        frame(scene)
+    raise AssertionError(f"never reached {kind}, stuck on {scene.kind}")
+
+
+def press(scene, rect):
+    scene.click(rect.x, rect.y)
+    frame(scene)
+
+
+def fill_order(scene):
+    """Two Big Mac meals and a box of nuggets: any choice works, this is just a typical one."""
+    for item in ("Big Mac Meal", "Big Mac Meal", "McNuggets 6pc"):
+        press(scene, scene.tiles[item])
+
+
+def test_dialogue_types_then_advances():
+    s = fresh()
+    assert s.kind == "say"
+    first = s.step
+    s.advance(); frame(s)                     # first press finishes typing the line
+    assert s.step == first and s.shown == len(first[2])
+    s.advance(); frame(s)                     # second press moves on
+    assert s.step != first
+
+
+def test_missing_sound_is_silent():
+    s = fresh()
+    s.play("no_such_sound", 1.0)
+    s.play("no_such_sound", 1.0, loop=True)
+    assert "no_such_sound" not in s.loops
+
+
+def test_cart():
+    cart = {}
+    assert add_item(cart, "Fries") and add_item(cart, "Fries") and add_item(cart, "Coke")
+    assert cart == {"Fries": 2, "Coke": 1}
+    assert abs(cart_total(cart) - (2 * PRICE["Fries"] + PRICE["Coke"])) < 1e-9
+    while add_item(cart, "Coke"):
+        pass
+    assert sum(cart.values()) == MAX_ITEMS          # full cart refuses more
+    assert rm(15.95) == "RM 15.95" and rm(0) == "RM 0.00"
+
+
+def test_order_screen():
+    s = fresh()
+    to_kind(s, "order")
+    assert s.view[2] > 1.5                          # camera zoomed in on the till
+    press(s, s.confirm)
+    assert s.kind == "order"                        # Confirm does nothing with an empty cart
+    press(s, s.tiles["Coke"]); press(s, s.tiles["Coke"])
+    assert s.cart == {"Coke": 2}
+    press(s, s.start_over)
+    assert s.cart == {}
+    fill_order(s)
+    assert s.cart == {"Big Mac Meal": 2, "McNuggets 6pc": 1}
+    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s)
+    assert s.kind == "malfunction"                  # double click on Confirm: one step, not two
+
+
+def test_choice_adds_the_picked_path():
+    for pick, first in ((0, "walk"), (1, "say")):
+        s = fresh()
+        to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+        to_kind(s, "choice")
+        assert s.view[2] == 1.0                     # zoomed back out before the choice
+        s.click(s.choices[pick].x, s.choices[pick].y); s.click(s.choices[pick].x, s.choices[pick].y); frame(s)
+        assert s.kind == first, (pick, s.kind)
+        assert s.queue[-1][0] == "say" and s.queue[-2] == ("stamp",)   # ending queued exactly once
+        assert sum(st == ("stamp",) for st in s.queue) == 1
+
+
+def test_next_counter_quotes_the_till_order():
+    s = fresh()
+    to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+    to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    expected = rm(2 * PRICE["Big Mac Meal"] + PRICE["McNuggets 6pc"])
+    assert expected in s.step[2], s.step[2]
+
+
+def test_kiosk_starts_with_an_empty_cart():
+    s = fresh()
+    to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+    to_kind(s, "choice")
+    s.click(s.choices[0].x, s.choices[0].y); frame(s)
+    to_kind(s, "order")
+    assert s.order_style == "kiosk" and s.cart == {}
+    assert s.view[0] > 1400                         # camera moved over to the kiosks
+
+
+def test_xuexian_stands_behind_the_counter():
+    s = fresh()
+    r = s.cast_rect("Xue Xian")
+    assert r.bottom >= counter_bottom_y(r.x)          # his feet never poke out under the counter
+    assert r.bottom < counter_top_y(r.x) < r.top      # the counter top cuts across his body
+    order = s.cast_on_screen()
+    assert order[0] == "Xue Xian"                     # drawn first, so the counter front covers him
+
+
+def test_cast_stays_on_screen_during_payment():
+    s = fresh()
+    to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+    to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
+    assert set(s.cast_on_screen()) == {"Xue Xian", "Jayvee", "Sean"}
+    to_kind(s, "stamp")
+    assert set(s.cast_on_screen()) == {"Xue Xian", "Jayvee", "Sean"}
+
+
+def test_sean_walks_to_the_kiosks():
+    s = fresh()
+    to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+    to_kind(s, "choice")
+    start = s.cast_rect("Sean").x
+    s.click(s.choices[0].x, s.choices[0].y); frame(s, 20)
+    assert s.kind == "walk" and s.cast_rect("Sean").x > start
+    to_kind(s, "say")
+    assert s.cast_rect("Sean").x >= 1480              # stays by the kiosks afterwards
+    assert "Sean" in s.cast_on_screen()
+    assert s.sean_frame() is s.walk_frames[1]         # still turned towards the kiosk, not the camera
+
+
+def test_sean_faces_the_camera_at_the_counter():
+    s = fresh()
+    assert s.sean_frame() is None                     # his normal poses
+
+
+def test_coin_falls_bounces_and_rolls():
+    c = new_coin()
+    x0, bounces = c["x"], 0
+    for _ in range(600):
+        bounces += coin_step(c, 1 / 60)
+        assert c["y"] >= FLOOR_Y
+    assert bounces >= 2 and c["vy"] == 0 and c["x"] > x0
+
+
+def play_through(choice, catch=True, limit=60 * 180):
+    """Plays the whole scene like a player would; returns it once it has finished."""
+    s = fresh()
+    for _ in range(limit):
+        if s.done:
+            return s
+        k = s.kind
+        if k == "say":
+            s.advance()
+        elif k == "order":
+            fill_order(s)
+            s.click(s.confirm.x, s.confirm.y)
+        elif k == "choice":
+            s.click(s.choices[choice].x, s.choices[choice].y)
+        elif k == "coin" and catch:
+            s.click(s.coin["x"], s.coin["y"])
+        else:
+            s.click(960, 1000)                     # steps that take no input must ignore clicks
+        frame(s)
+    raise AssertionError(f"scene never finished, stuck on {s.kind}")
+
+
+def test_kiosk_path():
+    s = play_through(0)
+    assert s.at_kiosk and s.view[2] == 1.0
+
+
+def test_counter_path_coin_caught():
+    assert play_through(1, catch=True).caught is True
+
+
+def test_counter_path_coin_missed():
+    assert play_through(1, catch=False).caught is False
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)

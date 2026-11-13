@@ -14,7 +14,6 @@ SND = os.path.join(os.path.dirname(__file__), "..", "assets", "sounds")
 POSES = {"xuexian": ["run", "point", "idle", "cheer", "dab"],
          "jayvee": ["crossed", "punch", "pockets", "hop"],
          "sean": ["lunge", "crossed", "worried"]}
-FOOD = ["bigmac", "nuggets", "fries", "coke"]
 
 
 def cut_out(name):
@@ -59,24 +58,6 @@ def test_coin():
     cut_out("order_coin.png")
 
 
-def test_food():
-    for f in FOOD:
-        cut_out(f"order_food_{f}.png")
-
-
-def test_food_is_one_piece():
-    """Neighbouring items on the kiosk photo (reward ring, McFlurry, Fanta) must not survive the cut."""
-    import cv2
-    import numpy as np
-    for f in FOOD:
-        a = np.asarray(Image.open(os.path.join(IMG, f"order_food_{f}.png")).getchannel("A"))
-        n = cv2.connectedComponents((a > 128).astype(np.uint8), connectivity=8)[0]
-        assert n == 2, f"order_food_{f}.png has {n - 1} separate pieces"
-
-
-def test_kiosk_background():
-    im = Image.open(os.path.join(IMG, "order_kiosk_bg.jpg"))
-    assert im.size == (1920, 1080), im.size
 
 
 def test_sounds():
