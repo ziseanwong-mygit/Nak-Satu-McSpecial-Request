@@ -189,6 +189,12 @@ class CounterScene(Scene):
         t.draw()
 
     # ================================================================ helpers
+    @property
+    def iris_focus(self):
+        """Where an iris transition closes / opens in this scene: on Sean's face (docs/03, S2 exit)."""
+        hx, hy = self.sean.head
+        return clamp(hx, 0, C.W), clamp(hy - C.W2_IRIS_HEAD_DROP, 0, C.H)
+
     def world_mouse(self, x, y):
         """Window pixels -> world coordinates (the camera zooms and drifts)."""
         p = self.camera.unproject((x, y))

@@ -353,12 +353,14 @@ class TrayRunScene(Scene):
         ox, oy = self._tray_pos()
         self.particles.burst("star", ox, oy + 60, 30)
         self.floater(script()["s5.saved"], self.x, C.S5_FLOOR_Y + 620, C.GOLD, 64)
+        self.postfx.pulse((255, 215, 90), 0.6, 0.6)      # gold flash round the screen edge: saved!
         S.add_hype(C.S5_CATCH_HYPE)
 
     def _slip(self, hz):
         """Proposal rule: touching an obstacle = slip = Game Over. Slow-mo, food flies (Pymunk), clatter."""
         self.state, self.state_t = "slip", 0.0
         self.slip_at = self.real_t
+        self.postfx.pulse((255, 60, 50), 0.7, 0.9)       # red flash round the screen edge
         self.pose = "slip"
         self.on_ground = False
         self.vy = 620.0

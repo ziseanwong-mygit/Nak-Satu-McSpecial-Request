@@ -15,14 +15,18 @@ LAST_SCENE = max(C.SCENE_TITLES)
 
 
 class Flow:
-    def __init__(self, window, demo=False, overlay=False, debug_audio=False, handoff_factory=None):
+    def __init__(self, window, demo=False, overlay=False, debug_audio=False, handoff_factory=None, presenter=False):
         self.window = window
-        self.demo = demo
+        self.demo = demo                           # the self-playing bot (recordings, tests)
+        self.presenter = presenter                 # live-demo keys (F8): jump to scenes, safe mode, forced fail
+        self.safe = False                          # safe mode (F9): a fail is "rescued", never Game Over
+        self._banner, self._banner_t = "", 0.0     # big centre banner ("SAVED BY THE MANAGER!")
         self.overlay = overlay
         self.audio = get_audio(debug_audio)
         self.hud = Hud()
         self.postfx = PostFX()
         self.transitions = Transitions()
+        self.transitions.on_slam = self._slam_sound
         self.handoff_factory = handoff_factory    # () -> arcade.View ; group integration plugs DiningView here
         self.current = 0
         self.finished = False                      # set when hand-off happened (recorder stops on this)
@@ -35,13 +39,37 @@ class Flow:
         return SCENES[n](self, n)
 
     # ---------- transitions with sound ----------
-    def _transition(self, kind, on_mid, dur=None):
-        """Start a transition and play its sound (config TRANSITION_SFX), e.g. a whoosh for the wipe."""
-        started = self.transitions.go(kind, on_mid, dur)
+    def _transition(self, kind, on_mid, dur=None, card=None, focus=None):
+        """Start a transition and play its sound (config TRANSITION_SFX), e.g. a whoosh for the wipe.
+        card = chapter card that slams in while the screen is covered; focus = where the iris closes."""
+        hold = C.W2_CARD_HOLD_BOT if self.demo else C.W2_CARD_HOLD
+        started = self.transitions.go(kind, on_mid, dur, card=card, hold=hold, focus=focus)
         sfx = C.TRANSITION_SFX.get(kind) if started else None
         if sfx:
             self.audio.sfx(*sfx)
         return started
+
+    def _slam_sound(self, card):
+        """Called by Transitions at the moment a chapter card (or the opening logo) hits."""
+        for name, vol in (C.W2_OPENING_SFX if card.get("logo") else C.W2_SLAM_SFX):
+            self.audio.sfx(name, vol)
+
+    @staticmethod
+    def chapter_card(n):
+        """The card for scene n, e.g. SCENE 3 / Kitchen Rush (None = no card)."""
+        if not C.W2_CHAPTER_CARDS or n not in C.W2_CHAPTERS:
+            return None
+        small, title = C.W2_CHAPTERS[n]
+        return dict(small=small, title=title)
+
+    def _show(self, n):
+        """Build scene n and show it; tell the iris where the new scene wants it to open (Sean)."""
+        self.current = n
+        scene = self.make_scene(n)
+        self.transitions.focus_out = getattr(scene, "iris_focus", None) or (C.CX, C.CY)
+        if n >= C.W2_BADGE_FROM_SCENE:             # Sean got his staff badge in S2 (also after a presenter jump)
+            self.hud.show_badge()
+        self.window.show_view(scene)
 
     # ---------- mute / volume (M, -, +) ----------
     def audio_key(self, sym) -> bool:
@@ -73,21 +101,24 @@ class Flow:
         S.reset()
         self.hud.__init__()
         self.current = n
-        self.window.show_view(self.make_scene(n))
+        if n == 1 and C.W2_OPENING:                # Part 3 opens with the game logo slamming in
+            from .scenes.opening import OpeningView
+            self.window.show_view(OpeningView(self))
+        else:
+            self.window.show_view(self.make_scene(n))
 
     def goto(self, n, kind=None):
-        """Transition to scene n with the given transition (default: the one leaving the current scene)."""
+        """Transition to scene n with the given transition (default: the one leaving the current scene).
+        A chapter card slams in while the screen is covered; the iris closes on the current scene's
+        `iris_focus` (Sean) when the scene has one."""
         kind = kind or C.TRANSITION_AFTER.get(self.current, "fade")
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
+        focus = getattr(self.window.current_view, "iris_focus", None)
         if n > LAST_SCENE:
-            self._transition(kind, self.handoff, dur)
+            self._transition(kind, self.handoff, dur, focus=focus)
             return
         n = max(1, n)
-
-        def swap():
-            self.current = n
-            self.window.show_view(self.make_scene(n))
-        self._transition(kind, swap, dur)
+        self._transition(kind, lambda: self._show(n), dur, card=self.chapter_card(n), focus=focus)
 
     def complete(self, n, stars=3, hype=0):
         """Scene n finished: record stars/hype, move to the next scene (or hand off after S6)."""
@@ -97,10 +128,24 @@ class Flow:
 
     def fail(self, n, reason="Oops."):
         """Comedic game over -> offers retry. Counts retries (state.retries)."""
+        forced, self._force_fail = getattr(self, "_force_fail", False), False
+        if self.safe and not forced:               # safe mode: the show must go on
+            return self._rescue(n)
         S.retries[n] = S.retries.get(n, 0) + 1
         from .scenes.gameover import GameOverView
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
         self._transition("fade", lambda: self.window.show_view(GameOverView(self, n, reason)), dur)
+
+    def _rescue(self, n):
+        """Safe mode (F9): the scene's own fail comedy has already played; instead of Game Over the
+        manager "saves" the day and the scene counts as passed with W2_SAFE_STARS star(s)."""
+        if self.transitions.active:
+            return
+        from .scenes.kitchen import script       # the cached dialogue.json (rule 7: text never lives in code)
+        self._banner, self._banner_t = script()["wow2.safe_banner"], C.W2_BANNER_S
+        self.audio.sfx(*C.W2_SAFE_SFX)
+        S.set_stars(n, C.W2_SAFE_STARS)
+        self.goto(n + 1)
 
     def retry(self, n):
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
@@ -114,6 +159,52 @@ class Flow:
         else:
             from .scenes.gameover import HandoffPlaceholder
             self.window.show_view(HandoffPlaceholder(self))
+
+    # ---------- presenter mode (live demo): F8 on/off; then F1-F7 jump, F9 safe mode, F10 forced fail ----------
+    def presenter_key(self, sym) -> bool:
+        K = arcade.key
+        if sym == K.F8:
+            self.presenter = not self.presenter
+            self._say("DEMO MODE ON" if self.presenter else "DEMO MODE OFF")
+            return True
+        if not self.presenter:
+            return False                           # the F-keys keep their dev meaning
+        jump = {K.F1: 1, K.F2: 2, K.F3: 3, K.F4: 4, K.F5: 5, K.F6: 6, K.F7: 7}
+        if sym in jump:
+            if not self.transitions.active:
+                n = jump[sym]
+                self.goto(n, C.TRANSITION_AFTER.get(n - 1, "fade"))   # arrive the way the story does
+        elif sym == K.F9:
+            self.safe = not self.safe
+            self._say("SAFE MODE ON" if self.safe else "SAFE MODE OFF")
+        elif sym == K.F10:
+            if not self.transitions.active and 1 <= self.current <= LAST_SCENE:
+                self._force_fail = True            # shows the real Game Over even in safe mode
+                self.fail(self.current, "Forced fail (F10)")
+        else:
+            return False
+        return True
+
+    def _say(self, text):
+        self._toast, self._toast_t = text, C.VOL_TOAST_S
+
+    def draw_presenter(self, scene, dt=1 / 60):
+        """Small DEMO / SAFE tags in the bottom-right corner + the rescue banner."""
+        if self.presenter:
+            import math
+            a = int(150 + 70 * math.sin(scene.postfx.t * 4))
+            x = C.W - 110
+            for label, col, on in (("DEMO", C.RED, True), ("SAFE", (60, 170, 90), self.safe)):
+                if on:
+                    arcade.draw_lbwh_rectangle_filled(x - 80, 18, 160, 46, (*col, a))
+                    scene.text.draw("tag_" + label, label, x, 28, 24, C.WHITE, anchor_x="center", bold=True, font_name=C.FONT)
+                    x -= 180
+        if self._banner_t > 0:
+            self._banner_t -= dt
+            k = min(1.0, (C.W2_BANNER_S - self._banner_t) * 6, self._banner_t * 3)
+            arcade.draw_lbwh_rectangle_filled(0, C.H * 0.2 - 60, C.W, 130, (20, 120, 60, int(230 * k)))
+            scene.text.draw("banner", self._banner, C.CX, C.H * 0.2 - 22, 56, (255, 255, 255, int(255 * k)),
+                            anchor_x="center", bold=True, font_name=C.FONT)
 
     # ---------- dev keys (DEV_KEYS) ----------
     def dev_key(self, sym, scene) -> bool:
@@ -150,6 +241,7 @@ class Flow:
                  f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
+                 f"F8 presenter (F1-F7 scenes, F9 safe, F10 fail)   safe {self.safe}",
                  f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
         arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
         for i, t in enumerate(lines):

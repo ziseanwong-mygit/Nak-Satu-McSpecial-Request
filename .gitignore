@@ -17,3 +17,4 @@ build/
 
 # backups of the magenta/green raw art (originals are also in git history)
 assets_gen/_keyed_originals/
+assets/vo/_audition/

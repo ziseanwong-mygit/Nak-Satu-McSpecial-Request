@@ -60,6 +60,7 @@ class SeatHuntScene(CounterScene):
 
     def _picked_seat(self, i, label):
         S.choices["seat"] = C.S1_SEAT_CHOICES[i]
+        self.hud.hype_from(C.CX, C.CY)                   # the "+N HYPE" number flies from the choice to the meter
         S.add_hype(C.S1_SEAT_HYPE[i])
         self.jayvee.pose = "excited"
         self.jayvee.squash.kick(5)

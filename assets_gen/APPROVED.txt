@@ -86,3 +86,7 @@ xuexian_run
 sean_whistle
 joshua_talk
 big_mac_bitten
+sean_idcard
+ICON_RUN
+ICON_PRETEND
+ICON_HELP

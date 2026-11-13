@@ -139,6 +139,7 @@ class Dialogue:
 
     def _start(self, line: _Line):
         self.cur = line
+        self.scene.on_line_start(line)       # dramatic lines: camera push-in + cinema bars (Scene, Wow pass 2)
         line.tw.to(line.pop, "v", 1.0, C.BUBBLE_POP_TIME, "out_elastic")
         line.bounce.kick(5)
         self.audio.begin_speaking()
@@ -236,6 +237,7 @@ class Dialogue:
     def _finish(self, c):
         if self.cur is c:
             self.cur = None
+        self.scene.on_line_end(c)
         if c.on_done:
             c.on_done()
 

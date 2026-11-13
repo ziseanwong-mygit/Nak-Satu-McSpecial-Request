@@ -115,6 +115,7 @@ class SpecialRequestScene(CounterScene):
         self.state, self.state_t = "ask", 0.0
         self.tone = i
         S.choices["request_tone"] = C.S4_TONE_IDS[i]
+        self.hud.hype_from(C.CX, C.CY)                   # the "+N HYPE" number flies from the choice to the meter
         S.add_hype(C.S4_TONE_HYPE[i])
         self.sean.pose = "idle"
         (self._polite, self._cheeky, self._dramatic)[i]()

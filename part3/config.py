@@ -716,3 +716,106 @@ TRANSITION_SFX = {"wipe": ("sfx_wipe", 0.8), "iris": ("sfx_iris", 0.8), "tray": 
 # mute + volume keys (always on, also outside dev mode)
 VOL_STEP = 0.1
 VOL_TOAST_S = 1.2               # seconds the "VOLUME 70%" label stays on screen
+
+
+# --- WOW 2 --- transitions, chapter cards, presenter mode, Hype meter, post-FX (Wow pass 2). Add-only block.
+# ---- presenter mode (live demo, docs/16 section 4). NOT the same as --demo (= the self-playing bot) ----
+#   F8 = presenter mode on/off. While ON: F1..F6 jump to S1..S6, F7 = finale, F9 = safe mode, F10 = force a fail.
+#   While OFF the dev keys work as before (F1 overlay, F2 next, ...).
+W2_SAFE_STARS = 1               # safe mode: a failed scene is "rescued" and counts as passed with this many stars
+W2_BANNER_S = 2.2               # seconds the "SAVED BY THE MANAGER!" banner stays
+W2_SAFE_SFX = ("sting_success", 0.8)
+
+# ---- chapter card: slams in while the screen is covered, between two scenes ----
+W2_CHAPTER_CARDS = True
+W2_CHAPTERS = {                 # scene -> (small line, big line)
+    1: ("SCENE 1", "The Seat Hunt"), 2: ("SCENE 2", "The Recruitment"), 3: ("SCENE 3", "Kitchen Rush"),
+    4: ("SCENE 4", "The Special Request"), 5: ("SCENE 5", "Tray Run"), 6: ("SCENE 6", "Burger Architect"),
+    7: ("FINALE", "The Inspector's Verdict"),
+}
+W2_CARD_HOLD = 1.15             # seconds the card stays (slam + read + exit)
+W2_CARD_HOLD_BOT = 0.45         # same, while the --demo bot plays (recordings stay short)
+W2_CARD_SLAM_S = 0.20           # the card shrinks from big to normal size in this time, then HITS
+W2_CARD_EXIT_S = 0.16           # ... and pops away just before the next scene is revealed
+W2_CARD_FROM_SCALE = 2.6
+W2_CARD_SIZE = (1200, 380)
+W2_CARD_SHAKE = 26              # px, decays fast
+W2_CARD_CONFETTI = 70           # pieces per card (two side cannons)
+W2_SLAM_SFX = (("thunk", 0.9), ("whoosh", 0.5))
+# ---- opening: the game logo slams in before S1 ----
+W2_OPENING = True
+W2_OPENING_HOLD = 2.2
+W2_OPENING_HOLD_BOT = 0.6
+W2_OPENING_SUB = "PART 3   -   COOKING, PREPARING AND SERVING MEAL"
+W2_OPENING_CONFETTI = 140
+W2_OPENING_SFX = (("thunk", 0.9), ("sting_success", 0.8))
+W2_LOGO_W = 1250                # on-screen width of title_card
+# ---- wipe / tray looks ----
+W2_WIPE_SLANT = 220             # px the top of the wipe edge leads the bottom
+W2_TRAY_SCALE = 1.7
+W2_TRAY_Y = 400
+W2_TRAY_FOOD = (("big_mac", -250, 300), ("fries_box", 30, 270), ("cup_cola", 270, 290))   # id, x offset, height px
+# ---- Hype meter (core/hud.py) ----
+W2_HYPE_TIERS = ((0, "Peckish"), (40, "Hungry"), (65, "Very hungry"), (85, "STARVING!"))   # from this value up -> mood word
+W2_HYPE_COLORS = ((0.0, (90, 200, 110)), (0.45, (255, 205, 60)), (0.75, (255, 140, 40)), (1.0, (255, 60, 50)))  # fill ramp
+W2_HYPE_FLY_S = 0.7             # seconds the "+6 HYPE" number takes to fly into the bar
+W2_HYPE_KICK = 2.2              # bar bounce per hype point (spring impulse)
+W2_HYPE_SPARKS = 14             # sparkles when the number lands
+W2_HYPE_GLOSS_EVERY = 4.0       # seconds between shine sweeps over the bar
+W2_HYPE_HOT = 0.8               # above this fill the bar pulses
+# ---- employee ID card v2 + the STAFF badge it turns into ----
+W2_IDCARD_FALL = 0.32           # seconds from "above the screen" to the HIT
+W2_IDCARD_SIZE = (560, 340)
+W2_IDCARD_SPIN = -220           # degrees it turns while falling
+W2_IDCARD_TILT = -4             # resting tilt
+W2_IDCARD_FLY = 0.45            # seconds to shrink into the HUD badge
+W2_IDCARD_POS = (W / 2, H - 330)
+W2_BADGE_POS = (560, H - 62)    # next to the Hype meter
+W2_BADGE_SCALE = 0.2
+W2_BADGE_FROM_SCENE = 3         # jumping straight to S3 or later (presenter keys) still shows the badge
+W2_IDCARD_PHOTO = "sean_idcard"
+# ---- post-FX (core/postfx.py): mood per scene, pulses, cinema bars ----
+# mood = colour grade (r, g, b, alpha), vignette strength (0..1 of VIGNETTE_STRENGTH), where the big warm glow sits,
+# and up to 3 extra light pools (x, y, width, height, strength 0..1). A scene without a mood keeps what it set itself (S3).
+W2_MOODS = {
+    "counter": dict(grade=(255, 214, 160, 18), vignette=0.85, glow_pos=(W * 0.5, H * 0.80),
+                    lights=((330, 880, 900, 520, 0.10), (1500, 760, 700, 500, 0.07))),          # menu boards, kiosk screens
+    "kitchen": dict(grade=(255, 170, 110, 26), vignette=1.0, glow_pos=(W * 0.45, H * 0.55),
+                    lights=((W * 0.5, 980, 1500, 500, 0.10),)),                                # heat lamps
+    "dining":  dict(grade=(200, 225, 255, 14), vignette=0.8, glow_pos=(W * 0.5, H * 0.85),
+                    lights=((480, 900, 800, 520, 0.08), (1440, 900, 800, 520, 0.08))),          # hanging lamps
+    "finale":  dict(grade=(255, 200, 150, 22), vignette=1.0, glow_pos=(W * 0.5, H * 0.60),
+                    lights=((W * 0.5, 420, 1100, 700, 0.10),)),
+}
+W2_SCENE_MOOD = {1: "counter", 2: "counter", 4: "kitchen", 5: "dining", 6: "dining", 7: "finale"}   # 3 = frozen, own look
+W2_MAX_LIGHTS = 3               # each light is a full additive draw: keep it small for the frame rate
+W2_BARS_H = 92                  # cinema bars (top and bottom) on dramatic lines
+W2_BARS_S = 0.35                # seconds to slide in / out
+# ---- dramatic lines: the camera pushes in on the speaker and the cinema bars close while the line is on screen ----
+# key = the exact line text (docs/04 text is verbatim, so it is a safe key); zoom 1.0 = bars only
+W2_DRAMA_LINES = {
+    "Sorry, that was my stomach.": 1.08,
+    "Hello sir, sorry to interrupt, but I would like to request your help in making meals, as I'm the only worker here.": 1.10,
+    "Urm... sure I can do that.": 1.14,
+    "Urm... I think we can make that happen.": 1.10,
+    "Surprise. I am the secret food inspector.": 1.0,
+    "WHAT?!": 1.10,
+}
+W2_DRAMA_IN_S, W2_DRAMA_OUT_S = 0.5, 0.45
+W2_DRAMA_FOCUS_DROP = 120       # the camera aims this far below the bubble anchor (the face, not the hair)
+# ---- S2 comedy beats (Wow 7) ----
+# thought-bubble choice (scenes/thought_choice.py): a cloud above Sean with one icon button per option
+W2_THOUGHT_POS = (1040, 730)    # centre of the cloud (screen px)
+W2_THOUGHT_SIZE = (900, 330)
+W2_THOUGHT_TAIL_TO = (1400, 640)   # the little puffs lead down to Sean's head
+W2_THOUGHT_ICONS = ("icon_run", "icon_pretend", "icon_help")    # same order as s2.choice_options
+W2_THOUGHT_ICON_BOX = 170       # icons are fitted into a square of this size
+W2_THOUGHT_SPACING = 280
+W2_THOUGHT_POP_S = 0.45
+# receipt close-up: a big copy of the slip scrolls past while the small one unrolls across the floor
+W2_RECEIPT_ZOOM_POS = (580, 670)   # centre of the close-up panel
+W2_RECEIPT_ZOOM_SIZE = (540, 580)
+W2_RECEIPT_LINE_H = 50
+W2_RECEIPT_FONT = 24
+W2_RECEIPT_HOLD = 0.9           # seconds the last lines stay readable after the printer stops
+W2_IRIS_HEAD_DROP = 110         # the iris closes on Sean's face: this far below the top of his head

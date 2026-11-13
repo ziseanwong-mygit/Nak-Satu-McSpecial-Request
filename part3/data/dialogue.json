@@ -272,5 +272,9 @@
       "s": "Joshua",
       "t": "Well done, Sean. Enjoy your meal."
     }
-  ]
+  ],
+  "wow2.safe_banner": "SAVED BY THE MANAGER!",
+  "s2.receipt_head": "ORDER #4096",
+  "s2.receipt_total": "TOTAL: {n} ITEMS",
+  "s2.receipt_items": ["1x Big Mac", "1x Big Mac (again)", "12x Fries, extra crispy", "40x Nuggets, no nuggets", "3x Coke, less ice", "3x Ice, less Coke", "1x Salad (just kidding)", "7x McFlurry (machine OK??)", "99x Ketchup packets", "1x Happy Meal, sad toy", "5x Burger, hold the burger", "2x Apple pie, lava hot", "... 74 more items ...", "1x McSPECIAL REQUEST ???"]
 }

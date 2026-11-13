@@ -34,11 +34,11 @@
     "sean": {
       "scale": 0.668842,
       "canvas": [
-        592,
+        668,
         946
       ],
       "baseline_y": 922,
-      "anchor_x": 296.0,
+      "anchor_x": 334.0,
       "flippable": false
     },
     "xuexian": {
@@ -220,132 +220,143 @@
     "sean_carry": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_cheer": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
+        922
+      ]
+    },
+    "sean_idcard": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
         922
       ]
     },
     "sean_idle": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_run_a": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_run_b": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_run_c": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_run_d": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_talk": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_think": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_walk_a": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_walk_b": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },
     "sean_whistle": {
       "kind": "standing",
       "size": [
-        592,
+        668,
         946
       ],
       "feet": [
-        296.0,
+        334.0,
         922
       ]
     },

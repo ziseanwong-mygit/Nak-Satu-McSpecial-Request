@@ -67,6 +67,24 @@ class Scene(arcade.View):
         self.audio.muffled = True
         self.tweens.after(duration * scale, self.end_slow_mo)
 
+    # ---------- dramatic lines (Wow pass 2): called by Dialogue when a line starts / ends ----------
+    def on_line_start(self, line):
+        """If the line is listed in config W2_DRAMA_LINES: push the camera in on the speaker + cinema bars."""
+        zoom = C.W2_DRAMA_LINES.get(line.text)
+        if zoom is None:
+            return
+        self._drama_line = line
+        ax, ay = line.anchor or (C.CX, C.CY + C.W2_DRAMA_FOCUS_DROP)
+        if zoom != 1.0:
+            self.rig.drama(zoom, (ax, ay - C.W2_DRAMA_FOCUS_DROP), C.W2_DRAMA_IN_S)
+        self.postfx.cinema(True)
+
+    def on_line_end(self, line):
+        if getattr(self, "_drama_line", None) is line:
+            self._drama_line = None
+            self.rig.drama_end(C.W2_DRAMA_OUT_S)
+            self.postfx.cinema(False)
+
     def end_slow_mo(self):
         self.time_scale = 1.0
         self.audio.muffled = False
@@ -77,6 +95,7 @@ class Scene(arcade.View):
         self.window.background_color = self.bg_color
         self.audio.start_music()
         self.audio.set_intensity(self.music_intensity)
+        self.postfx.set_mood(C.W2_SCENE_MOOD.get(self.index))     # the scene's look (grade, vignette, light pools)
         self.on_resize(*self.window.get_size())
 
     def on_hide_view(self):
@@ -121,6 +140,7 @@ class Scene(arcade.View):
         if self.flow.overlay:
             self.flow.draw_overlay(self)
         self.flow.draw_toast(self)
+        self.flow.draw_presenter(self)
         self.flow.transitions.draw()
 
     # ---------- input (mouse converted to game space 1920x1080) ----------
@@ -138,6 +158,8 @@ class Scene(arcade.View):
 
     def on_key_press(self, symbol, modifiers):
         if self.flow.audio_key(symbol):         # M mute, - / + volume (always available)
+            return
+        if self.flow.presenter_key(symbol):     # F8 presenter mode; then F1-F7 / F9 / F10 (live demo)
             return
         if C.DEV_KEYS and self.flow.dev_key(symbol, self):
             return

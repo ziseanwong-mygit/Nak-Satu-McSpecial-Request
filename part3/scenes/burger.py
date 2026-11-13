@@ -330,6 +330,7 @@ class BurgerScene(Scene):
         self.particles.burst("dust", C.S6_STACK_X, C.S6_TABLE_TOP + 20, 30)
         self.tweens.after(0.4, lambda: self._jingle("fail"))
         self.floater(script()["s6.topple"], C.S6_STACK_X, 760, C.RED, 70)
+        self.postfx.pulse((255, 60, 50), 0.7, 0.9)       # red flash round the screen edge
         self.cast["xuexian"].pose = "panic"
         S.add_hype(-3)
 

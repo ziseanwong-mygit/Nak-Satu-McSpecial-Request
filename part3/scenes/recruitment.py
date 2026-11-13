@@ -16,6 +16,9 @@ from .. import config as C
 from ..state import S
 from .counter import CounterScene
 from .counter import CastActor
+from .thought_choice import ThoughtChoice
+from ..core.tween import clamp, out_cubic, out_back
+from ..core.draw import outlined_rounded_rect
 
 
 class RecruitmentScene(CounterScene):
@@ -37,6 +40,9 @@ class RecruitmentScene(CounterScene):
         self.printing = False
         self.paper_len = self._path_len()
         self.walk_anim = False          # Sean's walk frames (run gag)
+        self.thought = None             # ThoughtChoice while Sean is choosing
+        self.zoom_t = -1.0              # receipt close-up: seconds since the bell (-1 = not shown)
+        self.receipt_items = self.text_of("s2.receipt_items")
         self.tweens.after(C.S2_BELL_AT, self._bell)
         self.tweens.after(C.S2_RUN_IN_DELAY, self._run_in)
 
@@ -53,6 +59,7 @@ class RecruitmentScene(CounterScene):
         px, py = C.S2_PRINTER
         self.floater(self.text_of("s2.ding"), px + 60, py + 120, C.GOLD, 48)
         self.printing = True
+        self.zoom_t = 0.0
         self.audio.sfx("receipt_printer", 0.55)   # one-shot, as long as the print (a looped/stopped voice crashed DirectSound on Windows)
 
     def _path_len(self):
@@ -82,7 +89,7 @@ class RecruitmentScene(CounterScene):
         if self.paper >= self.paper_len:
             self.printing = False
             self.audio.sfx("ding_printer", 0.8)
-            self.floater(self.text_of("s2.receipt").format(n=C.S2_RECEIPT_ITEMS), C.CX + 300, 190, (255, 255, 255), 40)
+            # (the "87 ITEMS" total is stamped on the receipt close-up, see _draw_receipt_zoom)
 
     def _draw_receipt(self):
         px, py = C.S2_PRINTER
@@ -150,13 +157,15 @@ class RecruitmentScene(CounterScene):
 
     def _choice(self):
         self.state, self.state_t = "choice", 0.0
-        self.dialogue.ask(self.text_of("s2.choice_prompt"), self.text_of("s2.choice_options"), self._picked, speaker="Sean")
+        # Wow 7: the choice is a thought bubble with icons above Sean's head (scenes/thought_choice.py)
+        self.thought = ThoughtChoice(self, self.text_of("s2.choice_prompt"), self.text_of("s2.choice_options"), self._picked)
         if self.demo:
-            self.tweens.after(0.5, lambda: self.dialogue._pick(C.S2_BOT_CHOICE))
+            self.tweens.after(0.8, lambda: self.thought.pick(C.S2_BOT_CHOICE))
 
     def _picked(self, i, label):
         self.state, self.state_t = "branch", 0.0
         S.choices["recruit"] = C.S2_CHOICE_IDS[i]
+        self.hud.hype_from(*self.thought.pos(i))         # the "+N HYPE" number flies out of the picked icon
         S.add_hype(C.S2_CHOICE_HYPE[i])
         (self._run_gag, self._pretend_gag, self._help)[i]()
 
@@ -222,12 +231,20 @@ class RecruitmentScene(CounterScene):
         self.audio.stop_track()
         self.audio.sfx("jingle_win", 0.85)
         self.hud.slam_id_card()
-        self.tweens.after(0.55, lambda: (self.rig.shake(0.35), self.audio.sfx("thunk", 0.9), self.audio.sfx("crowd_cheer", 0.6)))
+        self.tweens.after(C.W2_IDCARD_FALL, self._card_hit)       # the card HITS: see core/hud.py
         self.particles.burst("confetti", C.CX, C.H - 200, 70)
         self.xue.squash.kick(7)
         self.sean.squash.kick(5)
         self.tweens.after(C.S2_THANKS_AFTER_CARD, lambda: self.say_key("s2.thanks"))
         self.tweens.after(C.S2_EXIT_AFTER_CARD, self._finish)
+
+    def _card_hit(self):
+        self.hit_stop(0.07)
+        self.rig.shake(0.55)
+        self.postfx.pulse((255, 220, 120), 0.5, 0.6)
+        self.audio.sfx("thunk", 1.0)
+        self.audio.sfx("crowd_cheer", 0.6)
+        self.particles.burst("dust", C.W2_IDCARD_POS[0], C.W2_IDCARD_POS[1] - 150, 26)
 
     def _finish(self):
         if self.state == "done":
@@ -242,6 +259,10 @@ class RecruitmentScene(CounterScene):
     def update_scene(self, dt):
         self.update_counter(dt)
         self._update_receipt(dt)
+        if self.zoom_t >= 0:
+            self.zoom_t += dt
+        if self.thought:
+            self.thought.update(dt)
         if self.walk_anim:                               # alternate the two walk frames while running
             self.sean.pose = "walk_a" if int(self.time * 8) % 2 == 0 else "walk_b"
         if self.sweat.on:
@@ -257,5 +278,63 @@ class RecruitmentScene(CounterScene):
         self.sean.draw()
         self.draw_floaters()
 
+    # ================================================================ receipt close-up (screen space)
+    def _zoom_len(self):
+        return self.paper_len / C.S2_RECEIPT_SPEED       # the close-up scrolls exactly as long as the printer runs
+
+    def _draw_receipt_zoom(self):
+        """A big copy of the slip: the order lines race past, slow down, and stop on the punchline.
+        Shown while the printer runs + W2_RECEIPT_HOLD seconds, then it drops out of the frame."""
+        t, run = self.zoom_t, self._zoom_len()
+        if t < 0 or t > run + C.W2_RECEIPT_HOLD + 0.4:
+            return
+        cx, cy = C.W2_RECEIPT_ZOOM_POS
+        w, h = C.W2_RECEIPT_ZOOM_SIZE
+        pop = out_back(clamp(t / 0.3))
+        leave = clamp((t - run - C.W2_RECEIPT_HOLD) / 0.4)
+        cy -= leave * leave * 1100                        # falls away at the end
+        cx += math.sin(self.time * 40) * (3 if t < run else 0)   # shakes while printing
+        w, h = w * pop, h * pop
+        if pop < 0.5:
+            return
+        outlined_rounded_rect(cx + 10, cy - 12, w, h, 10, (0, 0, 0, 70), (0, 0, 0, 0), 0)
+        outlined_rounded_rect(cx, cy, w, h, 10, (252, 250, 240), C.BLACK, 6)
+        self.text.draw("rz_head", self.text_of("s2.receipt_head"), cx, cy + h / 2 - 50, 26, C.BLACK, anchor_x="center",
+                       bold=True, font_name=C.FONT)
+        arcade.draw_line(cx - w / 2 + 30, cy + h / 2 - 66, cx + w / 2 - 30, cy + h / 2 - 66, (120, 120, 120), 3)
+        # scroll: fast at first, easing to a stop so that the LAST line ends near the middle of the slip
+        items, lh = self.receipt_items, C.W2_RECEIPT_LINE_H
+        top, bottom = cy + h / 2 - 90, cy - h / 2 + 30
+        scroll = out_cubic(clamp(t / run)) * (len(items) * lh - (top - bottom) + 110)
+        for i, item in enumerate(items):
+            y = top - 20 - i * lh + scroll
+            if not bottom < y < top:
+                continue
+            last = i == len(items) - 1
+            col = C.RED if last else (50, 50, 60)
+            self.text.draw(f"rz{i}", item, cx - w / 2 + 36, y, C.W2_RECEIPT_FONT, col,
+                           bold=last, font_name=C.FONT)
+        if t > run:                                       # the total stamps on once the printer stops
+            k = out_back(clamp((t - run) / 0.25))
+            size = max(12, int(34 * k / 4) * 4)
+            self.text.draw(f"rz_total@{size}", self.text_of("s2.receipt_total").format(n=C.S2_RECEIPT_ITEMS), cx, bottom + 4, size,
+                           C.RED, anchor_x="center", bold=True, font_name=C.FONT)
+
+    def draw_ui(self):
+        self._draw_receipt_zoom()
+        if self.thought:
+            self.thought.draw()
+
+    # ================================================================ input for the thought bubble
+    def on_press(self, x, y):
+        if self.thought:
+            self.thought.on_click(x, y)
+
+    def on_mouse_motion(self, x, y, dx, dy):
+        super().on_mouse_motion(x, y, dx, dy)
+        if self.thought:
+            self.thought.on_move(*self.to_game(x, y))
+
     def on_key_scene(self, sym):
-        pass
+        if self.thought:
+            self.thought.on_key(sym)
