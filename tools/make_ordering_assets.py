@@ -1,0 +1,158 @@
+"""
+One-off: builds the ordering scene's assets from Josh's source pictures.
+- cuts the Xue Xian, Jayvee and Sean pose sheets into transparent PNGs (<prefix>_<pose>.png)
+- cuts the 20 sen coin and four food pictures out of their photos
+- makes the 1920x1080 kiosk background (sharp photo over a blurred copy of itself)
+- synthesises the alarm, steam hiss, kiosk beep and coin clink
+Run from the repo root: python tools/make_ordering_assets.py
+"""
+
+import os
+import wave
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+IMG = os.path.join(ROOT, "assets", "images")
+SND = os.path.join(ROOT, "assets", "sounds")
+SR = 44100
+
+# where each pose roughly sits on its sheet (pixels); every figure is matched to the nearest spot
+SHEETS = {
+    "xuexian": ("xuexian_sheet.jpg", {"run": (190, 270), "point": (610, 230), "idle": (380, 560),
+                                      "cheer": (160, 770), "dab": (620, 760)}),
+    "jayvee": ("jayvee_sheet.jpg", {"punch": (200, 470), "crossed": (510, 330), "pockets": (840, 560),
+                                    "hop": (540, 820)}),
+    "sean": ("sean_sheet.jpg", {"crossed": (240, 480), "lunge": (680, 290), "worried": (790, 720)}),
+}
+MIN_FIGURE = 20000      # pixels; smaller blobs (the sheet's label, stray marks) are ignored
+WHITE_TOL = 40          # how far from pure white still counts as background
+
+# food boxes (left, top, right, bottom) on order_food_source.jpg, a photo of a kiosk home screen
+# the burger's reward ring touches the bun's sides, so its box trims a few px off the bun's widest point
+FOOD = {"bigmac": (383, 410, 484, 502), "nuggets": (535, 428, 642, 502),
+        "fries": (603, 862, 664, 986), "coke": (566, 1076, 624, 1172)}
+# areas (source px) wiped before cutting, where a neighbour touches the food: the end of the reward
+# ring over the ketchup cup, the McFlurry and the tile's border line beside the fries, the Sprite and
+# Fanta glasses behind the Coke
+ERASE = {"nuggets": [(535, 428, 552, 469)], "fries": [(603, 940, 607, 986), (658, 983, 664, 986)],
+         "coke": [(566, 1112, 571, 1130), (615, 1076, 624, 1130)]}
+
+
+def feather(alpha: Image.Image) -> Image.Image:
+    return alpha.filter(ImageFilter.GaussianBlur(0.7))
+
+
+def cut_sheet(prefix: str, file: str, spots: dict) -> None:
+    bgr = cv2.imread(os.path.join(IMG, file))
+    h, w = bgr.shape[:2]
+    mask = np.zeros((h + 2, w + 2), np.uint8)
+    flags = 4 | cv2.FLOODFILL_MASK_ONLY | cv2.FLOODFILL_FIXED_RANGE | (255 << 8)
+    for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        cv2.floodFill(bgr, mask, seed, 0, (WHITE_TOL,) * 3, (WHITE_TOL,) * 3, flags)
+    figure = (mask[1:-1, 1:-1] == 0).astype(np.uint8)
+    n, labels, stats, centroids = cv2.connectedComponentsWithStats(figure, connectivity=8)
+    found = {}
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] < MIN_FIGURE:
+            continue
+        cx, cy = centroids[i]
+        name = min(spots, key=lambda s: (spots[s][0] - cx) ** 2 + (spots[s][1] - cy) ** 2)
+        assert name not in found, f"{file}: two figures matched '{name}'"
+        found[name] = i
+    assert set(found) == set(spots), f"{file}: found {sorted(found)}, expected {sorted(spots)}"
+
+    rgb = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    for name, i in found.items():
+        x, y, bw, bh = stats[i, :4]
+        box = (x - 2, y - 2, x + bw + 2, y + bh + 2)        # 2 px margin keeps the corners clear
+        alpha = Image.fromarray(((labels == i) * 255).astype(np.uint8))
+        out = rgb.crop(box)
+        out.putalpha(feather(alpha.crop(box)))
+        out.save(os.path.join(IMG, f"{prefix}_{name}.png"))
+        print("wrote", f"{prefix}_{name}.png", out.size)
+
+
+def make_coin() -> None:
+    im = Image.open(os.path.join(IMG, "order_coin.jpg")).convert("RGB")
+    dark = im.convert("L").point(lambda v: 255 if v < 230 else 0)
+    coin = im.crop(dark.getbbox())
+    k = 4                                                   # draw the mask 4x larger for a smooth edge
+    big = Image.new("L", (coin.width * k, coin.height * k), 0)
+    ImageDraw.Draw(big).ellipse((2 * k, 2 * k, (coin.width - 2) * k, (coin.height - 2) * k), fill=255)
+    coin.putalpha(big.resize(coin.size, Image.LANCZOS))
+    coin.save(os.path.join(IMG, "order_coin.png"))
+    print("wrote order_coin.png", coin.size)
+
+
+def make_food() -> None:
+    src = Image.open(os.path.join(IMG, "order_food_source.jpg")).convert("RGB")
+    for name, box in FOOD.items():
+        crop = src.crop(box)
+        a = np.asarray(crop).astype(int)
+        corners = np.array([a[0, 0], a[0, -1], a[-1, 0], a[-1, -1]])
+        bg = np.median(corners, axis=0)                     # the screen's own off-white
+        solid = np.abs(a - bg).max(axis=2) > 28
+        if name == "coke":      # the Fanta glass behind it touches the Coke glass; drop its orange
+            solid &= ~((a[..., 0] > 180) & (a[..., 1] > 90) & (a[..., 2] < 110))
+        for l, t_, r, b in ERASE.get(name, []):
+            solid[t_ - box[1]:b - box[1], l - box[0]:r - box[0]] = False
+        solid = solid.astype(np.uint8)
+        # keep only the biggest blob: drops bits of neighbouring items that the box still catches
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+        biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        alpha = Image.fromarray(((labels == biggest) * 255).astype(np.uint8))
+        crop.putalpha(feather(alpha))
+        crop.save(os.path.join(IMG, f"order_food_{name}.png"))
+        print("wrote", f"order_food_{name}.png", crop.size)
+
+
+def make_kiosk_bg() -> None:
+    photo = Image.open(os.path.join(IMG, "order_kiosk.jpg")).convert("RGB")
+    W, H = 1920, 1080
+    scale = max(W / photo.width, H / photo.height)
+    back = photo.resize((round(photo.width * scale), round(photo.height * scale)), Image.LANCZOS)
+    back = back.crop(((back.width - W) // 2, (back.height - H) // 2, (back.width + W) // 2, (back.height + H) // 2))
+    back = ImageEnhance.Brightness(back.filter(ImageFilter.GaussianBlur(30))).enhance(0.55)
+    front = photo.resize((round(photo.width * H / photo.height), H), Image.LANCZOS)
+    back.paste(front, ((W - front.width) // 2, 0))
+    back.save(os.path.join(IMG, "order_kiosk_bg.jpg"), quality=92)
+    print("wrote order_kiosk_bg.jpg", back.size)
+
+
+def write_wav(name: str, sig: np.ndarray) -> None:
+    pcm = (np.clip(sig, -1, 1) * 32767).astype(np.int16)
+    with wave.open(os.path.join(SND, name), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm.tobytes())
+    print("wrote", name, f"{len(sig) / SR:.2f}s")
+
+
+def t(secs: float) -> np.ndarray:
+    return np.arange(int(SR * secs)) / SR
+
+
+def make_sounds() -> None:
+    half = t(0.25)
+    write_wav("order_alarm.wav", 0.4 * np.sign(np.sin(2 * np.pi * np.concatenate([880 * half, 660 * half]))))
+    rng = np.random.default_rng(3)
+    x = t(1.6)
+    write_wav("order_hiss.wav", 0.5 * rng.uniform(-1, 1, x.size) * np.minimum(1, x / 0.05) * np.exp(-x / 0.5))
+    x = t(0.09)
+    fade = np.minimum(1, np.minimum(x, x[-1] - x) / 0.01)
+    write_wav("order_beep.wav", 0.5 * np.sin(2 * np.pi * 1320 * x) * fade)
+    x = t(0.25)
+    write_wav("order_clink.wav", 0.35 * (np.sin(2 * np.pi * 4186 * x) + np.sin(2 * np.pi * 6272 * x)) * np.exp(-x / 0.06))
+
+
+if __name__ == "__main__":
+    for prefix, (file, spots) in SHEETS.items():
+        cut_sheet(prefix, file, spots)
+    make_coin()
+    make_food()
+    make_kiosk_bg()
+    make_sounds()
