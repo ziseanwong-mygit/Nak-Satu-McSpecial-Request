@@ -142,6 +142,14 @@ class AudioManager:
                     self.track = None
         self.speaking = 0
 
+    def cut_lines(self, owner=None):
+        """Stop voice-over and talk blips NOW (no fade). With `owner`, only the lines that scene started."""
+        for v in list(self.voices):
+            if v.bus in ("vo", "blip") and (owner is None or v.owner is owner):
+                self._kill(v)
+                self.voices.remove(v)
+        self.speaking = 0
+
     # ---------- adaptive music ----------
     def start_music(self):
         """Start the three layers together (kept in sync); real tracks: music_calm/mid/tense in assets/sounds."""

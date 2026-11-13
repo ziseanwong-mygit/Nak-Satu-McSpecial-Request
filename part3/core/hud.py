@@ -67,6 +67,21 @@ class Hud:
         self.badge_pop = Spring(0.0, 0.0, 300, 12)
         self.text = TextCache()
         self.t = 0.0
+        self.header = None                  # (small, title, goal) of the current scene, set by Scene.on_show_view
+        self.header_on = True               # the scene wants the header (not on Game Over / opening)
+
+    def set_header(self, n):
+        """Scene n's header like the teammates' OutsideScene: "SCENE 3 · PART n OF 6", title, objective."""
+        if n not in C.W2_CHAPTERS:
+            self.header = None
+            return
+        from ..scenes.kitchen import script                 # cached dialogue.json (text lives there, rule 7)
+        small, title = C.W2_CHAPTERS[n]
+        self.header = (small, title, script().get("ui.objective", {}).get(str(n), ""))
+
+    def _top(self):
+        """How far the Hype meter / stars / badge move down to make room for the header."""
+        return C.HUD_TOP_OFFSET if (C.HEADER and self.header and self.header_on) else 0
 
     # ---- commands ----
     def hype_from(self, x, y):
@@ -110,7 +125,7 @@ class Hud:
     def _bar_tip(self):
         m = C.HUD_MARGIN
         frac = clamp(self.hype_disp.v / C.HYPE_MAX)
-        return m + 84 + C.HYPE_BAR_W * frac, C.H - m - 40
+        return m + 84 + C.HYPE_BAR_W * frac, C.H - m - 40 - self._top()
 
     def _launch(self, delta):
         if abs(delta) < 1:                              # tiny drips (e.g. +0.5 per ingredient): just ease the bar
@@ -183,12 +198,17 @@ class Hud:
     # ---- draw (screen space) ----
     def draw(self):
         m = C.HUD_MARGIN
+        top = self._top()
+        if top:
+            from . import teamui
+            small, title, goal = self.header
+            teamui.draw_header(self.text, small, title, "OBJECTIVE", goal)
         if self.show_hype:
-            self._draw_hype(m, C.H - m - 56)
+            self._draw_hype(m, C.H - m - 56 - top)
             if self.badge:
                 self._draw_badge()
         if self.show_stars:
-            self._draw_stars(C.W - m - 3 * 70, C.H - m - 36)
+            self._draw_stars(C.W - m - 3 * 70, C.H - m - 36 - top)
         self._draw_tickets()
         if self.card_visible:
             self._draw_card()
@@ -205,11 +225,11 @@ class Hud:
         arcade.draw_ellipse_filled(x + 34, y + 20 + jig * 0.3, 70 * sc, 56 * sc, (30, 20, 20))
         arcade.draw_ellipse_filled(x + 34, y + 20 + jig * 0.3, 62 * sc, 48 * sc, (255, 150, 160))
         arcade.draw_arc_filled(x + 34, y + 20 + jig * 0.3, 30, 20, (230, 90, 110), 200, 340)
-        self.text.draw("hype_l", "HYPE", x + 84, y + 46, 18, C.GOLD, bold=True, font_name=C.FONT)
+        self.text.draw("hype_l", "HYPE", x + 84, y + 46, 18, C.GOLD, font_name=C.FONT_BOLD)
         # mood word: pops when the tier changes
         ms = max(12, int((18 + self.mood_pop.value * 1.2) / 2) * 2)
         self.text.draw(f"mood@{ms}", self.mood, x + 176, y + 46 - (ms - 18) / 2, ms,
-                       (255, 110, 90) if hot else C.WHITE, bold=True, font_name=C.FONT)
+                       (255, 110, 90) if hot else C.WHITE, font_name=C.FONT_BOLD)
         # the bar: squash and stretch around its left end (area stays about the same)
         b = self.bar_bounce.value * 0.012
         pulse = 0.04 * math.sin(self.t * 9) if hot else 0.0
@@ -245,8 +265,8 @@ class Hud:
             gain = f["delta"] > 0
             label = f"{'+' if gain else '-'}{abs(f['delta']):.0f} HYPE"
             col = (255, 230, 90) if gain else (255, 90, 80)
-            self.text.draw(f"fly{i}s@{size}", label, x + 3, y - 3, size, INK, anchor_x="center", bold=True, font_name=C.FONT)
-            self.text.draw(f"fly{i}{gain}@{size}", label, x, y, size, col, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"fly{i}s@{size}", label, x + 3, y - 3, size, INK, anchor_x="center", font_name=C.FONT_BOLD)
+            self.text.draw(f"fly{i}{gain}@{size}", label, x, y, size, col, anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_stars(self, x, y):
         n = S.total_stars
@@ -266,7 +286,7 @@ class Hud:
             late = tk["left"] < 0
             sway = math.sin(self.t * 3 + i) * (1 if frac > 0.3 else 3)
             outlined_rounded_rect(x, y + sway, 170, 120, 10, (255, 252, 235) if not late else (255, 160, 150), INK, 4)
-            self.text.draw(f"tk{i}", tk["name"], x, y + 30 + sway, 20, C.BLACK, anchor_x="center", font_name=C.FONT, bold=True)
+            self.text.draw(f"tk{i}", tk["name"], x, y + 30 + sway, 20, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
             arcade.draw_lbwh_rectangle_filled(x - 70, y - 38 + sway, 140 * frac, 14, (80, 200, 100) if frac > 0.3 else C.RED)
 
     # ---- employee ID card: every part is placed relative to the card centre, then rotated with it ----
@@ -312,7 +332,7 @@ class Hud:
 
     def _card_text(self, key, text, pos, size, color, ang):
         size = max(8, int(size / 2) * 2)
-        t = self.text.get(f"{key}@{size}", text, size, color, anchor_x="center", anchor_y="center", bold=True, font_name=C.FONT)
+        t = self.text.get(f"{key}@{size}", text, size, color, anchor_x="center", anchor_y="center", font_name=C.FONT_BOLD)
         t.x, t.y = pos
         t.rotation = -ang                                # arcade.Text turns clockwise, our angles are counter-clockwise
         t.draw()
@@ -320,6 +340,7 @@ class Hud:
     def _draw_badge(self):
         """What is left of the ID card: a small STAFF badge beside the Hype meter, gently swinging."""
         x, y = C.W2_BADGE_POS
+        y -= self._top()
         sc = 1 + self.badge_pop.value * 0.04
         ang = math.sin(self.t * 1.7) * 4
         rotated_rect(x, y, 118 * sc, 74 * sc, ang, INK)
@@ -328,6 +349,6 @@ class Hud:
         photo = get_assets().texture(C.W2_IDCARD_PHOTO, (300, 420))
         ph = 40 * sc
         arcade.draw_texture_rect(photo, arcade.XYWH(x - 34 * sc, y - 10 * sc, ph * photo.width / photo.height, ph), angle=-ang)
-        t = self.text.get("badge", "STAFF", 16, INK, anchor_x="center", anchor_y="center", bold=True, font_name=C.FONT)
+        t = self.text.get("badge", "STAFF", 16, INK, anchor_x="center", anchor_y="center", font_name=C.FONT_BOLD)
         t.x, t.y, t.rotation = x + 16 * sc, y - 10 * sc, -ang
         t.draw()

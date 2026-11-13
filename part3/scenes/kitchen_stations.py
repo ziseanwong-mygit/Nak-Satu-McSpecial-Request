@@ -80,7 +80,7 @@ def draw_gauge(text, cx, cy, w, h, value, zones, active=True, label=None, label_
     arcade.draw_triangle_filled(mx - 9, cy - h / 2 - 14, mx + 9, cy - h / 2 - 14, mx, cy - h / 2 - 1, (255, 255, 255))
     arcade.draw_line(mx, cy - h / 2, mx, cy + h / 2, (255, 255, 255), 3)
     if label:
-        text.draw("g_" + label, label, left, cy + h / 2 + 18, label_size, (255, 255, 255), bold=True, font_name=C.FONT)
+        text.draw("g_" + label, label, left, cy + h / 2 + 18, label_size, (255, 255, 255), font_name=C.FONT_BOLD)
 
 
 def hint(text, label, x, y, scene, size=22, color=(255, 255, 255)):
@@ -89,7 +89,7 @@ def hint(text, label, x, y, scene, size=22, color=(255, 255, 255)):
     w = len(label) * size * 0.56 + 30
     x = clamp(x, w / 2 + 16, C.W - w / 2 - 16)
     rounded_rect(x, y + bob, w, size + 18, 14, (20, 14, 26, 215))
-    text.draw("h_" + label, label, x, y + bob - size * 0.38, size, color, anchor_x="center", bold=True, font_name=C.FONT)
+    text.draw("h_" + label, label, x, y + bob - size * 0.38, size, color, anchor_x="center", font_name=C.FONT_BOLD)
 
 
 # ================================================================ FRYER
@@ -312,9 +312,9 @@ class Fryer:
                    active=self.loaded and self.in_oil, label="FRYER")
         for lab, f in (("RAW", 0.3), ("GOLDEN", sum(C.S3_FRY_GOLD) / 2), ("BURNT", 0.93)):
             s.text.draw("fz_" + lab, lab, self.cx - C.S3_GAUGE_W / 2 + C.S3_GAUGE_W * f, C.S3_GAUGE_Y - 8, 11, (20, 16, 24),
-                        anchor_x="center", bold=True, font_name=C.FONT)
+                        anchor_x="center", font_name=C.FONT_BOLD)
         s.text.draw("fr_stock", f"ready x{s.stock['fries']}", self.cx + C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 36, 16,
-                    (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+                    (255, 255, 255), anchor_x="right", font_name=C.FONT_BOLD)
         self._draw_hints()
 
     def _draw_hints(self):
@@ -665,9 +665,9 @@ class Griddle:
         if self.swing:
             self._draw_swing()
         s.text.draw("gr_stock", f"ready x{s.stock['patty']}", self.cx + self.w / 2 - 20, C.S3_GAUGE_Y + 36, 16,
-                    (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+                    (255, 255, 255), anchor_x="right", font_name=C.FONT_BOLD)
         s.text.draw("gr_label", "GRIDDLE", self.cx - self.w / 2 + 20, C.S3_GAUGE_Y + 18, 16, (255, 255, 255),
-                    bold=True, font_name=C.FONT)
+                    font_name=C.FONT_BOLD)
         if self.has_spatula and self.used_flip is False and any(p and p.mode == "cook" and p.s[p.down] > C.S3_FLIP_HINT_FROM for p in self.patties):
             i = next(i for i, p in enumerate(self.patties) if p and p.mode == "cook" and p.s[p.down] > C.S3_FLIP_HINT_FROM)
             x, y = self.slots[i]
@@ -864,9 +864,9 @@ class Soda:
         if self.flavor:
             self._draw_cup()
             self._draw_level_tube()
-        s.text.draw("sd_label", "SODA", self.cx - C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 18, 16, (255, 255, 255), bold=True, font_name=C.FONT)
+        s.text.draw("sd_label", "SODA", self.cx - C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 18, 16, (255, 255, 255), font_name=C.FONT_BOLD)
         s.text.draw("sd_stock", f"ready x{s.stock['cola'] + s.stock['sprite']}", self.cx + C.S3_GAUGE_W / 2,
-                    C.S3_GAUGE_Y + 36, 16, (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+                    C.S3_GAUGE_Y + 36, 16, (255, 255, 255), anchor_x="right", font_name=C.FONT_BOLD)
         if self.cup_ready and not self.used_once:
             hint(s.text, "HOLD the mouse on the machine to pour", self.cx, self.base + self.h + 40, s, 22)
         elif self.pouring:
@@ -887,7 +887,7 @@ class Soda:
         arcade.draw_lbwh_rectangle_filled(tx - 5, y_b, 10, fillh, (*col[:3], 255))
         my = y_b + th * clamp(self.total, 0, 1.05)
         arcade.draw_triangle_filled(tx + 12, my, tx + 28, my + 9, tx + 28, my - 9, (255, 255, 255))
-        s.text.draw("tube_l", "STOP", tx, y_t + 14, 12, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
+        s.text.draw("tube_l", "STOP", tx, y_t + 14, 12, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_cup(self):
         """A see-through plastic cup built from polygons: starts EMPTY, liquid + foam fill it for real."""

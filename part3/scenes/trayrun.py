@@ -523,7 +523,7 @@ class TrayRunScene(Scene):
         outlined_rounded_rect(tx, C.S5_FLOOR_Y + 190, 250, 26, 10, (236, 178, 96), C.BLACK, 5)
         bob = math.sin(self.time * 4) * 8
         outlined_rounded_rect(tx, C.S5_FLOOR_Y + 620 + bob, 300, 70, 26, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("goal", "JAYVEE'S TABLE", tx, C.S5_FLOOR_Y + 606 + bob, 26, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("goal", "JAYVEE'S TABLE", tx, C.S5_FLOOR_Y + 606 + bob, 26, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         arcade.draw_triangle_filled(tx - 22, C.S5_FLOOR_Y + 580 + bob, tx + 22, C.S5_FLOOR_Y + 580 + bob, tx, C.S5_FLOOR_Y + 548 + bob, C.BLACK)
 
     def _draw_hazard(self, hz):
@@ -644,7 +644,7 @@ class TrayRunScene(Scene):
         ty = oy + r0 * 0.75 + math.sin(self.real_t * 30) * 6
         for key, dx, col in (("catch_s", 4, C.BLACK), ("catch", 0, C.WHITE)):       # drop shadow, then the text
             self.text.draw(key, script()["s5.catch_prompt"], ox + dx, ty - dx, 52, col,
-                           anchor_x="center", bold=True, font_name=C.FONT)
+                           anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_floaters(self):
         for f in self.floaters:
@@ -652,7 +652,7 @@ class TrayRunScene(Scene):
             a = int(255 * clamp(2 - u * 2))
             y = f["y"] + out_cubic(u) * 90
             for dx, dy, col in ((4, -4, (20, 16, 24, a)), (0, 0, (*f["color"][:3], a))):
-                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, bold=True, anchor_x="center", font_name=C.FONT)
+                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, anchor_x="center", font_name=C.FONT_BOLD)
                 t.color = col
                 t.x, t.y = f["x"] + dx, y + dy
                 t.draw()
@@ -692,13 +692,13 @@ class TrayRunScene(Scene):
                 arcade.draw_line(ix - 26, y - 40, ix + 26, y - 84, C.RED, 7)
 
     def _draw_hints(self):
-        if self.state != "play" or self.hint_t > 7.0:
+        if C.DIALOGUE_BAR or self.state != "play" or self.hint_t > 7.0:   # team look: the bottom hint pill (Scene.controls)
             return
         a = clamp(7.0 - self.hint_t)
         for i, line in enumerate(script()["s5.hints"]):
             y = 330 - i * 70 + math.sin(self.time * 4 + i) * 4
             outlined_rounded_rect(C.CX + 520, y, 520, 54, 24, (255, 250, 232, int(235 * a)), (20, 16, 24, int(255 * a)), 5)
-            self.text.draw(f"hint{i}", line, C.CX + 520, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"hint{i}", line, C.CX + 520, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_banner(self):
         b = self.banner
@@ -707,7 +707,7 @@ class TrayRunScene(Scene):
             u = b["t"] / dur
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1300 + smoothstep((u - 0.75) / 0.25) * 1300
             outlined_rounded_rect(C.CX + slide, 640, 900, 130, 30, (255, 214, 60), C.BLACK, 7)
-            self.text.draw("banner", b["text"], C.CX + slide, 614, 64, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("banner", b["text"], C.CX + slide, 614, 64, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         if self.win and b["t"] > 0.5:                    # stars earned in this run
             for i in range(3):
                 pop = out_cubic(clamp((b["t"] - 0.5 - i * 0.18) * 4))
@@ -722,13 +722,13 @@ class TrayRunScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         for i, (line, icon) in enumerate(zip(sc["controls"], ("toy_car", "wet_sign", "fries_box"))):
             y = cy + 110 - i * 96
             t = tex(icon)
             draw_tex(icon, cx - w / 2 + 110, y, 84 / max(t.width, t.height))
-            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
+            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
             tx.x, tx.y, tx.anchor_y = cx - w / 2 + 200, y + 34, "top"
             tx.draw()
         tx = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
@@ -736,7 +736,7 @@ class TrayRunScene(Scene):
         tx.draw()
         by = cy - h / 2 - 62 + math.sin(self.time * 5) * 5
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def on_press(self, x, y):

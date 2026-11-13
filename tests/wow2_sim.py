@@ -1,4 +1,4 @@
-"""Headless Wow pass 2 check: opening logo, chapter cards, presenter keys (Ctrl+F1-F7, F8, F9, F10), safe-mode rescue.
+"""Headless Wow pass 2 + round 4 check: seamless dissolve / tray push (no cards, no opening slam), presenter keys (Ctrl+F1-F7, F8, F9, F10), safe-mode rescue.
 python tests/wow2_sim.py [OUTDIR]     (OUTDIR = save a few screenshots there)"""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -48,18 +48,23 @@ def check(ok, what):
         sys.exit(1)
 
 
-check(name() == "OpeningView", "Part 3 starts on the opening view")
-run(0.5, snap=(0.45, "opening_logo"))
-check(run(6, lambda: name() == "SeatHuntScene"), "logo slam -> S1")
+check(name() == "SeatHuntScene", "round 4: Part 3 starts straight in S1 (no logo slam)")
+run(0.5)
 
 key(K.F8)
 check(flow.presenter, "F8 turns presenter mode on")
 for sym, n, cls in ((K.F5, 5, "TrayRunScene"), (K.F2, 2, "RecruitmentScene"), (K.F7, 7, "FinaleScene"), (K.F6, 6, "BurgerScene")):
     run(1.5)
     ctrl(sym)
-    check(flow.transitions.active and flow.transitions.card["small"] == C.W2_CHAPTERS[n][0], f"jump key starts a transition with the card '{C.W2_CHAPTERS[n][0]}'")
-    run(2, lambda: flow.transitions.hold_t > 0.3)
-    shot(f"card_{n}")
+    tr = flow.transitions
+    want = C.TRANSITION_AFTER[n - 1]
+    check(tr.active and tr.kind == want and tr.card is None, f"jump to {n}: seamless '{want}', no card")
+    window.current_view.on_draw()              # the old scene's last frame -> snapshot
+    check(tr.snap is not None, "snapshot of the old scene taken")
+    run(0.1)
+    check(name() == cls, f"new scene {cls} starts at once, under the snapshot")
+    run(tr.dur * 0.45)
+    shot(f"{want}_{n}")
     check(run(6, lambda: name() == cls and not flow.transitions.active), f"-> {cls}")
 
 key(K.F9)

@@ -147,16 +147,21 @@ class SeatHuntScene(CounterScene):
                 arcade.draw_circle_filled(bx, by, 24, C.BLACK)
                 arcade.draw_circle_filled(bx, by, 19, C.GOLD)
                 self.text.draw(f"q{hid}", "?", bx, by - 12, 26, C.BLACK,
-                               anchor_x="center", bold=True, font_name=C.FONT)
+                               anchor_x="center", font_name=C.FONT_BOLD)
 
     def draw_ui(self):
         if self.state != "explore" or self.dialogue.busy:
             return
+        left = max(0.0, C.S1_EXPLORE_S - self.state_t)
+        if C.DIALOGUE_BAR:          # team look: the hint pill (Scene.controls) + a thin timer above it
+            y = C.HINT_PILL_Y + 54
+            arcade.draw_lbwh_rectangle_filled(C.CX - 300, y, 600, 6, (0, 0, 0, 120))
+            arcade.draw_lbwh_rectangle_filled(C.CX - 300, y, 600 * left / C.S1_EXPLORE_S, 6, C.RED)
+            return
         y = 70 + math.sin(self.time * 3) * 4
         outlined_rounded_rect(C.CX, y, 900, 70, 20, (255, 250, 235), C.BLACK, 5)
         self.text.draw("hint", self.text_of("s1.explore_hint"), C.CX, y - 12, 26, C.BLACK,
-                       anchor_x="center", bold=True, font_name=C.FONT)
-        left = max(0.0, C.S1_EXPLORE_S - self.state_t)
+                       anchor_x="center", font_name=C.FONT_BOLD)
         arcade.draw_lbwh_rectangle_filled(C.CX - 400, y - 32, 800 * left / C.S1_EXPLORE_S, 6, C.RED)
 
     # ================================================================ input

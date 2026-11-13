@@ -45,7 +45,7 @@ def draw_pop_floaters(scene):
         size = max(12, int(f["size"] * pop / 4) * 4)
         y = f["y"] + 120 * k
         for key, dx, dy, col in ((f"fl{id(f)}s", 4, -4, (20, 16, 24, a)), (f"fl{id(f)}", 0, 0, (*f["color"][:3], a))):
-            t = scene.text.get(key, f["text"], size, col, anchor_x="center", bold=True, font_name=C.FONT)
+            t = scene.text.get(key, f["text"], size, col, anchor_x="center", font_name=C.FONT_BOLD)
             if t.font_size != size:
                 t.font_size = size
             t.x, t.y = f["x"] + dx, y + dy
@@ -195,7 +195,8 @@ class SpecialRequestScene(CounterScene):
         self.tweens.to(self.counter_y, "v", C.S4_COUNTER[1], 0.7, "out_back", delay=0.3)
         self.audio.sfx("whoosh", 0.8)
         self.say_key("s4.montage")
-        self.floater(self.text_of("s4.hint"), C.CX, C.H - 260, (255, 255, 255), 30)
+        if not C.DIALOGUE_BAR:      # team look: the hint pill shows this during the montage (Scene.controls)
+            self.floater(self.text_of("s4.hint"), C.CX, C.H - 260, (255, 255, 255), 30)
         self.throw_wait = 1.2
 
     def _throw_next(self):

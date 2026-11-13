@@ -139,7 +139,7 @@ class PlaceholderScene(Scene):
         bob = math.sin(self.time * 1.5 + cx * 0.01) * 4
         outlined_rounded_rect(cx, cy + bob, w, h, 18, fill, C.BLACK, 5)
         self.text.draw(f"box{cx}{cy}", label, cx, cy + bob - size * 0.35, size, C.BLACK,
-                       anchor_x="center", bold=True, font_name=C.FONT)
+                       anchor_x="center", font_name=C.FONT_BOLD)
 
     # ------------------------------------------------------------ input (non-demo)
     def on_press(self, x, y):

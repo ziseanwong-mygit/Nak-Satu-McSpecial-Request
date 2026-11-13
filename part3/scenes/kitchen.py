@@ -607,7 +607,7 @@ class KitchenScene(Scene):
             a = int(255 * (1 - smoothstep((u - 0.6) / 0.4)))
             col = (*f["color"][:3], a)
             y = f["y"] + 70 * out_cubic(u)
-            t = self.sized(f"fl{f['k']}", f["text"], f["size"] * pop, col, bold=True, anchor_x="center", font_name=C.FONT)
+            t = self.sized(f"fl{f['k']}", f["text"], f["size"] * pop, col, anchor_x="center", font_name=C.FONT_BOLD)
             t.text = f["text"]
             t.x, t.y = f["x"] + 2, y - 2
             t.color = (20, 16, 24, a)          # dark drop shadow, then the coloured text on top
@@ -632,8 +632,8 @@ class KitchenScene(Scene):
         arcade.draw_triangle_filled(bx + 150, by - 50 * s, bx + 250, by - 50 * s, C.S3_PEEK_X - 20, 400, spec["edge"])
         outlined_rounded_rect(bx, by, w * s, 110 * s, 28, spec["fill"], spec["edge"], 6)
         if s > 0.8:
-            self.text.draw("shout_n", "XUE XIAN", bx - w / 2 + 20, by + 38, 16, spec["name"], bold=True, font_name=C.FONT)
-            t = self.text.get("shout_t", self.shout_text, 24, C.BLACK, width=w - 40, multiline=True, bold=True, font_name=C.FONT)
+            self.text.draw("shout_n", "XUE XIAN", bx - w / 2 + 20, by + 38, 16, spec["name"], font_name=C.FONT_BOLD)
+            t = self.text.get("shout_t", self.shout_text, 24, C.BLACK, width=w - 40, multiline=True, font_name=C.FONT_BOLD)
             t.x, t.y = bx - w / 2 + 22, by + 30
             t.anchor_y = "top"
             t.draw()
@@ -710,13 +710,13 @@ class KitchenScene(Scene):
             arcade.draw_texture_rect(tex("ticket_blank"), arcade.XYWH(t_x, t.y, tw * ps, th * ps), angle=sway, color=arcade.types.Color(*col, 255))
             top = t.y + th / 2
             self.text.draw(f"tk_n{t.id}", f"#{t.id}", t_x, top - 40 * sc, 20, (200, 30, 40), anchor_x="center",
-                           bold=True, font_name=C.FONT)
+                           font_name=C.FONT_BOLD)
             for i, l in enumerate(t.lines):
                 ly = top - C.S3_TICKET_LINE_Y[i] * sc + 7
                 lx = t_x - tw / 2 + 20
                 label = C.S3_ITEM_LABEL[l.kind]
                 c = (40, 150, 70) if l.done else ((200, 140, 20) if l.reserved else (30, 26, 36))
-                tt = self.sized(f"tk{t.id}_{i}", label, C.S3_TICKET_FONT * (1 + 0.12 * l.pop.value), c, bold=True, font_name=C.FONT)
+                tt = self.sized(f"tk{t.id}_{i}", label, C.S3_TICKET_FONT * (1 + 0.12 * l.pop.value), c, font_name=C.FONT_BOLD)
                 tt.color = c
                 tt.x, tt.y = lx, ly
                 tt.draw()
@@ -739,7 +739,7 @@ class KitchenScene(Scene):
         m, s = int(left // 60), int(left % 60)
         urgent = left <= C.S3_LAST_SECONDS and self.state == "play"
         pulse = 1 + (0.12 * abs(math.sin(self.time * 6)) if urgent else 0)
-        x, y = C.W - 150, C.H - 190
+        x, y = C.W - 150, C.H - 190 - C.HUD_TOP_OFFSET * C.HEADER     # sits under the team header + stars
         outlined_rounded_rect(x, y, 200, 74, 18, (255, 250, 235), (20, 16, 24), 5)
         t = self.sized("clock", f"{m}:{s:02d}", 46 * pulse, C.S3_COL_BURNT if urgent else C.BLACK, bold=True,
                        anchor_x="center", font_name=C.FONT)
@@ -747,7 +747,7 @@ class KitchenScene(Scene):
         t.color = C.S3_COL_BURNT if urgent else C.BLACK
         t.x, t.y = x, y - 18
         t.draw()
-        self.text.draw("clock_l", "SHIFT", x, y + 46, 16, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("clock_l", "SHIFT", x, y + 46, 16, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
         # mistake pips: three burnt burgers' worth of strikes
         for i in range(C.S3_MAX_MISTAKES):
             px = x - 60 + i * 60
@@ -760,7 +760,7 @@ class KitchenScene(Scene):
                 arcade.draw_line(px - 9, py - 9, px + 9, py + 9, (255, 255, 255), 5)
                 arcade.draw_line(px - 9, py + 9, px + 9, py - 9, (255, 255, 255), 5)
         if self.combo >= 2:
-            self.text.draw("combo", f"COMBO x{self.combo}", C.HUD_MARGIN + 6, C.H - 150, 28, C.S3_COL_GOOD, bold=True, font_name=C.FONT)
+            self.text.draw("combo", f"COMBO x{self.combo}", C.HUD_MARGIN + 6, C.H - 150 - C.HUD_TOP_OFFSET * C.HEADER, 28, C.S3_COL_GOOD, font_name=C.FONT_BOLD)
 
     def _draw_flash(self):
         if self.flash.v > 0.01:
@@ -782,7 +782,7 @@ class KitchenScene(Scene):
             label = str(self.count_i) if self.count_i > 0 else "GO!"
             u = clamp(self.count_t / C.S3_COUNTDOWN_STEP)
             k = 1.6 - 0.6 * out_cubic(min(1.0, u * 3))
-            t = self.sized("count", label, C.S3_COUNT_SIZE * k, C.GOLD, bold=True, anchor_x="center", font_name=C.FONT)
+            t = self.sized("count", label, C.S3_COUNT_SIZE * k, C.GOLD, anchor_x="center", font_name=C.FONT_BOLD)
             t.text = label
             for dx, dy in ((6, -6), (0, 0)):
                 t.color = (20, 16, 24, 255) if dx else (*C.GOLD, 255)
@@ -793,7 +793,7 @@ class KitchenScene(Scene):
             u = b["t"] / C.S3_WAVE_BANNER_S
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1200 + smoothstep((u - 0.75) / 0.25) * 1200
             outlined_rounded_rect(C.CX + slide, 600, 1000, 130, 30, (255, 214, 60), (20, 16, 24), 7)
-            self.text.draw("banner", b["text"], C.CX + slide, 600 - 26, 64, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("banner", b["text"], C.CX + slide, 600 - 26, 64, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_card(self):
         sc = script()["s3.card"]
@@ -803,13 +803,13 @@ class KitchenScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         icons = ("fry_basket_raw", "patty_cooked", "cup_cola")
         for i, line in enumerate(sc["controls"]):
             y = cy + 110 - i * 96
             draw_tex(icons[i], cx - w / 2 + 110, y, 0.28 if i != 2 else 0.3)
-            t = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
+            t = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
             t.x, t.y, t.anchor_y = cx - w / 2 + 200, y + 34, "top"
             t.draw()
         t = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
@@ -818,7 +818,7 @@ class KitchenScene(Scene):
         bob = math.sin(self.time * 5) * 5
         by = cy - h / 2 - 62 + bob                       # prompt sits BELOW the box on its own pill
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), (20, 16, 24), 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def _world(self, x, y):

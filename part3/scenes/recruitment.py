@@ -300,7 +300,7 @@ class RecruitmentScene(CounterScene):
         outlined_rounded_rect(cx + 10, cy - 12, w, h, 10, (0, 0, 0, 70), (0, 0, 0, 0), 0)
         outlined_rounded_rect(cx, cy, w, h, 10, (252, 250, 240), C.BLACK, 6)
         self.text.draw("rz_head", self.text_of("s2.receipt_head"), cx, cy + h / 2 - 50, 26, C.BLACK, anchor_x="center",
-                       bold=True, font_name=C.FONT)
+                       font_name=C.FONT_BOLD)
         arcade.draw_line(cx - w / 2 + 30, cy + h / 2 - 66, cx + w / 2 - 30, cy + h / 2 - 66, (120, 120, 120), 3)
         # scroll: fast at first, easing to a stop so that the LAST line ends near the middle of the slip
         items, lh = self.receipt_items, C.W2_RECEIPT_LINE_H
@@ -318,7 +318,7 @@ class RecruitmentScene(CounterScene):
             k = out_back(clamp((t - run) / 0.25))
             size = max(12, int(34 * k / 4) * 4)
             self.text.draw(f"rz_total@{size}", self.text_of("s2.receipt_total").format(n=C.S2_RECEIPT_ITEMS), cx, bottom + 4, size,
-                           C.RED, anchor_x="center", bold=True, font_name=C.FONT)
+                           C.RED, anchor_x="center", font_name=C.FONT_BOLD)
 
     def draw_ui(self):
         self._draw_receipt_zoom()

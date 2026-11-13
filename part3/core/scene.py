@@ -17,6 +17,7 @@ from .dialogue import Dialogue
 from .draw import TextCache
 from .particles import ParticleSystem
 from .tween import TweenManager
+from . import teamui
 
 
 def make_camera() -> arcade.Camera2D:
@@ -26,6 +27,8 @@ def make_camera() -> arcade.Camera2D:
 
 class Scene(arcade.View):
     index = 0
+    show_header = True                          # team header "SCENE 3 · PART n OF 6" + objective (consistency pass)
+    show_hud = True                             # Hype meter, stars, header (off on the Game Over screen, like the team's)
     bg_color = (30, 30, 40)
     music_intensity = 0.0
 
@@ -96,10 +99,16 @@ class Scene(arcade.View):
         self.audio.start_music()
         self.audio.set_intensity(self.music_intensity)
         self.postfx.set_mood(C.W2_SCENE_MOOD.get(self.index))     # the scene's look (grade, vignette, light pools)
+        self.hud.set_header(self.index)
+        if self.show_hud and not getattr(self, "_amb_extra_on", False):   # round 4: extra ambience beds
+            self._amb_extra_on = True                                     # (e.g. McDonald's machines in S5/S6/finale)
+            for name, vol in C.AMB_EXTRA.get(self.index, ()):
+                self.audio.loop(name, "amb", vol)
         self.on_resize(*self.window.get_size())
 
     def on_hide_view(self):
         self.audio.stop_scene_loops(self)       # this scene's loops never leak into the next scene
+        self.audio.cut_lines(self)              # ... and neither does a half-spoken voice-over line
         self.audio.muffled = False
 
     def on_resize(self, width, height):
@@ -140,13 +149,30 @@ class Scene(arcade.View):
         self.ui_camera.use()
         self.postfx.draw()
         self.draw_ui()
-        self.hud.draw()
+        self.draw_controls()
+        self.hud.header_on = self.show_header
+        if self.show_hud:
+            self.hud.draw()
         self.dialogue.draw()
         if self.flow.overlay:
             self.flow.draw_overlay(self)
         self.flow.draw_toast(self)
         self.flow.draw_presenter(self)
         self.flow.transitions.draw()
+
+    def controls(self):
+        """Control hints for the bottom pill: [(keys, caption), ...] from dialogue.json "ui.controls",
+        shown while the scene is in one of its CONTROLS_STATES and nobody is talking. Scenes may override."""
+        states = C.CONTROLS_STATES.get(self.index)
+        if not states or getattr(self, "state", None) not in states or self.dialogue.busy:
+            return None
+        from ..scenes.kitchen import script
+        return script().get("ui.controls", {}).get(str(self.index))
+
+    def draw_controls(self):
+        items = self.controls()
+        if items:
+            teamui.draw_hint_pill(self.text, items)
 
     # ---------- input (mouse converted to game space 1920x1080) ----------
     def to_game(self, x, y):

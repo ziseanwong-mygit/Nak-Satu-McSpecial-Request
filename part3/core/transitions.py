@@ -1,4 +1,10 @@
-"""Scene transitions: fade, iris, wipe, tray-slide, plus the chapter card "slam".
+"""Scene transitions: dissolve, tray push, fade, iris, wipe, plus the chapter card "slam".
+
+Round 4 (13 Nov): scene to scene is seamless. "dissolve" and "tray" never cover the screen: on the
+last frame of the old scene a snapshot of the picture is taken, the new scene starts at once
+underneath, and the snapshot cross-fades away ("dissolve") or is pushed off to the right by the
+loaded tray ("tray"). Nothing goes to black and there is no card. fade / iris / wipe still exist
+for Game Over and the hand-off to the next part.
 
 One Transitions object lives in Flow (it must outlive scenes). A transition has three parts:
   COVER   the screen fills                         (s runs 0 -> 1)
@@ -20,6 +26,7 @@ COVER = (24, 16, 32)
 STRIPE = C.GOLD
 CONFETTI_COLORS = ((255, 90, 90), (255, 210, 60), (90, 200, 255), (140, 230, 120), (240, 130, 220))
 CENTRE = (C.W / 2, C.H / 2)
+SNAP_KINDS = ("dissolve", "tray")   # seamless kinds: old picture snapshot over the new scene
 
 
 class Transitions:
@@ -42,6 +49,11 @@ class Transitions:
         self.focus_out = CENTRE
         self.text = TextCache()
         self.t = 0.0
+        # ---- seamless kinds ----
+        self.snap = None        # arcade.Texture of the old scene's last frame
+        self._want_snap = False
+        self._wait = 0          # update frames spent waiting for a draw to take the snapshot
+        self._snap_n = 0
 
     @property
     def active(self): return self.kind is not None
@@ -55,6 +67,12 @@ class Transitions:
         self.card, self.hold, self.hold_t, self._slammed = card, (hold or C.W2_CARD_HOLD), 0.0, False
         self.focus_in = focus or CENTRE
         self.focus_out = CENTRE
+        if kind in SNAP_KINDS:
+            self.card = None                           # seamless: never a card
+            self.dur = C.DISSOLVE_TIME if kind == "dissolve" else C.TRAY_PUSH_TIME
+            if dur:                                    # demo bot: faster
+                self.dur = min(self.dur, dur * 2)
+            self._want_snap, self._wait, self.snap = True, 0, None
         return True
 
     def open_covered(self, on_mid, card, hold):
@@ -68,6 +86,9 @@ class Transitions:
         self.shake = max(0.0, self.shake - self.shake * 9 * dt - 4 * dt)
         self._update_confetti(dt)
         if not self.kind:
+            return
+        if self.kind in SNAP_KINDS:
+            self._update_snap(dt)
             return
         if self.s < 1.0:                               # COVER
             self.s = min(1.0, self.s + dt / self.dur)
@@ -86,6 +107,71 @@ class Transitions:
             self.s += dt / self.dur
             if self.s >= 2.0:
                 self.kind, self.card = None, None
+
+    def _update_snap(self, dt):
+        if self._want_snap:                            # the next draw takes the snapshot
+            self._wait += 1
+            if self._wait <= 8:                        # (the game draws every frame; tests draw less often)
+                return
+            self._want_snap = False                    # nothing drew (headless test): just cut
+        if not self._mid_done:
+            self._mid_done, self.s = True, 1.0
+            if self.on_mid:
+                cb, self.on_mid = self.on_mid, None
+                cb()                                   # the new scene starts right away, under the snapshot
+            return
+        self.s += dt / self.dur
+        if self.s >= 2.0:
+            self.kind = None
+            self._drop_snap()
+
+    def _grab(self):
+        """Copy the 16:9 picture the old scene just drew (called at the end of its draw)."""
+        self._want_snap = False
+        try:
+            win = arcade.get_window()
+            cam = getattr(win.current_view, "ui_camera", None)
+            vp = getattr(cam, "viewport", None)
+            if vp is not None:
+                img = arcade.get_image(int(vp.left), int(vp.bottom), int(vp.width), int(vp.height), components=3)
+            else:
+                img = arcade.get_image(components=3)
+            if img.width > C.W or img.height > C.H:    # 4K screens: keep the texture small
+                img.thumbnail((C.W, C.H))
+            self._snap_n += 1
+            self.snap = arcade.Texture(img.convert("RGBA"), hash=f"p3_snap_{self._snap_n}")
+        except Exception:                              # pragma: no cover  (no GL read: plain cut)
+            self.snap = None
+
+    def _drop_snap(self):
+        if self.snap is not None:
+            try:
+                arcade.get_window().ctx.default_atlas.remove(self.snap)
+            except Exception:
+                pass
+        self.snap = None
+
+    def _draw_snap(self):
+        if self._want_snap:
+            self._grab()
+        if self.snap is None:
+            return
+        W, H = C.W, C.H
+        k = clamp(self.s - 1.0) if self._mid_done else 0.0     # 0 = old picture fully there .. 1 = gone
+        if self.kind == "dissolve":
+            a = int(255 * (1 - in_out_cubic(k)))
+            if a > 0:
+                arcade.draw_texture_rect(self.snap, arcade.LBWH(0, 0, W, H), alpha=a)
+            return
+        # tray push: the loaded tray slides in from the left and shoves the old picture off to the right
+        tray = get_assets().texture("tray")
+        tw = tray.width * C.W2_TRAY_SCALE
+        edge = in_out_cubic(k) * (W + tw) - tw / 2     # the tray's centre
+        left = edge + tw * 0.38                        # the old picture's left edge rides on the tray
+        if left < W:
+            arcade.draw_texture_rect(self.snap, arcade.LBWH(left, 0, W, H))
+        if k > 0:
+            self._draw_tray(edge)
 
     def _slam(self):
         """The card reached its normal size: shake it, fire the confetti cannons, play the sound."""
@@ -116,7 +202,9 @@ class Transitions:
 
     # ------------------------------------------------------------------ draw
     def draw(self):
-        if self.kind:
+        if self.kind in SNAP_KINDS:
+            self._draw_snap()
+        elif self.kind:
             self._draw_cover()
             if self.card and self.s >= 1.0 and not self._mid_done:
                 self._draw_card()
@@ -189,6 +277,12 @@ class Transitions:
             arcade.draw_lbwh_rectangle_filled(0, 0, max(0.0, edge), H, COVER)
         else:
             arcade.draw_lbwh_rectangle_filled(edge, 0, max(0.0, W - edge), H, COVER)
+        self._draw_tray(edge)
+
+    def _draw_tray(self, edge):
+        """The tray with the bouncing food at x = edge (centre), plus motion-blur ghosts and speed lines."""
+        tray = get_assets().texture("tray")
+        tw = tray.width * C.W2_TRAY_SCALE
         ty = C.W2_TRAY_Y + math.sin(self.t * 11) * 6
         th = tray.height * C.W2_TRAY_SCALE
         for g in (3, 2, 1):                            # ghost copies behind = motion blur
@@ -262,7 +356,7 @@ class Transitions:
         and unsafe in pyglet, see CounterScene._floater_text)."""
         size = max(12, int(size / 4) * 4)
         t = self.text.get(f"{key}:{text}@{size}", text, size, rgba, anchor_x="center", anchor_y="center",
-                          bold=True, font_name=C.FONT)
+                          font_name=C.FONT_BOLD)
         if tuple(t.color) != tuple(rgba):
             t.color = rgba
         t.x, t.y = x, y

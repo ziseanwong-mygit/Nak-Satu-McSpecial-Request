@@ -123,7 +123,7 @@ class ThoughtChoice:
         if s < 0.8:
             return
         self.scene.text.draw("th_prompt", self.prompt, cx, cy + h / 2 - 84, 28, (90, 80, 100), anchor_x="center",
-                             bold=True, font_name=C.FONT)
+                             font_name=C.FONT_BOLD)
         # 3. the icon buttons
         for i, label in enumerate(self.options):
             self._draw_option(i, label, o)
@@ -146,5 +146,5 @@ class ThoughtChoice:
         arcade.draw_texture_rect(t, arcade.XYWH(x, y + 22 + bob, t.width * k, t.height * k), angle=ang)
         col = C.RED if hov else INK
         self.scene.text.draw(f"th_num{i}", f"{i + 1}", x - 104, y + 84 + bob, 22, (150, 140, 160), anchor_x="center",
-                             bold=True, font_name=C.FONT)
-        self.scene.text.draw(f"th_opt{i}{hov}", label, x, y - 92, 22, col, anchor_x="center", bold=True, font_name=C.FONT)
+                             font_name=C.FONT_BOLD)
+        self.scene.text.draw(f"th_opt{i}{hov}", label, x, y - 92, 22, col, anchor_x="center", font_name=C.FONT_BOLD)

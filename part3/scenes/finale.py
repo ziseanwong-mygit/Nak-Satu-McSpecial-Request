@@ -284,12 +284,12 @@ class FinaleScene(CounterScene):
         outlined_rounded_rect(cx, cy, w, h, 36, (255, 248, 226), C.BLACK, 8)
         arcade.draw_lbwh_rectangle_filled(cx - w / 2, cy + h / 2 - 120, w, 100, C.RED)
         self.text.draw("fin_t", self.text_of("fin.card_title"), cx, cy + h / 2 - 92 + wob, 52, C.WHITE,
-                       anchor_x="center", bold=True, font_name=C.FONT)
+                       anchor_x="center", font_name=C.FONT_BOLD)
         # one row per mini-game; stars pop in one at a time (card_stars_shown counts them)
         shown = self.card_stars_shown
         y = cy + h / 2 - 190
         for i, (name, n) in enumerate(self._rated()):
-            self.text.draw(f"fin_r{i}", name, cx - w / 2 + 60, y - 14, 34, C.BLACK, bold=True, font_name=C.FONT)
+            self.text.draw(f"fin_r{i}", name, cx - w / 2 + 60, y - 14, 34, C.BLACK, font_name=C.FONT_BOLD)
             for k in range(C.MAX_STARS_PER_SCENE):
                 lit = k < n and shown > 0
                 if k < n:
@@ -302,7 +302,7 @@ class FinaleScene(CounterScene):
             info = (f"{self.text_of('fin.total')}: {total}/9   -   {grade}",
                     f"{self.text_of('fin.hype')}: {S.hype:.0f}/100     {self.text_of('fin.burger')}: {S.burger_quality * 100:.0f}%"
                     f"     {self.text_of('fin.retries')}: {sum(S.retries.values())}")
-            self.text.draw("fin_i0", info[0], cx, y - 20, 36, C.RED, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("fin_i0", info[0], cx, y - 20, 36, C.RED, anchor_x="center", font_name=C.FONT_BOLD)
             self.text.draw("fin_i1", info[1], cx, y - 80, 24, (60, 40, 30), anchor_x="center", font_name=C.FONT)
             recap = self._recap()
             if recap:
@@ -311,7 +311,7 @@ class FinaleScene(CounterScene):
             self._draw_stamp(cx + C.FIN_STAMP[0], cy - h / 2 + C.FIN_STAMP[1])
         if self.can_continue and int(self.time * 2) % 2 == 0:
             self.text.draw("fin_c", self.text_of("fin.continue"), cx, cy - h / 2 - 60, 30, C.WHITE,
-                           anchor_x="center", bold=True, font_name=C.FONT)
+                           anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_stamp(self, x, y):
         """APPROVED stamp: falls from huge to normal size (scale 3 -> 1), tilted, red ink."""
@@ -320,7 +320,7 @@ class FinaleScene(CounterScene):
         size = max(12, int(48 * s / 4) * 4)          # never 0 (DirectWrite), snapped to 4 px steps
         col = (200, 30, 30, 255)            # full ink (TextCache keeps the first alpha); the scale does the slam
         t = self.text.get("fin_st", self.text_of("fin.stamp"), size, col, anchor_x="center", anchor_y="center",
-                          bold=True, font_name=C.FONT)
+                          font_name=C.FONT_BOLD)
         t.font_size = size
         t.x, t.y, t.rotation = x, y, -14
         t.draw()

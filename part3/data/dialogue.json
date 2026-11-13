@@ -276,5 +276,8 @@
   "wow2.safe_banner": "SAVED BY THE MANAGER!",
   "s2.receipt_head": "ORDER #4096",
   "s2.receipt_total": "TOTAL: {n} ITEMS",
-  "s2.receipt_items": ["1x Big Mac", "1x Big Mac (again)", "12x Fries, extra crispy", "40x Nuggets, no nuggets", "3x Coke, less ice", "3x Ice, less Coke", "1x Salad (just kidding)", "7x McFlurry (machine OK??)", "99x Ketchup packets", "1x Happy Meal, sad toy", "5x Burger, hold the burger", "2x Apple pie, lava hot", "... 74 more items ...", "1x McSPECIAL REQUEST ???"]
+  "s2.receipt_items": ["1x Big Mac", "1x Big Mac (again)", "12x Fries, extra crispy", "40x Nuggets, no nuggets", "3x Coke, less ice", "3x Ice, less Coke", "1x Salad (just kidding)", "7x McFlurry (machine OK??)", "99x Ketchup packets", "1x Happy Meal, sad toy", "5x Burger, hold the burger", "2x Apple pie, lava hot", "... 74 more items ...", "1x McSPECIAL REQUEST ???"],
+  "ui.objective": {"1": "Help Jayvee find a seat", "2": "Help the kitchen out", "3": "Cook every order in time", "4": "Take the special request", "5": "Reach Jayvee without slipping", "6": "Build the perfect Big Mac", "7": "Hear the inspector's verdict"},
+  "ui.controls": {"1": [[["Click"], "Look around"], [["Space"], "Go find seats"]], "3": [[["Drag"], "Basket in / out of the oil"], [["Shake"], "Fries"], [["Flick"], "Flip a patty"], [["Click"], "Serve"], [["Hold"], "Pour soda"]], "4": [[["Space"], "Throw the next one faster"], [["Click"], "Same"]], "5": [[["A", "D"], "Walk"], [["Space"], "Jump"], [["S"], "Brace the tray"]], "6": [[["Space"], "Drop the ingredient"], [["Mouse"], "Trace the sauce"]]},
+  "ui.go_sub": "Attempt {n}. Don't give up, try again!"
 }

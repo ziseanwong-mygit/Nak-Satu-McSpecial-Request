@@ -4,6 +4,7 @@ Scenes never import each other; they call flow.complete(n, stars) / flow.fail(n,
 The Flow owns the things that must survive a scene change: audio, HUD, PostFX, transitions.
 """
 import arcade
+from .core.winfit import leave_fullscreen
 from . import config as C
 from .state import S
 from .core.audio import get_audio
@@ -44,10 +45,21 @@ class Flow:
         card = chapter card that slams in while the screen is covered; focus = where the iris closes."""
         hold = C.W2_CARD_HOLD_BOT if self.demo else C.W2_CARD_HOLD
         started = self.transitions.go(kind, on_mid, dur, card=card, hold=hold, focus=focus)
+        if started:
+            self.hush()                            # leaving the scene: voices stop at once
         sfx = C.TRANSITION_SFX.get(kind) if started else None
         if sfx:
             self.audio.sfx(*sfx)
         return started
+
+    def hush(self):
+        """Cut the current scene's voice-over and talk blips immediately (scene jump, next/previous,
+        retry, fail) and stop its dialogue from starting new clips while the transition covers it."""
+        view = self.window.current_view
+        dlg = getattr(view, "dialogue", None)
+        if dlg is not None:
+            dlg.silent = True
+        self.audio.cut_lines(view)
 
     def _slam_sound(self, card):
         """Called by Transitions at the moment a chapter card (or the opening logo) hits."""
@@ -92,9 +104,10 @@ class Flow:
             return
         self._toast_t -= dt
         alpha_ = int(255 * max(0.0, min(1.0, self._toast_t / 0.3)))   # clamp: the last frame can dip below 0
-        arcade.draw_lbwh_rectangle_filled(C.W - 380, C.H - 90, 350, 60, (0, 0, 0, int(alpha_ * 0.6)))
-        scene.text.draw("vol_toast", self._toast, C.W - 205, C.H - 70, 26, (255, 255, 255, alpha_),
-                        anchor_x="center", bold=True, font_name=C.FONT)
+        ty = C.H - (90 + C.HUD_TOP_OFFSET * 2 if C.HEADER else 90)    # under the header + stars (round 4)
+        arcade.draw_lbwh_rectangle_filled(C.W - 380, ty, 350, 60, (0, 0, 0, int(alpha_ * 0.6)))
+        scene.text.draw("vol_toast", self._toast, C.W - 205, ty + 20, 26, (255, 255, 255, alpha_),
+                        anchor_x="center", font_name=C.FONT_BOLD)
 
     # ---------- navigation ----------
     def start(self, n=1):
@@ -134,7 +147,7 @@ class Flow:
         S.retries[n] = S.retries.get(n, 0) + 1
         from .scenes.gameover import GameOverView
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
-        self._transition("fade", lambda: self.window.show_view(GameOverView(self, n, reason)), dur)
+        self._transition(C.TRANSITION_FAIL, lambda: self.window.show_view(GameOverView(self, n, reason)), dur)
 
     def _rescue(self, n):
         """Safe mode (F9): the scene's own fail comedy has already played; instead of Game Over the
@@ -146,6 +159,23 @@ class Flow:
         self.audio.sfx(*C.W2_SAFE_SFX)
         S.set_stars(n, C.W2_SAFE_STARS)
         self.goto(n + 1)
+
+    def main_menu(self):
+        """MAIN MENU on the Game Over screen: the group's menu when Part 3 runs inside the full game,
+        otherwise Part 3 starts again from its opening."""
+        try:
+            from cutscene import MenuView  # type: ignore   # the group's main menu (Josh's cutscene.py)
+        except Exception:
+            MenuView = None
+        dur = C.DEMO_TRANSITION_TIME if self.demo else None
+        if MenuView is None:
+            self._transition("fade", lambda: self.start(1), dur)
+            return
+
+        def go():
+            self.audio.shutdown()             # Part 3's music and loops stop; the menu plays its own
+            self.window.show_view(MenuView())
+        self._transition("fade", go, dur)
 
     def retry(self, n):
         dur = C.DEMO_TRANSITION_TIME if self.demo else None
@@ -205,14 +235,14 @@ class Flow:
             for label, col, on in (("DEMO", C.RED, True), ("SAFE", (60, 170, 90), self.safe)):
                 if on:
                     arcade.draw_lbwh_rectangle_filled(x - 80, 18, 160, 46, (*col, a))
-                    scene.text.draw("tag_" + label, label, x, 28, 24, C.WHITE, anchor_x="center", bold=True, font_name=C.FONT)
+                    scene.text.draw("tag_" + label, label, x, 28, 24, C.WHITE, anchor_x="center", font_name=C.FONT_BOLD)
                     x -= 180
         if self._banner_t > 0:
             self._banner_t -= dt
             k = max(0.0, min(1.0, (C.W2_BANNER_S - self._banner_t) * 6, self._banner_t * 3))   # clamp (was a crash)
             arcade.draw_lbwh_rectangle_filled(0, C.H * 0.2 - 60, C.W, 130, (20, 120, 60, int(230 * k)))
             scene.text.draw("banner", self._banner, C.CX, C.H * 0.2 - 22, 56, (255, 255, 255, int(255 * k)),
-                            anchor_x="center", bold=True, font_name=C.FONT)
+                            anchor_x="center", font_name=C.FONT_BOLD)
 
     # ---------- dev keys (DEV_KEYS) ----------
     def dev_key(self, sym, scene) -> bool:
@@ -235,9 +265,12 @@ class Flow:
             self.window.set_fullscreen(False)
             self.window.set_size(*sizes[i])
         elif sym == K.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-        elif sym == K.ESCAPE:
-            arcade.exit()
+            if self.window.fullscreen:
+                leave_fullscreen(self.window)
+            else:
+                self.window.set_fullscreen(True)
+        elif sym == K.ESCAPE and self.window.fullscreen:   # same as the teammates' scenes: Esc leaves fullscreen
+            leave_fullscreen(self.window)                   # ... back to the starting window size, centred
         else:
             return False
         return True
@@ -250,7 +283,7 @@ class Flow:
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
                  f"Ctrl+F1..F7 jump to S1..S6/finale   F8 demo mode (then F9 safe, F10 fail)   safe {self.safe}",
-                 f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
+                 f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc leave fullscreen"]
         arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
         for i, t in enumerate(lines):
             scene.text.draw(f"ov{i}", t, 14, 12 + (len(lines) - 1 - i) * 30, 18, (180, 255, 180), font_name="Consolas")

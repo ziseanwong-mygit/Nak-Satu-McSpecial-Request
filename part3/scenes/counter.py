@@ -184,7 +184,7 @@ class CounterScene(Scene):
         """Pop-in size comes from the cache key; the fade-out alpha is set here every frame
         (TextCache only updates the colour when the RGB changes)."""
         # one cached Text per 4 px size step: changing font_size on a live Text crashes pyglet
-        t = self.text.get(f"{key}@{size}", text, size, rgba, anchor_x="center", bold=True, font_name=C.FONT)
+        t = self.text.get(f"{key}@{size}", text, size, rgba, anchor_x="center", font_name=C.FONT_BOLD)
         if tuple(t.color) != tuple(rgba):
             t.color = rgba
         t.x, t.y = x, y

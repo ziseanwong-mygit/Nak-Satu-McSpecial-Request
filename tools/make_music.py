@@ -325,11 +325,17 @@ SOUNDS = {
     "splash": splash, "bot_beep": bot_beep, "toy_whirr": toy_whirr, "catch_tick": catch_tick,
 }
 OWNED = set(SOUNDS)          # make_sfx*.py skip these names
+# Round 4 (13 Nov): these two beds are now REAL recordings (Sean's crowd_talking_noise.mp3 and
+# mcdonald_beeping_noise.mp3, looped and levelled to -24 dB). This tool must never overwrite them.
+EXTERNAL = {"crowd_background_noise", "mcd_machine_sound"}
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, fn in SOUNDS.items():
+        if name in EXTERNAL and (OUT / f"{name}.wav").exists():
+            print(f"kept  {name:24s} (real recording)")
+            continue
         x = fn()
         synth.write_wav(OUT / f"{name}.wav", x)
         print(f"wrote {name:24s} {len(x) / SR:5.1f} s")

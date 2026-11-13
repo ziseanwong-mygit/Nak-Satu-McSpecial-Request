@@ -611,7 +611,7 @@ class BurgerScene(Scene):
             a = int(255 * clamp(2 - u * 2))
             y = f["y"] + out_cubic(u) * 90
             for dx, dy, col in ((4, -4, (20, 16, 24, a)), (0, 0, (*f["color"][:3], a))):
-                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, bold=True, anchor_x="center", font_name=C.FONT)
+                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, anchor_x="center", font_name=C.FONT_BOLD)
                 t.color = col
                 t.x, t.y = f["x"] + dx, y + dy
                 t.draw()
@@ -666,15 +666,15 @@ class BurgerScene(Scene):
             left = max(0.0, C.S6_SAUCE_TIME - self.phase_t)
             outlined_rounded_rect(hx, y, 600, 64, 26, (255, 214, 60), C.BLACK, 5)
             self.text.draw("sauce_hint", f"{script()['s6.sauce_prompt']}  {left:0.0f}", hx, y - 12, 24, C.BLACK,
-                           anchor_x="center", bold=True, font_name=C.FONT)
+                           anchor_x="center", font_name=C.FONT_BOLD)
             return
-        if self.state != "play" or self.hint_t > 6.0:
+        if C.DIALOGUE_BAR or self.state != "play" or self.hint_t > 6.0:   # team look: the bottom hint pill (Scene.controls)
             return
         a = clamp(6.0 - self.hint_t)
         for i, line in enumerate(script()["s6.hints"]):
             y = 560 - i * 70 + math.sin(self.time * 4 + i) * 4
             outlined_rounded_rect(C.CX + 560, y, 440, 54, 24, (255, 250, 232, int(235 * a)), (20, 16, 24, int(255 * a)), 5)
-            self.text.draw(f"hint{i}", line, C.CX + 560, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"hint{i}", line, C.CX + 560, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_banner(self):
         b = self.banner
@@ -684,7 +684,7 @@ class BurgerScene(Scene):
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1300 + smoothstep((u - 0.75) / 0.25) * 1300
             size = b.get("size", 64)
             outlined_rounded_rect(C.CX + slide, 840, 1000, 120, 30, (255, 214, 60), C.BLACK, 7)
-            self.text.draw(f"banner{size}", b["text"], C.CX + slide, 840 - size * 0.4, size, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"banner{size}", b["text"], C.CX + slide, 840 - size * 0.4, size, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         if self.win and b["t"] > 0.5:
             for i in range(3):
                 pop = out_cubic(clamp((b["t"] - 0.5 - i * 0.18) * 4))
@@ -699,13 +699,13 @@ class BurgerScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         for i, (line, icon) in enumerate(zip(sc["controls"], ("hand_grip", "patty_side", "sauce_bottle"))):
             y = cy + 110 - i * 96
             t = tex(icon)
             draw_tex(icon, cx - w / 2 + 110, y, 84 / max(t.width, t.height))
-            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
+            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
             tx.x, tx.y, tx.anchor_y = cx - w / 2 + 200, y + 34, "top"
             tx.draw()
         tx = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
@@ -713,7 +713,7 @@ class BurgerScene(Scene):
         tx.draw()
         by = cy - h / 2 - 62 + math.sin(self.time * 5) * 5
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def _world_mouse(self, x, y):

@@ -17,12 +17,17 @@ LOG_DIR = ROOT / "logs"
 DIALOGUE_JSON = Path(__file__).resolve().parent / "data" / "dialogue.json"
 
 # ---- shared look (reuse the group's ui.py when it exists, docs/15) ----
+# The group's ui.py (repo root) is the single source of the team look: fonts + palette (consistency pass).
 try:
-    from ui import FONT, RED, GOLD  # type: ignore
-except Exception:
-    FONT = ("Comic Sans MS", "Arial")
-    RED = (214, 40, 40)
-    GOLD = (255, 200, 40)
+    from ui import FONT, FONT_BOLD, RED, GOLD, NAVY, MUTED  # type: ignore
+except Exception:  # same values as ui.py, so Part 3 looks the same even without it
+    FONT = ("Segoe UI Semibold", "Segoe UI", "Calibri", "Arial")
+    FONT_BOLD = ("Segoe UI Black", "Segoe UI Bold", "Segoe UI", "Arial")
+    RED = (218, 41, 28)
+    GOLD = (255, 199, 44)
+    NAVY = (14, 18, 32)
+    MUTED = (200, 208, 222)
+INK = (34, 38, 56)                 # team body-text colour (cutscene / dining dialogue)
 BLACK = (20, 16, 24)
 WHITE = (255, 255, 255)
 
@@ -61,7 +66,7 @@ SPEAKERS = {
 SPEAKER_DEFAULT = "Narrator"
 
 # ---- dialogue ----
-TYPEWRITER_CPS = 38.0           # characters per second
+TYPEWRITER_CPS = 55.0           # characters per second (same as the team's dialogue bar)
 TYPEWRITER_PUNCT_PAUSE = 0.12   # extra pause after . , ! ? (seconds)
 BLIP_EVERY_N_CHARS = 2
 BLIP_LEN = 0.055
@@ -732,9 +737,11 @@ W2_SAFE_SFX = ("sting_success", 0.8)
 # ---- chapter card: slams in while the screen is covered, between two scenes ----
 W2_CHAPTER_CARDS = True
 W2_CHAPTERS = {                 # scene -> (small line, big line)
-    1: ("SCENE 1", "The Seat Hunt"), 2: ("SCENE 2", "The Recruitment"), 3: ("SCENE 3", "Kitchen Rush"),
-    4: ("SCENE 4", "The Special Request"), 5: ("SCENE 5", "Tray Run"), 6: ("SCENE 6", "Burger Architect"),
-    7: ("FINALE", "The Inspector's Verdict"),
+    # Part 3 is the group's Scene 3, so its six parts are numbered inside it (consistency pass, Sean 13 Nov)
+    1: ("SCENE 3 · PART 1 OF 6", "The Seat Hunt"), 2: ("SCENE 3 · PART 2 OF 6", "The Recruitment"),
+    3: ("SCENE 3 · PART 3 OF 6", "Kitchen Rush"), 4: ("SCENE 3 · PART 4 OF 6", "The Special Request"),
+    5: ("SCENE 3 · PART 5 OF 6", "Tray Run"), 6: ("SCENE 3 · PART 6 OF 6", "Burger Architect"),
+    7: ("SCENE 3 · FINALE", "The Inspector's Verdict"),
 }
 W2_CARD_HOLD = 1.15             # seconds the card stays (slam + read + exit)
 W2_CARD_HOLD_BOT = 0.45         # same, while the --demo bot plays (recordings stay short)
@@ -834,3 +841,79 @@ WINDOW_TITLEBAR = 60            # px reserved above the window for the title bar
 NARRATION_BOX_LIFT = 20
 # ---- scene jump keys: Ctrl + F1..F7 (no need to turn on demo mode first) ----
 JUMP_KEYS_NEED_CTRL = True
+
+# ---- consistency pass (13 Nov): same look as the teammates' parts (ui.py, text_bar.png, button PNGs) ----
+TEAM_IMG_DIR = ROOT / "assets" / "images"       # the group's shared images (same paths as their branches)
+TEAM_SND_DIR = ROOT / "assets" / "sounds"
+GROUP_SCENE_NO = 3                              # Part 3 is the group's Scene 3 (Outside = 1, Dining fight = 4)
+# dialogue bar = s4_common.DialogueBar: text_bar.png 1240 px wide, 10 px above the bottom edge
+DIALOGUE_BAR = True                             # False = the old speech bubbles + narrator strip
+BAR_W, BAR_BOTTOM = 960, 10                     # 960 (team: 1240) so it covers less of the characters
+BAR_POS = "bottom"                                 # "top": Sean / Jayvee stay fully visible (Sean, 13 Nov); "bottom" = team spot
+BAR_TOP_MARGIN = 12                             # gap above the bar when it sits at the top
+BAR_NAME_COLOR = (120, 16, 10)
+BAR_NAME_SIZE, BAR_BODY_SIZE = 22, 26
+BAR_TEXT_W = 1060                               # body text width (image px, scaled with the bar)
+BAR_TEXT_H = 200                                # body text may use this much height before the font shrinks
+BAR_HINT = "Space / Click"
+BAR_SLIDE = 60                                  # px the bar slides up when a conversation starts
+# header (OutsideScene): "SCENE n" + title top left with a red bar, OBJECTIVE + goal top right with a gold bar
+HEADER = True
+HEADER_X, HEADER_Y = 74, 40                     # small line baseline is H - HEADER_Y, title 26 px lower
+HEADER_GRADIENT_H = 110                         # dark top gradient behind the header (0,0,0,150) -> transparent
+HUD_TOP_OFFSET = 96                             # Hype meter / stars / badge sit this much lower under the header
+# control hints (OutsideScene / FightView): dark pill at the bottom centre with key caps, shown while playing
+HINT_PILL_Y = 58
+HINT_CAP_SIZE = 44
+CONTROLS_STATES = {1: ("explore",), 3: ("play",), 4: ("montage",), 5: ("play",), 6: ("play",)}   # scene -> states
+# choice buttons (CutsceneView): red pill = picked, grey = other, gold border + glow
+CHOICE_PILL_W, CHOICE_PILL_H, CHOICE_PILL_GAP = 620, 104, 26
+# game over (jv-fight FightOverView): pixel title, caption pill, yellow MAIN MENU / RETRY buttons
+GO_TITLE_Y = 870
+GO_CAPTION_Y = 670
+GO_BUTTONS_Y = 90
+GO_BUTTON_DX = 220
+GO_SOUND = "Genshin Impact Game over Sound effect.mp3"
+GO_SOUND_VOL = 0.8
+GO_BG = {1: "bg_counter_back", 2: "bg_counter_back", 3: "bg_kitchen_tiles", 4: "bg_kitchen_area",
+         5: "bg_dining1", 6: "bg_dining2", 7: "bg_dining2"}
+
+
+# ======================================================================= ROUND 4 (13 Nov, Sean's playtest)
+# ---- seamless scene changes: no chapter cards, no black screen ----
+# "dissolve" = the old scene's last frame cross-fades into the new scene (already running underneath).
+# "tray"     = the loaded tray slides in and pushes the old picture off to the right (S4 -> S5 only).
+# "fade" (through dark) is kept only for the hand-off to the next part, whose own view fades in from black.
+W2_CHAPTER_CARDS = False        # True = bring the "SCENE 3 · PART n OF 6" cards back
+W2_OPENING = False              # True = the game-logo slam before S1 comes back
+TRANSITION_AFTER = {1: "dissolve", 2: "dissolve", 3: "dissolve", 4: "tray", 5: "dissolve", 6: "dissolve", 7: "fade"}
+TRANSITION_RETRY = "dissolve"   # Game Over -> RETRY
+TRANSITION_FAIL = "dissolve"    # scene -> Game Over
+DISSOLVE_TIME = 0.7             # seconds for the cross-fade
+TRAY_PUSH_TIME = 1.1            # seconds for the tray to cross the screen
+TRANSITION_SFX["dissolve"] = None
+TRANSITION_SFX["tray"] = ("sfx_tray_slide", 0.6)
+
+# ---- ambience under the music ----
+# crowd_background_noise.wav and mcd_machine_sound.wav are now Sean's real recordings
+# (crowd_talking_noise.mp3, mcdonald_beeping_noise.mp3), looped by tools/loopify.py at -24 dB.
+# Levels are set so the beds sit about 8-10 dB under the music.
+VOL_BUS["amb"] = 0.55
+S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.25))   # S1, S2 restaurant: talking + machines
+S4_AMB = (("mcd_machine_sound", 0.35), ("food_sizzling_sound", 0.15), ("food_frying_sound", 0.15))
+AMB_EXTRA = {                   # extra beds started by the Scene base (the scene's own crowd bed stays)
+    5: (("mcd_machine_sound", 0.18),),     # Tray Run (dining room)
+    6: (("mcd_machine_sound", 0.18),),     # Burger Architect (dining room)
+    7: (("mcd_machine_sound", 0.15),),     # finale (dining room)
+}
+
+# ---- Game Over: the whole cast, disappointed ----
+GO_GROUP_ART = "group_disappointed"   # one picture of all four (asset request); used as soon as it exists
+GO_GROUP_H = 470
+GO_CAST_Y = 150                 # feet line of the cast
+GO_CAST = (                     # (pose, x offset from centre, height px, lean deg) until the group picture arrives
+    ("joshua_idle", -560, 450, -2), ("sean_think", -190, 390, 3),
+    ("jayvee_hungry", 190, 420, -3), ("xuexian_panic", 560, 400, 2),
+)
+GO_CAST_TINT = (200, 200, 225, 255)   # a little grey-blue: the mood drained out of them
+
