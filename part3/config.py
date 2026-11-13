@@ -449,17 +449,30 @@ S6_FG_CROP = 260
 S6_SURFACE_Y = 205              # y the food rests on (the visible table top)
 S6_MAT = (930, 196, 1.15)       # burger_mat: centre x, centre y, scale
 S6_STACK_X = 930                # x of the bottom bun = centre of the target column
-S6_PLATE = (250, 150, 1.25)     # plate on the left holding the waiting ingredients
-S6_SAUCE_STAND = (530, 262, 0.58)
+# Waiting ingredients: one small plate per kind, resting on the table (Sean, 13 Nov: no floating piles).
+# The art on a plate is the same side-view layer the hand drops, so the player recognises it.
+S6_PLATES = [                   # (kind, plate centre x, plate centre y): back row first (drawn first)
+    ("bun_bottom", 115, 178), ("patty", 330, 178), ("cheese", 545, 178), ("bun_top", 1370, 178),
+    ("bun_middle", 220, 82), ("pickles", 440, 82), ("onions", 1470, 82),
+]
+S6_PLATE_SCALE = 0.55           # plate art 360x101 -> ~198x56 px
+S6_PLATE_ITEM_W = 165           # an ingredient on a plate is drawn this wide
+S6_PLATE_SEAT = 6               # px above the plate centre where the food sits (the dish's inner surface)
+S6_PLATE_STACK = 0.8            # two of the same item (patties) stack: next one sits this fraction of a layer higher
+S6_PLATE_SHADOW = (230, 34, 60) # soft shadow under each plate: width, height, alpha
+S6_SAUCE_STAND = (1790, 262, 0.58)
 S6_EASEL = (1655, 360, 0.95)    # easel_board with the Big Mac target picture
-S6_EASEL_BURGER = (0, 70, 0.62) # big_mac on the board: offset from the easel centre, scale
+# board centre is 109 px above the easel centre at scale 0.95 (white area in the art: y 13..277 of 520);
+# 0.52 -> 218x203 px, inside the 456x251 px board with a margin all round
+S6_EASEL_BURGER = (0, 109, 0.52) # big_mac on the board: offset from the easel centre, scale
+S6_EASEL_GLOW_R = 120           # win glow behind the easel picture
 S6_CAST = [                     # (character, x, y of the image bottom, scale): lower bodies hidden by the table
     ("xuexian", 200, 70, 0.62),
     ("jayvee", 600, 60, 0.62),
-    ("joshua", 1270, 90, 0.56),
+    ("joshua", 1270, -15, 0.70),  # his art is full-body (smaller head): bigger, and lower so he stands BEHIND the table
 ]
 S6_GHOST_ALPHA = 46             # ghost Big Mac drawn behind the stack = the target
-S6_GHOST_SCALE = 0.90
+S6_GHOST_SCALE = (0.70, 0.80)   # x, y: ~294x312 px, about as wide as the buns (269 px) and as tall as the finished stack
 
 # ---- the swinging hand: a pendulum hung from a pivot above the screen ----
 S6_PIVOT = (930, 1580)          # pendulum pivot (off-screen, above the stack)
@@ -468,7 +481,9 @@ S6_SWING_DEG = 30.0             # amplitude: about +-380 px at the fist
 S6_SWING_PERIOD = 2.7           # seconds per full swing at the start
 S6_SWING_SPEEDUP = 0.045        # period shrinks 4.5% per successful drop (8 drops now, so a bit less than docs/03's 6%)
 S6_HAND_SCALE = 0.85
-S6_GRIP_OVERLAP = 14            # the held ingredient's top edge tucks this many px into the fist
+S6_GRIP_OVERLAP = 30            # the held ingredient's top edge tucks this many px into the fist (fingers in front)
+S6_HAND_HOLD_TEX = ("hand_pinch", "hand_grip")   # first one that exists: pinching hand (requested art), else the fist
+S6_HELD_TILT = 0.25             # the held item leans this fraction of the arm angle (same as the drop)
 S6_INHERIT = 0.10               # how much of the hand's sideways speed a dropped ingredient keeps (lead the swing a little)
 S6_RESPAWN_S = 0.65             # time for the hand to fetch the next ingredient
 
@@ -687,15 +702,24 @@ S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transi
 S4_BOT_TONE = 2                 # demo bot picks "dramatic"
 
 # ---- FINALE (bg_dining2 + fg_table, same seating as S6) ----
-FIN_CAST = [("xuexian", 200, 70, 0.62), ("jayvee", 600, 60, 0.62), ("joshua", 1270, 90, 0.56)]
-FIN_SEAN = (1640, 40, 0.62)     # Sean stands behind the table on the right (legs hidden by it)
+FIN_CAST = [("xuexian", 200, 70, 0.67), ("jayvee", 600, 60, 0.67), ("joshua", 1240, 60, 0.67)]   # ~8% bigger; Joshua now same height as the others and leaning in (lower, nearer the meal)
+FIN_SEAN = (1640, 40, 0.67)     # Sean stands behind the table on the right (legs hidden by it)
 FIN_TABLE_TOP = 250
 FIN_FG_CROP = 260
-FIN_BURGER = (930, 330, 0.75)   # the finished Big Mac on the mat (x, centre y, scale)
-FIN_MAT = (930, 196, 1.15)
-FIN_MOUTH = (790, 450)          # where the burger meets Jayvee's mouth (to his right, never over his face)
-FIN_BITES = 3                   # CHOMP x3, the burger shrinks each time
-FIN_BITE_GAP = 0.75
+FIN_MAT = (930, 140, 1.35)      # ~648x192 px: x 606..1254 (under fries + cola), y 44..236 = fully inside the tabletop (back edge at FIN_TABLE_TOP)
+# The complete meal set in the middle of the table for Joshua to inspect (Jayvee does NOT eat it: the
+# teammates' next scene has Jayvee and Sean enjoy the meal together). Drawn in this order (back first).
+FIN_MEAL = (                    # (asset id, centre x, bottom y, scale)
+    ("fries_box", 700, 105, 0.62),
+    ("cup_cola", 1165, 105, 0.62),
+    ("big_mac", 930, 95, 0.46),   # ~193x179 px: a hair shorter than the fries box (198 px) but wider, like the real thing
+)
+FIN_MEAL_GLOW = (930, 240, 440, 190)   # golden glow behind the set while it waits: centre x, y, half width, half height
+FIN_INSPECT_ZOOM = 1.12         # camera push-in on the meal while Joshua inspects it
+FIN_LENS_R = 150                # inspection lens (light ring) radius
+FIN_LENS_MOVE = 0.55            # seconds the lens glides to the next item
+FIN_LENS_HOLD = 0.45            # seconds it rests on an item before the tick pops
+FIN_TICK_R = 28                 # green tick badge above each item that passed
 FIN_SPOT_ALPHA = 175            # darkness around Joshua at the reveal
 FIN_CARD = (700, 560, 900, 740)     # rating card: centre x, centre y, w, h (left of Joshua's bubble)
 FIN_ROW_H = 90                  # one row per mini-game
@@ -732,8 +756,8 @@ VO_CANDIDATES = (
     "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-US-GuyNeural", "en-US-AriaNeural",
     "en-IN-PrabhatNeural", "en-IN-NeerjaNeural", "en-AU-WilliamNeural", "en-US-AnaNeural",
 )
-VO_CAST = {"Sean": "en-GB-RyanNeural", "Jayvee": "en-AU-WilliamNeural", "Xue Xian": "en-US-GuyNeural",
-           "Joshua": "en-SG-WayneNeural", "Boss": ""}   # Sean, 13 Nov. Empty = that character uses blips
+VO_CAST = {"Sean": "en-US-ChristopherNeural", "Jayvee": "en-US-BrianNeural", "Xue Xian": "en-US-GuyNeural",
+           "Joshua": "en-US-AndrewNeural", "Boss": ""}   # Sean, 13 Nov. Empty = that character uses blips
 VO_STYLE = {                    # edge-tts rate / pitch per character (acting, not a different voice)
     "Sean":     dict(rate="+5%",  pitch="+0Hz"),
     "Jayvee":   dict(rate="+10%", pitch="+0Hz"),

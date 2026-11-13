@@ -206,10 +206,11 @@ class BurgerScene(Scene):
         self.hand_xy, self.hand_ang = (x, y), math.degrees(a)
 
     def _held_pos(self):
-        """Centre of the held ingredient: hangs below the fist along the arm's direction."""
+        """Centre of the held ingredient: it hangs straight DOWN from the fingertips (gravity), not along
+        the arm, and its top edge tucks S6_GRIP_OVERLAP px into the fingers so the hand visibly grips it."""
         _, h = self.held.size()
         x, y = self.hand_xy
-        return rot(0, -(h / 2 - C.S6_GRIP_OVERLAP), x, y, self.hand_ang)
+        return x, y - h / 2 + C.S6_GRIP_OVERLAP
 
     # ---------------------------------------------------------------- play phases
     def _update_phase(self, dt):
@@ -246,7 +247,7 @@ class BurgerScene(Scene):
         if self.state != "play" or self.phase != "hold" or not self.held:
             return
         x, y = self._held_pos()
-        self.falling = self.stack.drop(self.held.kind, x, y, self.hand_v * C.S6_INHERIT, self.hand_ang * 0.25)
+        self.falling = self.stack.drop(self.held.kind, x, y, self.hand_v * C.S6_INHERIT, self.hand_ang * C.S6_HELD_TILT)
         self.held = None
         self._set_phase("fall")
         self.audio.sfx("whoosh_flick", 0.5, speed=1.0 + C.S6_DROP_PITCH_STEP * self.step_i)
@@ -498,11 +499,12 @@ class BurgerScene(Scene):
 
     def _draw_easel(self):
         x, y, s = C.S6_EASEL
-        draw_tex("easel_board", x, y + math.sin(self.time * 0.8) * 2, s)
+        y += math.sin(self.time * 0.8) * 2                  # board and picture bob together
+        draw_tex("easel_board", x, y, s)
         ox, oy, bs = C.S6_EASEL_BURGER
         glow = 0.5 + 0.5 * math.sin(self.time * 3)
         if self.win:
-            arcade.draw_circle_filled(x + ox, y + oy, 200 + glow * 20, (255, 230, 120, 70))
+            arcade.draw_circle_filled(x + ox, y + oy, C.S6_EASEL_GLOW_R + glow * 15, (255, 230, 120, 70))
         draw_tex("big_mac", x + ox, y + oy, bs)
 
     def _draw_mat_and_ghost(self):
@@ -511,27 +513,40 @@ class BurgerScene(Scene):
         # target: a faint Big Mac standing where the burger should be built (docs/16: ghost outline)
         if self.state not in ("win",):
             t = tex("big_mac")
-            s = C.S6_GHOST_SCALE
+            sx, sy = C.S6_GHOST_SCALE                    # sized to the real ingredients, not the poster
             pulse = 1 + 0.4 * math.sin(self.time * 3)
-            arcade.draw_texture_rect(t, arcade.XYWH(C.S6_STACK_X, C.S6_SURFACE_Y + t.height * s / 2 - 8, t.width * s, t.height * s),
+            arcade.draw_texture_rect(t, arcade.XYWH(C.S6_STACK_X, C.S6_SURFACE_Y + t.height * sy / 2 - 8, t.width * sx, t.height * sy),
                                      alpha=int(C.S6_GHOST_ALPHA * pulse))
 
     def _draw_plate(self):
-        """The plate on the left holds what is still to come; items leave it as they are used."""
-        px, py, ps = C.S6_PLATE
+        """One small plate per ingredient kind on the table; each holds what is still to come of that kind
+        (side-view art, the same picture the hand drops) and empties as the hand takes them."""
         k = self.intro_drop["plate"].v
-        drop = (1 - k) * 700
-        draw_tex("plate", px, py + drop, ps)
-        waiting = [o for o in self.order[self.step_i + (0 if self.state in ("intro", "card") else 1):] if o != "sauce"]
-        for i, kind in enumerate(waiting):
-            icon = self._icon(kind)
-            t = tex(icon)
-            s = 110 / t.width
-            draw_tex(icon, px - 120 + (i % 3) * 120, py + 34 + (i // 3) * 46 + drop, s,
-                     angle=math.sin(self.time * 2 + i) * 3)
+        drop = (1 - k) * 700                            # the plates land on the table in the intro
+        left = self._waiting_counts()
+        sw, sh, sa = C.S6_PLATE_SHADOW
+        for kind, x, y in C.S6_PLATES:
+            arcade.draw_ellipse_filled(x, y - 14, sw * k, sh * k, (0, 0, 0, int(sa * k)))
+            draw_tex("plate", x, y + drop, C.S6_PLATE_SCALE)
+            t = item_tex(C.S6_ITEMS[kind])
+            s = C.S6_PLATE_ITEM_W / t.width
+            h = t.height * s
+            for j in range(left.get(kind, 0)):         # sits ON the plate; a second one sits on the first
+                cy = y + C.S6_PLATE_SEAT + h / 2 + j * h * C.S6_PLATE_STACK + drop
+                arcade.draw_texture_rect(t, arcade.XYWH(x, cy, t.width * s, h))
         if self.phase != "sauce" and "sauce" in self.order[self.step_i:]:
             sx, sy, ss = C.S6_SAUCE_STAND
             draw_tex("sauce_bottle", sx, sy + (1 - self.intro_drop["sauce"].v) * 700, ss)
+
+    def _waiting_counts(self):
+        """How many of each ingredient are still on the plates (the one in the hand has left already)."""
+        start = self.step_i + (0 if self.state in ("intro", "card") else 1)
+        if self.state == "play" and self.phase == "fetch" and self.held is None:
+            start = self.step_i                         # the hand has not picked it up yet
+        counts = {}
+        for kind in self.order[start:]:
+            counts[kind] = counts.get(kind, 0) + 1
+        return counts
 
     @staticmethod
     def _icon(kind):
@@ -567,7 +582,7 @@ class BurgerScene(Scene):
         if self.held:
             hx, hy = self._held_pos()
             self._draw_held(hx, hy)
-        t = tex("hand_grip" if self.held else "hand_open")
+        t = tex(self._hold_tex() if self.held else "hand_open")
         s = C.S6_HAND_SCALE
         w, h = t.width * s, t.height * s
         cx, cy = rot(0, h / 2, x, y, self.hand_ang)     # (x, y) = bottom of the fist
@@ -578,8 +593,14 @@ class BurgerScene(Scene):
         t = item_tex(sp)
         w = t.width * sp["scale"]
         h = sp["draw_h"] or t.height * sp["scale"]
-        sway = math.sin(self.time * 6) * 2
-        arcade.draw_texture_rect(t, arcade.XYWH(x, y, w, h), angle=-(self.hand_ang + sway))
+        sway = math.sin(self.time * 6) * 2                  # a little dangle while it swings
+        arcade.draw_texture_rect(t, arcade.XYWH(x, y, w, h), angle=-(self.hand_ang * C.S6_HELD_TILT + sway))
+
+    @staticmethod
+    def _hold_tex():
+        """Hand art while holding: the pinching hand once it is delivered, the closed fist until then."""
+        from ..core.assets import get_assets
+        return next((t for t in C.S6_HAND_HOLD_TEX if get_assets().has(t)), C.S6_HAND_HOLD_TEX[-1])
 
     def _draw_sauce_hand(self):
         """Sauce step: the guide zigzag, the bottle upside down in the hand, following the mouse."""

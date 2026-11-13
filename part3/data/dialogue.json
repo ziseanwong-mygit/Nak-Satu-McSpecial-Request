@@ -230,16 +230,11 @@
     },
     {
       "s": "Jayvee",
-      "t": "Okay okay, I'm eating now!"
+      "t": "Big Mac, fries and Coke. The full set! Can we eat now?"
     }
   ],
-  "fin.chomp": "CHOMP!",
-  "fin.yum": [
-    {
-      "s": "Jayvee",
-      "t": "Mmm! Sedap gila! Best burger ever!"
-    }
-  ],
+  "fin.meal": {"big_mac": "BIG MAC", "fries_box": "FRIES", "cup_cola": "COKE"},
+  "fin.passed": "PASSED!",
   "fin.reveal": [
     {
       "s": "Narrator",
@@ -255,7 +250,13 @@
     },
     {
       "s": "Joshua",
-      "t": "Let me give my verdict."
+      "t": "First, let me inspect this meal."
+    }
+  ],
+  "fin.verdict": [
+    {
+      "s": "Joshua",
+      "t": "Hmm... Let me give my verdict."
     }
   ],
   "fin.reveal_word": "SECRET FOOD INSPECTOR!",
