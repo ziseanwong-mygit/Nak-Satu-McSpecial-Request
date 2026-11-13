@@ -16,7 +16,7 @@ from ..core.assets import get_assets
 from ..core.draw import outlined_rounded_rect, rounded_rect, draw_star
 from ..core.scene import Scene
 from ..core.tween import Spring, Value, clamp, lerp, out_cubic, smoothstep
-from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, tex
+from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, rot, tex
 
 _script_cache = None
 
@@ -639,7 +639,9 @@ class KitchenScene(Scene):
             t.draw()
 
     def _draw_cursor(self):
-        """The hands are the player's cursor: open = idle, grip = basket / patty / spatula, bottle = pouring."""
+        """The hands are the player's cursor: open = idle, grip = basket / patty / spatula, bottle = pouring.
+        The arm comes UP from below the screen (first-person view), aimed from a 'shoulder' under the
+        bottom edge, so only a short forearm + sleeve is visible over the stations."""
         if self.state not in ("play", "countdown"):
             return
         m = self.mouse
@@ -648,24 +650,47 @@ class KitchenScene(Scene):
             pid = "hand_grip"
         elif self.soda.pouring:
             pid = "hand_bottle"
+        px, py = m.x, m.y + math.sin(self.time * 5) * 1.0          # where the fingers are
+        if self.griddle.has_spatula:
+            px, py = self._draw_held_spatula(m.x, m.y)               # the hand grips the handle instead
+        self._draw_arm(pid, px, py)
+
+    def _draw_held_spatula(self, bx, by):
+        """Spatula in hand: its BLADE sits exactly on the pointer (that is what hits the patties).
+        Returns the handle point the hand holds."""
+        t = tex("spatula")
+        sc = C.S3_HELD_SPATULA_SCALE
+        w, h = t.width * sc, t.height * sc
+        (fx, fy), (gx, gy) = C.S3_SPATULA_BLADE, C.S3_SPATULA_GRIP
+        cx, cy = bx + (0.5 - fx) * w, by - (0.5 - fy) * h          # sprite centre from the blade point (y up)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h))
+        return cx + (gx - 0.5) * w, cy + (0.5 - gy) * h
+
+    def _draw_arm(self, pid, px, py):
+        """Hand sprite turned upside down (fingers up) and tilted along the shoulder -> hand line,
+        plus the sleeve continued down to the shoulder. Rotating is moving, not editing the art."""
         t = tex(pid)
         sc = C.S3_HAND_SCALE
         w, h = t.width * sc, t.height * sc
         hx, hy = C.S3_HAND_HOTSPOT
-        wob = math.sin(self.time * 5) * 1.0
-        cx, cy = m.x + (0.5 - hx) * w, m.y + (hy - 0.5) * h + wob
-        if self.griddle.has_spatula and not self.soda.pouring:
-            # holding the spatula: the blade is at the pointer, the hand grips the handle further down-right
-            draw_tex("spatula", m.x + 62, m.y - 52, C.S3_SPATULA_SCALE * 1.15, 0)
-            cx, cy = cx + 105, cy - 95
-        # the hand sprite is cut off at the sleeve: continue the sleeve up past the top of the screen
+        shx = lerp(C.CX, px, C.S3_SHOULDER_FOLLOW) + C.S3_SHOULDER_DX
+        shy = C.S3_SHOULDER_Y
+        dx, dy = px - shx, py - shy
+        dist = max(1.0, math.hypot(dx, dy))
+        theta = math.degrees(math.atan2(dy, dx)) - 90 + 180       # CCW maths angle: sprite fingers point along the arm
+        # sprite centre: start from the fingertip point and rotate the (hotspot -> centre) offset
+        cx, cy = rot((0.5 - hx) * w, (hy - 0.5) * h, px, py, theta)
+        # sleeve: continue the cut-off sleeve from the sprite's top edge to past the shoulder
         col, x0, x1 = self._sleeve(pid)
-        sx0, sx1 = cx - w / 2 + x0 * sc, cx - w / 2 + x1 * sc
-        top = cy + h / 2 - 2
-        arcade.draw_lbwh_rectangle_filled(sx0, top, sx1 - sx0, C.H + 300 - top, col)
-        arcade.draw_line(sx0, top, sx0, C.H + 300, (20, 16, 24), 4)
-        arcade.draw_line(sx1, top, sx1, C.H + 300, (20, 16, 24), 4)
-        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h))
+        ux, uy = -dx / dist, -dy / dist                             # towards the shoulder
+        a = rot(x0 * sc - w / 2, h / 2 - 2, cx, cy, theta)
+        b = rot(x1 * sc - w / 2, h / 2 - 2, cx, cy, theta)
+        far = dist + 400
+        a2, b2 = (a[0] + ux * far, a[1] + uy * far), (b[0] + ux * far, b[1] + uy * far)
+        arcade.draw_polygon_filled([a, b, b2, a2], col)
+        arcade.draw_line(a[0], a[1], a2[0], a2[1], (20, 16, 24), 4)
+        arcade.draw_line(b[0], b[1], b2[0], b2[1], (20, 16, 24), 4)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-theta)     # arcade angles are clockwise
 
     _sleeve_cache = {}
 
@@ -859,9 +884,11 @@ class KitchenScene(Scene):
             return
         self.mouse.down = True
         for st in self.stations:
+            # spatula rule: hands must be free (spatula back on its hook) before using another station
+            if self.griddle.has_spatula and st is not self.griddle and st.hit_test(self.mouse):
+                self.griddle.nag_hang_back()
+                return
             if st.press(self.mouse):
-                if st is not self.griddle:
-                    self.griddle.drop_spatula()
                 return
 
     def release(self):

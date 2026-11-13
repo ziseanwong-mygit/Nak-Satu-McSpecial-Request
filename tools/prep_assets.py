@@ -395,6 +395,11 @@ def run(src: Path, out: Path, review: Path, preview=False, selftest=False, only=
     files = {k: {p.stem.lower(): p for p in sorted((src / k).glob("*.png"))} if (src / k).exists() else {} for k in KINDS}
     if only:
         files = {k: {i: p for i, p in v.items() if i in only} for k, v in files.items()}
+    # Round 4: single pictures that live in assets_gen/characters but are NOT a character with an idle pose
+    # (a group shot, a kid) were skipped with "no usable idle to align to". They go through the prop path.
+    for cid in sorted(C.STANDALONE_IDS):
+        if cid in files["characters"] and (cid in (approved or set()) or preview):
+            files["props"][cid] = files["characters"].pop(cid)
     if approved is None:
         lines.append(f"!! {src / 'APPROVED.txt'} not found: NO character is approved" + (" (preview mode processes them anyway)" if preview else ""))
         approved = set()

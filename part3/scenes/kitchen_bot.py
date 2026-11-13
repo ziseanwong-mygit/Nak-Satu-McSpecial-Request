@@ -34,7 +34,7 @@ class KitchenBot:
         s, f, g, so = self.s, self.s.fryer, self.s.griddle, self.s.soda
         lo, hi = C.S3_FRY_GOLD
         if f.loaded and f.state == "oil" and not f.held and f.done >= lo + 0.01:
-            return self.lift_fries()
+            return self.free_hands(self.lift_fries())
         needs_spatula = any(p and p.mode == "cook" and p.dy == 0 and (p.s[p.down] >= 0.35) for p in g.patties)
         if needs_spatula and not g.has_spatula:
             return self.pick_spatula()
@@ -46,11 +46,11 @@ class KitchenBot:
             if p and p.mode == "cook" and p.dy == 0 and p.flips == 0 and p.s[p.down] >= 0.45:
                 return self.flip(i)
         if f.loaded and f.state == "oil" and f.stick >= 0.6 and not f.held:
-            return self.shake()
+            return self.free_hands(self.shake())
         if so.cup_ready and so.flavor and so.total < C.S3_SODA_OK[0] and not so.pouring:
-            return self.pour()
+            return self.free_hands(self.pour())
         if f.loaded and f.state == "rest" and not f.held:
-            return self.lower_fries()
+            return self.free_hands(self.lower_fries())
         return None
 
     def urgent(self):
@@ -80,6 +80,12 @@ class KitchenBot:
         while t < seconds:
             t += self.dt
             yield
+
+    def free_hands(self, task):
+        """Same rule as the player: hang the spatula back on its hook before using another station."""
+        if self.s.griddle.has_spatula:
+            yield from self.pick_spatula()
+        yield from task
 
     # ---- tasks ----
     def lower_fries(self):

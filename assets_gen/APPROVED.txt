@@ -87,7 +87,7 @@ sean_whistle
 joshua_talk
 big_mac_bitten
 sean_idcard
-ICON_RUN
-ICON_PRETEND
-ICON_HELP
-GROUP_FAILURE
+icon_run
+icon_pretend
+icon_help
+group_failure

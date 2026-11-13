@@ -561,7 +561,7 @@ S12_MUSIC_VOL = 0.55
 S12_STEAM = (820, 560)          # steam from the kitchen pass-through window
 S12_CROWD = dict(count=5, y=(330, 420), speed=(60, 130), scale=(0.55, 0.8), alpha=70, x_range=(1150, 2100))
 S12_CROWD_ON = False            # background silhouettes off (looked like ghosts in playtest); real crowd art could replace them
-S12_POSE_SCALE = {"jayvee_hungry": 0.89}   # pose drawn bigger than idle in its art: head matched to jayvee_idle (396 -> 351 px)
+S12_POSE_SCALE = {"jayvee_hungry": 0.89, "sean_whistle": 1.03}   # pose drawn bigger than idle in its art: head matched to jayvee_idle (396 -> 351 px); sean_whistle is drawn ~4% shorter than sean_idle (raised heel), so it is scaled up to match Xue Xian
 S12_MENU_RECT = (375, 780, 570, 380)     # menu board on the wall (cx, cy, w, h): flickers + hotspot
 S12_KIOSK_SCREENS = ((1850, 555, 80, 270), (1768, 558, 36, 116), (1160, 810, 90, 80), (1265, 785, 85, 80))  # glowing screens
 
@@ -577,7 +577,6 @@ S1_EXPLORE_S = 14.0             # free look-around time (click hotspots) before 
 S1_HOTSPOT_HYPE = 2
 S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in dialogue.json s1.hot.<id>
     "menu": S12_MENU_RECT,
-    "icecream": (1660, 655, 110, 130),
     "kiosk": (1850, 470, 150, 520),
     "joshua": (1560, 440, 140, 320),
 }
@@ -640,25 +639,42 @@ S4_PONDER_S = 1.6               # Xue Xian's "..." thought bubble
 # ---- S4 mise-en-place montage: ingredients fly onto the tray one by one ----
 S4_SIDE_X = (430, 1530)         # Xue Xian / Sean step aside to these x for the montage
 S4_COUNTER = (960, 0, 860, 0.9) # prep counter (steel_counter crop): centre x, bottom y, crop width px, scale
-S4_TRAY = (960, 262, 1.25)      # tray: centre x, y the food rests on, scale
-S4_TRAY_SINK = 22               # the tray sprite is drawn this much above that y (food sits inside the tray)
+S4_TRAY = (960, 1.55)           # the proposal's orange tray (tray.png) on the counter: centre x, scale (520 px wide art -> ~800 px)
+S4_TRAY_SINK = 8                # the tray's underside overlaps the counter / Sean's palms by this many px
+S4_CARRY_HANDS = (0, 381)       # palms position from Sean's feet, in sean_carry sprite px (palms ~405 px up the canvas, minus the 24 px feet pad)
+S4_CARRY_TRAY_W = 400           # tray width in Sean's hands
+S4_LIFT_ARC = 60                # the loaded tray hops a little on its way to Sean's hands
 S4_FLY_TIME = 0.55              # seconds per item flight
 S4_FLY_EVERY = 0.42             # auto gap between items (Space/click throws the next one sooner)
 S4_FLY_ARC = 260                # extra height of the flight arc
 S4_GROWL_AT = 4                 # after this many items, Jayvee's stomach growls from far away
 S4_GROWL_AT_XY = (430, 860)     # where GRRRUMBLE pops up (Jayvee is off to the left, in the dining area)
-S4_ITEMS = [                    # (asset id, dx on tray, dy above the tray surface, scale, label) - back row first
-    ("plate",        -175, 4,  0.62, "PLATE"),
-    ("patty_cooked", -175, 18, 0.42, "PATTY"),
-    ("bun_bottom",   -30,  26, 0.40, "BUN"),
-    ("bun_top",      -30,  62, 0.40, "TOP BUN"),
-    ("cheese",        95,  20, 0.30, "CHEESE"),
-    ("pickles",       95,  60, 0.24, "PICKLES"),
-    ("onions",       170,  24, 0.24, "ONIONS"),
-    ("sauce_bottle", -300, 70, 0.42, "SPECIAL SAUCE"),
-    ("fries_box",    240,  66, 0.40, "FRIES"),
-    ("coke_bottle",  320,  76, 0.46, "COKE"),
+S4_ITEMS = [                    # (asset id, x on the tray, gy, scale, label[, index of the item it rests ON])
+    # x = from the tray centre; gy = tray-picture px from the top edge down to the item's foot: 55 = back row, 75 = middle, 95 = front row.
+    # The tray floor is ~400 px wide in the art (x -205..205 at scale 1, about +-318 here). Tall things stand at the BACK, small flat things in FRONT.
+    # No 6th field = pieces with the same x pile up; a 6th field rests the piece on that earlier item (index in this list).
+    ("fries_box",    -215, 55, 0.50, "FRIES"),                  # 0  back row (tall)
+    ("sauce_bottle",  115, 55, 0.60, "SPECIAL SAUCE"),          # 1
+    ("coke_bottle",   240, 55, 0.62, "COKE"),                   # 2
+    ("plate",         -40, 75, 0.60, "PLATE"),                  # 3  bun plate (middle row)
+    ("bun_bottom",    -40, 75, 0.50, "BUN", 3),                 # 4  the three buns stack tight on it
+    ("bun_middle",    -40, 75, 0.50, "MIDDLE BUN", 4),         # 5
+    ("bun_top",       -40, 75, 0.50, "TOP BUN", 5),            # 6
+    ("plate",        -195, 95, 0.60, "PLATE"),                  # 7  patty plate (front left)
+    ("patty_side",   -195, 95, 0.55, "PATTY", 7),              # 8
+    ("patty_side",   -195, 95, 0.55, "PATTY", 8),              # 9
+    ("plate",         150, 95, 1.00, "PLATE"),                  # 10 topping plate (front right): wide, toppings lie side by side
+    ("cheese_side",    45, 95, 0.50, "CHEESE", 10),             # 11 each topping = a little heap of 3 slices (a single side-view slice is only a few px thick)
+    ("cheese_side",    49, 95, 0.50, "", 11),                   # 12
+    ("cheese_side",    41, 95, 0.50, "", 12),                   # 13
+    ("pickle_side",   150, 95, 0.50, "PICKLES", 10),            # 14
+    ("pickle_side",   146, 95, 0.50, "", 14),                   # 15
+    ("pickle_side",   154, 95, 0.50, "", 15),                   # 16
+    ("onion_side",    255, 95, 0.50, "ONIONS", 10),             # 17
+    ("onion_side",    259, 95, 0.50, "", 17),                   # 18
+    ("onion_side",    251, 95, 0.50, "", 18),                   # 19
 ]
+S4_PILE_KEEP = {"plate": 0.45, "bun_bottom": 0.86, "bun_middle": 0.86, "patty_side": 0.85}   # share of a piece the next one rests on (< 1 = slight overlap, so stacks have no gaps); default 0.92
 S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
 S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
 S4_BOT_TONE = 2                 # demo bot picks "dramatic"
@@ -898,7 +914,7 @@ TRANSITION_SFX["tray"] = ("sfx_tray_slide", 0.6)
 # crowd_background_noise.wav and mcd_machine_sound.wav are now Sean's real recordings
 # (crowd_talking_noise.mp3, mcdonald_beeping_noise.mp3), looped by tools/loopify.py at -24 dB.
 # Levels are set so the beds sit about 8-10 dB under the music.
-VOL_BUS["amb"] = 0.55
+VOL_BUS["amb"] = 1.0          # was 0.55: Sean found the beds too quiet (about +5 dB)
 S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.25))   # S1, S2 restaurant: talking + machines
 S4_AMB = (("mcd_machine_sound", 0.35), ("food_sizzling_sound", 0.15), ("food_frying_sound", 0.15))
 AMB_EXTRA = {                   # extra beds started by the Scene base (the scene's own crowd bed stays)
@@ -917,3 +933,47 @@ GO_CAST = (                     # (pose, x offset from centre, height px, lean d
 )
 GO_CAST_TINT = (200, 200, 225, 255)   # a little grey-blue: the mood drained out of them
 
+
+
+# ======================================================================= ROUND 5 (13 Nov): group_failure + kid_running
+# Single pictures in assets_gen/characters that are not a character with an idle pose: prep_assets.py sends them
+# through the prop path (trim + resize) instead of skipping them.
+STANDALONE_IDS = {"group_failure", "kid_running"}
+PROP_MAX["group_failure"] = 1000       # Game Over group shot (drawn about 470 px tall)
+PROP_MAX["kid_running"] = 360          # S5 running kid
+GO_GROUP_ART = "group_failure"         # Game Over uses it as soon as it exists (stand-in poses until then)
+GO_GROUP_H = 470
+GO_CAST_Y = 130
+# S5: a kid sprints at Sean from the right (faces left, never mirrored). Jump it like the toy car.
+S5_HAZARD_SPEC["kid_running"] = dict(tex="kid_running", scale=0.62, w=110, h=120, speed=380, wake=1500, mirror=False, roll=False)
+S5_HAZARDS.append(("kid_running", 6950))
+S5_HAZARDS.sort(key=lambda h: h[1])
+S5_HAZARD_CUE["kid_running"] = "whoosh"
+
+
+# --- S3 polish (13 Nov, Sean's playtest): hand from below, submerged fryer, spatula rules, real cups ---
+# Later assignments here override the S3 values above.
+S3_HAND_SCALE = 0.40
+S3_HAND_HOTSPOT = (0.5, 0.80)       # fingertip point in the hand image: x from the left, y from the TOP
+S3_SHOULDER_DX = 150                # the arm comes up from below the screen, from a "shoulder" right of the hand
+S3_SHOULDER_Y = -420                # shoulder height (below the bottom edge)
+S3_SHOULDER_FOLLOW = 0.85           # 0 = shoulder fixed at screen centre, 1 = shoulder follows the hand sideways
+S3_BASKET_RIM_ABOVE = -8            # negative: the rim sinks UNDER the oil, basket + fries fully submerged
+S3_FRYER_VAT_BOX = (0.135, 0.47, 0.35, 0.535)   # left vat oil area: x0, x1 (fraction of width), y top, y bottom (fraction of height from the top)
+S3_OIL_COL = (210, 140, 24)         # oil drawn over the submerged basket
+S3_OIL_ALPHA = 200                  # 255 = fries invisible under the oil
+S3_SURFACE_BUBBLES = (4.0, 70.0)    # bubbles per second popping on the oil: idle, at full doneness
+S3_DRIP_SECONDS = 1.8               # oil keeps dripping from the basket this long after it is lifted
+S3_DRIP_RATE = 30.0                 # drops per second right after the lift (tapers off)
+S3_FRY_METER_DX = 44                # vertical doneness meter: x offset from the fryer's right edge
+S3_FRY_METER_Y0, S3_FRY_METER_H, S3_FRY_METER_W = 200, 320, 34
+S3_PATTY_PICK_R = 88                # click radius around a patty (was 56)
+S3_SPATULA_PICK_R = 125             # click radius of the spatula hook (was 80)
+S3_SPATULA_BLADE = (0.21, 0.22)     # blade centre in spatula.png (fraction from the left, from the TOP)
+S3_SPATULA_GRIP = (0.74, 0.78)      # where the hand holds the handle (fraction from the left, from the TOP)
+S3_HELD_SPATULA_SCALE = 0.55
+S3_CUP_SCALE = 0.52                 # cup_cola / cup_sprite on the dispenser
+S3_CUP_BODY_ROWS = (48, 312)        # rows of the cup image that hold liquid (top of the body, bottom)
+S3_CUP_INSET = 6                    # px (image) kept clear of the black outline
+S3_CUP_MOUTH = (80, 26, 68, 13)     # cup opening ellipse in the image: centre x, centre y (from top), half width, half height
+S3_CUP_LIQUID_ALPHA = dict(cola=170, sprite=150)   # the liquid shows THROUGH the paper cup ("x-ray" level)

@@ -17,9 +17,9 @@
     "rule": "The player must handle and finish all 3 tasks stated at the same time before time runs out. If the player finishes all 3 tasks successfully, the next scene continues.",
     "intro": "Control all three stations at once!",
     "controls": [
-      "FRYER: drag the basket into the oil, SHAKE it so the fries don't stick, lift it when golden",
-      "GRIDDLE: FLICK a patty up to flip it, CLICK it when cooked",
-      "SODA: HOLD to pour, move the mouse right to TILT the cup (less foam), stop at the line"
+      "FRYER: CLICK the basket to lower it into the oil, HOLD + wiggle to SHAKE it, CLICK again to lift it when GOLDEN",
+      "GRIDDLE: take the SPATULA, FLICK a patty up to flip, CLICK when cooked. Hang it back after!",
+      "SODA: HOLD to pour, move the mouse right to TILT the cup (less foam), stop at the green line"
     ],
     "go": "Click or press Space to start"
   },
@@ -114,7 +114,6 @@
   ],
   "s1.explore_hint": "Click around the counter!   SPACE: go find seats",
   "s1.hot.menu": [{"s": "Sean", "t": "So many burgers... and I'm not even the hungry one."}],
-  "s1.hot.icecream": [{"s": "Sean", "t": "The ice cream machine is... broken. Of course it is."}],
   "s1.hot.kiosk": [{"s": "Sean", "t": "The kiosk asks: 'Add fries?' The answer is always yes."}],
   "s1.hot.joshua": [{"s": "Joshua", "t": "*sips coffee* ...Hmm. Interesting."}],
   "s1.growl_word": "GRRRUMBLE!",
@@ -278,6 +277,6 @@
   "s2.receipt_total": "TOTAL: {n} ITEMS",
   "s2.receipt_items": ["1x Big Mac", "1x Big Mac (again)", "12x Fries, extra crispy", "40x Nuggets, no nuggets", "3x Coke, less ice", "3x Ice, less Coke", "1x Salad (just kidding)", "7x McFlurry (machine OK??)", "99x Ketchup packets", "1x Happy Meal, sad toy", "5x Burger, hold the burger", "2x Apple pie, lava hot", "... 74 more items ...", "1x McSPECIAL REQUEST ???"],
   "ui.objective": {"1": "Help Jayvee find a seat", "2": "Help the kitchen out", "3": "Cook every order in time", "4": "Take the special request", "5": "Reach Jayvee without slipping", "6": "Build the perfect Big Mac", "7": "Hear the inspector's verdict"},
-  "ui.controls": {"1": [[["Click"], "Look around"], [["Space"], "Go find seats"]], "3": [[["Drag"], "Basket in / out of the oil"], [["Shake"], "Fries"], [["Flick"], "Flip a patty"], [["Click"], "Serve"], [["Hold"], "Pour soda"]], "4": [[["Space"], "Throw the next one faster"], [["Click"], "Same"]], "5": [[["A", "D"], "Walk"], [["Space"], "Jump"], [["S"], "Brace the tray"]], "6": [[["Space"], "Drop the ingredient"], [["Mouse"], "Trace the sauce"]]},
+  "ui.controls": {"1": [[["Click"], "Look around"], [["Space"], "Go find seats"]], "3": [[["Click"], "Basket in / out of the oil"], [["Shake"], "Fries"], [["Flick"], "Flip a patty"], [["Click"], "Serve"], [["Hold"], "Pour soda"]], "4": [[["Space"], "Throw the next one faster"], [["Click"], "Same"]], "5": [[["A", "D"], "Walk"], [["Space"], "Jump"], [["S"], "Brace the tray"]], "6": [[["Space"], "Drop the ingredient"], [["Mouse"], "Trace the sauce"]]},
   "ui.go_sub": "Attempt {n}. Don't give up, try again!"
 }

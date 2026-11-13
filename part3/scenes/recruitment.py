@@ -203,14 +203,12 @@ class RecruitmentScene(CounterScene):
         self.audio.sfx("whistle", 0.8)
         self.floater(self.text_of("s2.whistle"), self.sean.x + 40, 760, (140, 220, 255), 40)
         self.tweens.to(self.xue, "x", C.S2_PRETEND_LEAN_X, 0.7, "in_out_cubic")
-        self.tweens.to(self.xue, "scale", C.S12_CAST_SCALE * 1.12, 0.7, "in_out_cubic")
         self.rig.push_in(1.15, 0.7, focus=((C.S2_PRETEND_LEAN_X + C.S12_SEAN_X) / 2, 640))
         self.tweens.after(1.0, lambda: self.say_key("s2.pretend", on_done=self._lean_back))
 
     def _lean_back(self):
         self.sean.pose = "idle"
         self.tweens.to(self.xue, "x", C.S12_XUEXIAN_X, 0.6, "in_out_cubic")
-        self.tweens.to(self.xue, "scale", C.S12_CAST_SCALE, 0.6, "in_out_cubic")
         self.rig.push_in(C.S12_PUSH_IN[0], 0.6, focus=(C.CX, C.CY - 80))
         self.tweens.after(0.6, self._agree)
 

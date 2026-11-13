@@ -22,11 +22,15 @@ from .kitchen_stations import tex, draw_tex
 
 
 class FlyingItem:
-    """One ingredient: flies along a parabola from off-screen onto its spot on the tray, spinning,
-    then squashes on landing. `t` runs 0 -> 1 during the flight."""
+    """One ingredient (side view): flies along a parabola from off-screen onto its spot on the tray,
+    spinning, then squashes on landing. `t` runs 0 -> 1 during the flight.
+    Placement is in TRAY space (counter size): lx = x from the tray centre, gy = how far down the tray picture
+    the foot of the item stands (small = back of the tray, big = front, the tray is drawn in perspective),
+    ly = height above that spot (pieces of one pile rest on each other)."""
 
-    def __init__(self, spec, start):
-        self.id, self.dx, self.dy, self.scale, self.label = spec
+    def __init__(self, spec, start, ly):
+        self.id, self.lx, self.gy, self.scale, self.label = spec[:5]
+        self.ly = ly
         self.sx, self.sy = start
         self.t = 0.0
         self.flying = False
@@ -75,7 +79,7 @@ class SpecialRequestScene(CounterScene):
         self.counter_y = Value(-400.0)               # prep counter slides up from below the screen
         self.tray_lift = Value(0.0)                  # 0 on the counter -> 1 at Sean's hands
         self.tray_bounce = Spring(0.0, 0.0, 300, 10)
-        self.items = [FlyingItem(spec, self._start_point(i)) for i, spec in enumerate(C.S4_ITEMS)]
+        self.items = self._make_items()
         self.next_item = 0
         self.throw_wait = 0.0
         full = tex("steel_counter")
@@ -185,6 +189,23 @@ class SpecialRequestScene(CounterScene):
             return (C.CX + (i * 97) % 500 - 250, C.H + 200)
         return (C.W + 200, 650)
 
+    def _make_items(self):
+        """Work out the height `ly` each piece rests at.
+        A spec with a 6th field (index of an earlier item) rests ON that item (buns on their plate, each topping
+        on the topping plate); otherwise pieces with the same x form a pile. S4_PILE_KEEP says how much of the lower
+        piece is kept visible under the next one (< 1 = they overlap a little, so a stack has no gaps)."""
+        items, top = [], {}
+        for i, spec in enumerate(C.S4_ITEMS):
+            aid, lx = spec[0], spec[1]
+            if len(spec) > 5:
+                low = items[spec[5]]
+                ly = low.ly + tex(low.id).height * low.scale * C.S4_PILE_KEEP.get(low.id, 0.92)
+            else:
+                ly = top.get(lx, 0.0)
+            items.append(FlyingItem(spec, self._start_point(i), ly))
+            top[lx] = ly + tex(aid).height * spec[3] * C.S4_PILE_KEEP.get(aid, 0.92)
+        return items
+
     def _montage(self):
         self.state, self.state_t = "montage", 0.0
         self.sean.pose = "idle"
@@ -218,10 +239,39 @@ class SpecialRequestScene(CounterScene):
         self.floater(self.text_of("s4.growl_from"), gx + 40, gy - 70, (255, 230, 200), 24)
         S.add_hype(3)
 
+    # ---- the tray is one rigid group: everything on it is placed in TRAY space ----
+    def _tray_frame(self):
+        """(x, y, g): world position of the tray picture's TOP EDGE centre and the group scale g.
+        On the counter g = 1; in Sean's hands the whole loaded tray is scaled down to the carry size.
+        `tray_lift` blends the two, so the food can never be left behind or fall off."""
+        cx, ts = C.S4_TRAY
+        th = tex("tray").height * ts
+        cs = C.S4_COUNTER[3]
+        counter_top = C.S4_COUNTER[1] + self.counter_tex.height * cs
+        if self.state == "montage":
+            counter_top += self.counter_y.v - C.S4_COUNTER[1]          # rides the counter while it slides in
+        x0, y0 = cx, counter_top + th - C.S4_TRAY_SINK + self.tray_bounce.value * 2
+        hx, hy, g1 = self._hands()
+        k = self.tray_lift.v
+        arc = math.sin(k * math.pi) * C.S4_LIFT_ARC                    # a little hop on the way up
+        return x0 + (hx - x0) * k, y0 + (hy - y0) * k + arc, 1.0 + (g1 - 1.0) * k
+
+    def _hands(self):
+        """Tray top edge when held: the tray's underside rests on Sean's palms (sean_carry pose)."""
+        sc = self.sean.scale
+        dx, dy = C.S4_CARRY_HANDS
+        breathe = 1 + math.sin(self.sean.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        tray = tex("tray")
+        g = C.S4_CARRY_TRAY_W / (tray.width * C.S4_TRAY[1])
+        top = self.sean.feet_y + dy * sc * breathe + (tray.height * C.S4_TRAY[1] - C.S4_TRAY_SINK) * g
+        return self.sean.x + dx * sc, top, g
+
     def _item_target(self, it):
-        tx, ty, _ = C.S4_TRAY
-        base = ty + self.tray_lift.v * self._lift_dy()
-        return tx + it.dx + self.tray_lift.v * self._lift_dx(), base + it.dy + tex(it.id).height * it.scale / 2
+        """World position of the CENTRE of a landed item (its foot stands on the tray floor, `gy` px down the picture)."""
+        x, y, g = self._tray_frame()
+        h = tex(it.id).height * it.scale
+        foot = y - it.gy * C.S4_TRAY[1] * g + it.ly * g
+        return x + it.lx * g, foot + h * g / 2
 
     def _land(self, it):
         it.flying, it.landed = False, True
@@ -231,7 +281,9 @@ class SpecialRequestScene(CounterScene):
         self.audio.sfx("thunk_patty" if it.id.startswith(("patty", "bun", "cheese")) else "thunk", 0.7)
         self.particles.burst("dust", x, y - 20, 8)
         self.particles.burst("spark", x, y + 20, 6)
-        self.floater(it.label, x, y + 90, C.GOLD, 34)
+        n = self.items.index(it)
+        if it.label:                                                     # (extra slices of a heap have no label)
+            self.floater(it.label, x, y + 90 + 45 * (n % 2), C.GOLD, 34)     # alternate heights: labels never overlap
         S.add_hype(0.5)
         if all(i.landed for i in self.items):
             self.tweens.after(0.5, self._ready)
@@ -250,16 +302,10 @@ class SpecialRequestScene(CounterScene):
                     self._land(it)
 
     # ================================================================ the tray goes to Sean, then S5
-    def _lift_dx(self):
-        return self.sean.x - C.S4_TRAY[0] - 40
-
-    def _lift_dy(self):
-        return C.S4_FEET_Y + 330 - C.S4_TRAY[1]
-
     def _ready(self):
         self.state, self.state_t = "ready", 0.0
         self.tweens.to(self.counter_y, "v", -300.0, 0.8, "in_back", delay=0.4)     # the prep counter leaves
-        self.sean.pose = "carry"
+        self.sean.pose = "carry"                     # palms up: the tray lands on them and stays there
         self.tweens.to(self.tray_lift, "v", 1.0, C.S4_LIFT_S, "in_out_cubic", on_done=self._ready_pop)
         self.audio.sfx("whoosh", 0.7)
 
@@ -330,38 +376,37 @@ class SpecialRequestScene(CounterScene):
 
     def _draw_counter_and_tray(self):
         cy0 = self.counter_y.v
-        if cy0 <= -390:
-            return
         cx, _, _, cs = C.S4_COUNTER
         ct = self.counter_tex
-        arcade.draw_texture_rect(ct, arcade.LBWH(cx - ct.width * cs / 2, cy0, ct.width * cs, ct.height * cs))
-        if self.state not in ("montage", "ready", "done"):
-            return
-        # the tray (on the counter, or floating up to Sean's hands at the end)
-        tx, ty, ts = C.S4_TRAY
-        k = self.tray_lift.v
-        bounce = self.tray_bounce.value * 2
-        x = tx + k * self._lift_dx()
-        y = ty + k * self._lift_dy() + bounce + (cy0 - C.S4_COUNTER[1])
-        tt = tex("tray")
-        shrink = 1 - 0.35 * k
-        arcade.draw_texture_rect(tt, arcade.XYWH(x, y + C.S4_TRAY_SINK * shrink, tt.width * ts * shrink, tt.height * ts * shrink))
-        for it in self.items:
-            self._draw_item(it, shrink, bounce)
+        if cy0 > -ct.height * cs:                       # the prep counter (only while it is on screen)
+            arcade.draw_texture_rect(ct, arcade.LBWH(cx - ct.width * cs / 2, cy0, ct.width * cs, ct.height * cs))
+        if self.state in ("montage", "ready", "done"):
+            self._draw_tray()
 
-    def _draw_item(self, it, shrink, bounce):
-        if not (it.flying or it.landed):
-            return
+    def _draw_tray(self):
+        """The orange tray (proposal art) + the food standing on it, all drawn from one frame (see _tray_frame).
+        Items are sorted back to front, so small pieces at the front hide the foot of the tall ones behind."""
+        x, y, g = self._tray_frame()
+        tt = tex("tray")
+        ts = C.S4_TRAY[1] * g
+        arcade.draw_texture_rect(tt, arcade.XYWH(x, y - tt.height * ts / 2, tt.width * ts, tt.height * ts))
+        for it in sorted((i for i in self.items if i.landed), key=lambda i: i.gy):
+            self._draw_landed(it, g)
+        for it in self.items:                        # flying ones on top
+            if it.flying:
+                self._draw_flying(it)
+
+    def _draw_landed(self, it, g):
+        x, y = self._item_target(it)
+        sq = it.squash.value * 0.05
+        t = tex(it.id)
+        w, h = t.width * it.scale * g * (1 + sq), t.height * it.scale * g * (1 - sq)
+        bottom = y - t.height * it.scale * g / 2           # squash keeps the bottom on the tray
+        arcade.draw_texture_rect(t, arcade.XYWH(x, bottom + h / 2, w, h))
+
+    def _draw_flying(self, it):
+        """Straight line + a parabola bump on top; the spin settles as it lands."""
         gx, gy = self._item_target(it)
-        if it.landed:
-            # items ride the tray (and shrink with it when it flies to Sean)
-            tx = C.S4_TRAY[0] + self.tray_lift.v * self._lift_dx()
-            x = tx + (gx - tx) * shrink
-            y = gy + bounce
-            sq = it.squash.value * 0.05
-            draw_tex(it.id, x, y, it.scale * shrink, sx=1 + sq, sy=1 - sq)
-            return
-        # flight: straight line + a parabola bump on top, spin that settles as it lands
         u = it.t
         e = 1 - (1 - u) ** 2
         x = it.sx + (gx - it.sx) * e
