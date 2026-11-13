@@ -94,6 +94,17 @@
   "s6.win_banner": "BIG MAC COMPLETE!",
   "s6.win": [{"s": "Jayvee", "t": "Wow, that looks delicious!"}],
   "s6.hints": ["SPACE = drop", "Watch the shadow!"],
+  "s6.drink_banner": "NOW POUR THE COKE!",
+  "s6.drink_objective": "Pour the Coke without spilling",
+  "s6.drink_intro": [{"s": "Jayvee", "t": "A Big Mac without a Coke? Pour me one, and don't spill it!"}],
+  "s6.drink_hint": "HOLD to tip the bottle. Fill to the GREEN line!",
+  "s6.drink_controls": [[["Mouse"], "Aim the bottle"], [["Hold"], "Pour"]],
+  "s6.drink_low": "Keep pouring!",
+  "s6.drink_perfect": "PERFECT POUR!",
+  "s6.drink_ok": "NICE POUR!",
+  "s6.drink_spill": "SPILLED!",
+  "s6.fail_spill": "Oops, the Coke spilled all over the table. Try again!",
+  "s6.drink_win": [{"s": "Jayvee", "t": "Big Mac and an ice cold Coke. Now THAT is a set meal!"}],
   "s1.intro": [
     {"s": "Narrator", "t": "After Jayvee has made payment successfully, he informs Sean that he will search for two empty seats for him and Sean to have a meal nicely with a spacious space."}
   ],
@@ -219,7 +230,9 @@
       "t": "Okay! Ingredients, coming right up!"
     }
   ],
-  "s4.hint": "SPACE / click = throw the next one faster!",
+  "s4.hint": "Drag each ingredient onto its spot on the tray!",
+  "s4.drag_hint": "Drag each ingredient onto its spot on the tray!",
+  "s4.need_first": "{item} first!",
   "s4.growl_word": "GRRRUMBLE...",
   "s4.growl_from": "(Jayvee, all the way from the dining area)",
   "s4.ready": "ORDER READY!",
@@ -279,6 +292,6 @@
   "s2.receipt_total": "TOTAL: {n} ITEMS",
   "s2.receipt_items": ["1x Big Mac", "1x Big Mac (again)", "12x Fries, extra crispy", "40x Nuggets, no nuggets", "3x Coke, less ice", "3x Ice, less Coke", "1x Salad (just kidding)", "7x McFlurry (machine OK??)", "99x Ketchup packets", "1x Happy Meal, sad toy", "5x Burger, hold the burger", "2x Apple pie, lava hot", "... 74 more items ...", "1x McSPECIAL REQUEST ???"],
   "ui.objective": {"1": "Help Jayvee find a seat", "2": "Help the kitchen out", "3": "Cook every order in time", "4": "Take the special request", "5": "Reach Jayvee without slipping", "6": "Build the perfect Big Mac", "7": "Hear the inspector's verdict"},
-  "ui.controls": {"1": [[["Click"], "Look around"], [["Space"], "Go find seats"]], "3": [[["Click"], "Basket in / out of the oil"], [["Shake"], "Fries"], [["Flick"], "Flip a patty"], [["Click"], "Serve"], [["Hold"], "Pour soda"]], "4": [[["Space"], "Throw the next one faster"], [["Click"], "Same"]], "5": [[["A", "D"], "Walk"], [["Space"], "Jump"], [["S"], "Brace the tray"]], "6": [[["Space"], "Drop the ingredient"], [["Mouse"], "Trace the sauce"]]},
+  "ui.controls": {"1": [[["Click"], "Look around"], [["Space"], "Go find seats"]], "3": [[["Click"], "Basket in / out of the oil"], [["Shake"], "Fries"], [["Flick"], "Flip a patty"], [["Click"], "Serve"], [["Hold"], "Pour soda"]], "4": [[["Drag"], "Move an ingredient onto the tray"]], "5": [[["A", "D"], "Walk"], [["Space"], "Jump"], [["S"], "Brace the tray"]], "6": [[["Space"], "Drop the ingredient"], [["Mouse"], "Trace the sauce"]]},
   "ui.go_sub": "Attempt {n}. Don't give up, try again!"
 }

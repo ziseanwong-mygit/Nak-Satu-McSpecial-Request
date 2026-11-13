@@ -431,7 +431,7 @@ class TrayRunScene(Scene):
         self.stars = C.S5_STARS_BY_LOST.get(self.lost, 1)
         self.banner = dict(text=script()["s5.win_banner"], t=0.0)
         n = len(self.tray.counted)                      # end check: how many ingredients made it
-        self.floater(script()["s5.delivered"].format(left=self.tray.left, total=n), self.x, C.S5_FLOOR_Y + 520,
+        self.floater(script()["s5.delivered"].format(left=self.tray.left, total=n), self.x - C.S5_DELIVERED_DX, C.S5_FLOOR_Y + C.S5_DELIVERED_DY,
                      C.GOLD if self.tray.left == n else (255, 160, 90), 48)
         self.jayvee_pose = "excited"
         self.jayvee_hop.kick(10)
@@ -495,6 +495,7 @@ class TrayRunScene(Scene):
     # ================================================================ drawing (world space: scrolls with the camera)
     def draw_world(self):
         self._draw_background()
+        self._draw_floor()
         self._draw_goal()
         for hz in self.hazards:
             self._draw_hazard(hz)
@@ -510,12 +511,40 @@ class TrayRunScene(Scene):
         first = int(self.cam_x // C.W) - 1
         for i in range(first, first + 4):               # only the tiles near the camera
             t = self.bg if i % 2 == 0 else self.bg_flip
-            arcade.draw_texture_rect(t, arcade.LBWH(i * C.W, -40, C.W + 2, C.H + 80))
+            arcade.draw_texture_rect(t, arcade.LBWH(i * C.W, C.S5_BG_Y, C.W + 2, C.H + 80))
         # the secret inspector is in every scene: Joshua watches from a table in the back
         jt = tex("joshua_idle")
         sc = C.S5_JOSHUA_SCALE
-        arcade.draw_texture_rect(jt, arcade.XYWH(C.S5_JOSHUA_X, 330 + jt.height * sc / 2 + math.sin(self.time * 1.7) * 3,
+        jy = C.S5_JOSHUA_Y + C.S5_BG_Y + 40              # his table is part of the background, so he moves with it
+        arcade.draw_texture_rect(jt, arcade.XYWH(C.S5_JOSHUA_X, jy + jt.height * sc / 2 + math.sin(self.time * 1.7) * 3,
                                                  jt.width * sc, jt.height * sc), alpha=235)
+
+    def _draw_floor(self):
+        """The walkway Sean runs on, drawn in code below the (raised) background picture.
+        It continues the picture's own floor: same colour, and tile lines in perspective whose vanishing
+        point is the screen centre, so they fan out towards the viewer and slide past as the camera moves."""
+        top, blend = C.S5_BG_Y, C.S5_FLOOR_BLEND
+        x0, x1 = self.cam_x - 400, self.cam_x + C.W + 400
+        r, g, b = C.S5_FLOOR_COLOR
+        bands = C.S5_FLOOR_BANDS                        # a soft gradient: slightly darker towards the viewer
+        for i in range(bands):
+            y0, y1 = top * i / bands, top * (i + 1) / bands + 1
+            k = 1.0 - C.S5_FLOOR_SHADE * (1 - (i + 0.5) / bands)
+            arcade.draw_lrbt_rectangle_filled(x0, x1, y0, y1, (int(r * k), int(g * k), int(b * k)))
+        for i in range(bands):                          # fade the floor colour over the picture's bottom edge (no seam)
+            a = int(255 * (1 - (i + 1) / bands))
+            arcade.draw_lrbt_rectangle_filled(x0, x1, top + blend * i / bands, top + blend * (i + 1) / bands + 1, (r, g, b, a))
+        line = C.S5_FLOOR_LINE
+        vx = self.cam_x + C.CX                          # vanishing point = middle of the screen
+        n = C.S5_FLOOR_ROWS
+        for j in range(1, n + 1):                       # rows: closer together near the back
+            y = top - top * (j / n) ** C.S5_FLOOR_ROW_POW
+            arcade.draw_line(x0, y, x1, y, line, 2)
+        step, spread = C.S5_FLOOR_TILE, C.S5_FLOOR_SPREAD
+        for m in range(int(x0 // step), int(x1 // step) + 2):   # columns fixed in the world, fanning out towards the viewer
+            xt = m * step
+            arcade.draw_line(xt, top + blend * 0.4, vx + (xt - vx) * spread, 0, line, 2)
+        arcade.draw_lrbt_rectangle_filled(x0, x1, top - 3, top + 1, (*line[:3], 90))
 
     def _draw_goal(self):
         gx = C.S5_GOAL_X

@@ -560,6 +560,36 @@ S6_BOT_MISS_AT = 1              # ... at this step of the order
 S6_ORDER_PANEL = (960, 1010)           # order queue centre (top middle, clear of the HUD corners)
 S6_MISS_PIPS = (1700, 900)      # first miss pip (under the HUD stars)
 
+# ---- S6 part 2: pour the Coke (Sean, 13 Nov: the set meal needs its drink; spilling = game over) ----
+S6_DRINK_CUP = (1175, 150, 0.68)    # the S3 cup_cola, empty: centre x, bottom y, scale (same spot as the finale)
+S6_DRINK_BOTTLE_SCALE = 0.85
+S6_DRINK_CAP_ROWS = 26              # top rows of coke_bottle.png that are the red cap (cropped off: it's open)
+S6_DRINK_HOLD_Y = 600               # height of the pivot (near the neck) while pouring
+S6_DRINK_PIVOT = 0.32               # pivot = this share of the bottle height above its centre
+S6_DRINK_X_RANGE = (1000, 1560)     # the bottle follows the mouse x inside this range
+S6_DRINK_FOLLOW = 9.0               # how quickly it follows (lower = heavier)
+S6_DRINK_GRIP_DY = 70               # the fist sits this far below the bottle centre... (arm comes from above)
+S6_DRINK_TILT_SPEED = 75.0          # deg/s the bottle tips while you hold
+S6_DRINK_TILT_BACK = 160.0          # deg/s it rights itself when you let go
+S6_DRINK_TILT_MAX = 135.0
+S6_DRINK_FLOW_FROM = 80.0           # Coke starts to come out past this tilt
+S6_DRINK_FLOW_RATE = 0.42           # cups per second at full tilt
+S6_DRINK_STREAM_V = 420.0           # px/s the stream leaves the neck at full flow
+S6_DRINK_GRAVITY = 1800.0
+S6_DRINK_MOUTH_SLACK = 0.90         # the stream counts as "in" within this share of the cup mouth half width
+S6_DRINK_FOAM_SHARE = (0.10, 0.45)  # share of the pour that becomes foam: gentle .. full tilt
+S6_DRINK_FOAM_COLLAPSE = 0.12       # foam per second that settles back into Coke
+S6_DRINK_FOAM_TO_LIQUID = 0.35
+S6_DRINK_OK = (0.80, 1.0)           # level to stop in (green line .. brim); over the brim = spill
+S6_DRINK_PERFECT_HI = 0.95          # gold line: perfect pour below this
+S6_DRINK_SETTLE = 1.0               # seconds stopped inside the zone before it counts
+S6_DRINK_SPILL_MAX = 0.04           # a few drops are forgiven; more than this on the table = game over
+S6_DRINK_PUDDLE_MAX = 90
+S6_DRINK_HINT = (560, 840)          # 'hold to pour' pill (screen space)
+S6_DRINK_HYPE = dict(perfect=3, ok=1)
+S6_DRINK_BOT_FILL = 0.84            # demo bot lets go at this level
+S6_DRINK_BOT_AIM = 14              # demo bot only starts tipping when the predicted landing is this close
+
 
 # =====================================================================================
 # --- S1 S2 --- Seat Hunt + Recruitment (counter scenes): every tunable (CLAUDE.md rule 7). Units: game px, seconds.
@@ -697,6 +727,25 @@ S4_ITEMS = [                    # (asset id, x on the tray, gy, scale, label[, i
     ("onion_side",    251, 95, 0.50, "", 18),                   # 19
 ]
 S4_PILE_KEEP = {"plate": 0.45, "bun_bottom": 0.86, "bun_middle": 0.86, "patty_side": 0.85}   # share of a piece the next one rests on (< 1 = slight overlap, so stacks have no gaps); default 0.92
+# S4 drag & drop mise-en-place (the player fills the tray; no timer, no penalty)
+S4_TILT = 380                 # camera tilts down this far (world px) to the prep counter below the opening shot
+S4_TILT_S = 1.2               # seconds for the tilt down (and S4_LIFT_S for the way back up)
+S4_COUNTER_TOP = -20          # world y of the counter's back edge (off-screen until the tilt)
+S4_COUNTER_SCALE = 1.32       # steel_counter.png scale (tiles across the whole width)
+S4_TRAY_FOOT = -200           # world y of the bottom of the tray standing on the counter
+S4_HOMES = [                  # (world x, foot y) where each draggable piece waits, in piece order:
+    (110, -70), (1450, -70), (1580, -70),            # fries, sauce, coke
+    (1740, -70), (460, -70), (290, -70),             # bottom bun, middle bun, top bun
+    (140, -175), (330, -175),                        # patty, patty
+    (1450, -175), (1615, -175), (1780, -175)]        # cheese, pickles, onions
+S4_GRAB_PAD = 20              # extra px around a piece that still counts as grabbing it
+S4_DROP_PAD = 60              # extra px around the tray that still counts as a drop on the tray
+S4_DROP_ABOVE = 260           # px above the tray rim that still count (tall bottles are held high)
+S4_HOME_S = 0.45              # seconds a missed piece takes to slide back home
+S4_SNAP_S = 0.25              # seconds a dropped piece takes to glide into its spot
+S4_GHOST_ALPHA = 90           # faded hint pictures on the tray (0..255)
+S4_DRAG_SCALE = 1.08          # a held piece is drawn a bit bigger (lifted towards the camera)
+S4_BOT_EVERY = 0.35           # demo/test bot: seconds between placements
 S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
 S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
 S4_BOT_TONE = 2                 # demo bot picks "dramatic"
@@ -912,7 +961,7 @@ HUD_TOP_OFFSET = 96                             # Hype meter / stars / badge sit
 # control hints (OutsideScene / FightView): dark pill at the bottom centre with key caps, shown while playing
 HINT_PILL_Y = 58
 HINT_CAP_SIZE = 44
-CONTROLS_STATES = {1: ("explore",), 3: ("play",), 4: ("montage",), 5: ("play",), 6: ("play",)}   # scene -> states
+CONTROLS_STATES = {1: ("explore",), 3: ("play",), 4: ("montage",), 5: ("play",), 6: ("play", "drink")}   # scene -> states
 # choice buttons (CutsceneView): red pill = picked, grey = other, gold border + glow
 CHOICE_PILL_W, CHOICE_PILL_H, CHOICE_PILL_GAP = 620, 104, 26
 # game over (jv-fight FightOverView): pixel title, caption pill, yellow MAIN MENU / RETRY buttons
@@ -1008,3 +1057,28 @@ S3_CUP_BODY_ROWS = (48, 312)        # rows of the cup image that hold liquid (to
 S3_CUP_INSET = 6                    # px (image) kept clear of the black outline
 S3_CUP_MOUTH = (80, 26, 68, 13)     # cup opening ellipse in the image: centre x, centre y (from top), half width, half height
 S3_CUP_LIQUID_ALPHA = dict(cola=170, sprite=150)   # the liquid shows THROUGH the paper cup ("x-ray" level)
+
+# ======================================================================= S5 round (13 Nov night): bigger floor + longer run
+# The background picture is raised and a code-drawn walkway fills the space under it, so Sean, the hazards
+# and Jayvee's table stand on a wide floor instead of in front of the picture's furniture.
+S5_BG_Y = 250                   # y of the background picture's bottom edge (was -40)
+S5_JOSHUA_Y = 330               # Joshua's feet in the background picture (moves up with it)
+S5_FLOOR_Y = 135                # Sean walks in the middle of the walkway (was 118, on the picture itself)
+S5_FLOOR_COLOR = (92, 72, 66)   # sampled from bg_dining1's floor
+S5_FLOOR_LINE = (66, 50, 46)    # tile grout
+S5_FLOOR_BLEND = 46             # px of the picture's bottom edge faded into the walkway (hides the seam)
+S5_FLOOR_BANDS = 14             # gradient steps
+S5_FLOOR_SHADE = 0.22           # the front edge is this much darker
+S5_FLOOR_ROWS = 4               # tile rows on the walkway
+S5_FLOOR_ROW_POW = 0.75         # < 1: rows get taller towards the viewer (perspective)
+S5_FLOOR_TILE = 150             # tile width at the back edge (world px)
+S5_FLOOR_SPREAD = 1.6           # tiles are this much wider at the bottom of the screen
+# longer run: 8 picture tiles instead of 5, with a second half of hazards
+S5_LEVEL_LEN = 15360
+S5_GOAL_X = 14600
+S5_JAYVEE_X = 15100
+S5_HAZARDS += [("puddle", 9600), ("wet_sign", 10250), ("kid_running", 10900), ("ice_pile", 11600),
+               ("toy_car", 12300), ("puddle", 12750), ("cleaning_bot", 13350), ("wet_sign", 13850),
+               ("soda_can", 14550)]
+S5_HAZARDS.sort(key=lambda h: h[1])
+S5_DELIVERED_DX, S5_DELIVERED_DY = 430, 210   # "11/11 INGREDIENTS DELIVERED!" pops up left of Sean (clear of Jayvee's sign)

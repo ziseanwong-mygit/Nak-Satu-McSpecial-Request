@@ -5,11 +5,15 @@ Beats (docs/03 + docs/04 + docs/12, text verbatim from dialogue.json):
   -> N4 sentence 2 -> Sean thinks (he asks "reluctantly") -> TONE CHOICE: polite / cheeky / dramatic
   -> B7 delivered in that tone (bow / wink / spotlight + push-in) + a matching reaction from Xue Xian
   -> Xue Xian ponders "..." -> N4 sentence 3 + B8 "Urm... I think we can make that happen."
-  -> MISE-EN-PLACE MONTAGE: a prep counter slides up, ingredients fly onto the tray one by one
-     (arc + spin, thunk, squash, dust, label pop); Jayvee's stomach growls from far away
-  -> the loaded tray floats up to Sean, "ORDER READY!", hold ~1 s -> tray-slide wipe into S5.
+  -> MISE-EN-PLACE (the player does it): the camera tilts down to the prep counter in front of the cast.
+     The empty orange tray is in the middle with its plates and faded "ghost" pictures of every ingredient;
+     the ingredients wait on the counter to the left and right. Drag each one onto the tray (mouse).
+     Drop it on the tray -> it snaps to its spot (thunk, squash, dust, label pop). Drop it anywhere else
+     -> it slides back home. No timer, no penalty. Jayvee's stomach growls from far away half-way through.
+  -> all placed: the camera tilts back up, the loaded tray floats up to Sean, "ORDER READY!",
+     hold ~1 s -> tray-slide wipe into S5.
 
-State machine:  intro -> choice -> ask -> ponder -> agree -> montage -> ready -> done
+State machine:  intro -> choice -> ask -> ponder -> agree -> montage (drag & drop) -> ready -> done
 """
 import math
 import arcade
@@ -21,21 +25,29 @@ from .kitchen import Actor
 from .kitchen_stations import tex, draw_tex
 
 
-class FlyingItem:
-    """One ingredient (side view): flies along a parabola from off-screen onto its spot on the tray,
-    spinning, then squashes on landing. `t` runs 0 -> 1 during the flight.
-    Placement is in TRAY space (counter size): lx = x from the tray centre, gy = how far down the tray picture
-    the foot of the item stands (small = back of the tray, big = front, the tray is drawn in perspective),
-    ly = height above that spot (pieces of one pile rest on each other)."""
+class Piece:
+    """One ingredient the player drags onto the tray (side-view art).
+    `layers` = [(texture id, dx, dy, scale)] relative to the piece's foot (a topping heap has 3 slices).
+    `slot`   = its spot on the tray from S4_ITEMS (lx from the tray centre, gy = row, ly = height above the
+               row floor, e.g. a bun resting on the bun below). `base` = the piece it rests on (None = plate/tray).
+    `home`   = where it waits on the counter (world x, foot y). `x, y` = where its foot is drawn now."""
 
-    def __init__(self, spec, start, ly):
-        self.id, self.lx, self.gy, self.scale, self.label = spec[:5]
-        self.ly = ly
-        self.sx, self.sy = start
-        self.t = 0.0
-        self.flying = False
-        self.landed = False
+    def __init__(self, kind, label, lx, gy, ly, layers, base):
+        self.kind, self.label = kind, label
+        self.lx, self.gy, self.ly = lx, gy, ly
+        self.layers, self.base = layers, base
+        self.home = (0.0, 0.0)
+        self.x = self.y = 0.0
+        self.placed = False            # sitting on the tray
+        self.snap = Value(1.0)         # 0 -> 1 while it glides into its slot after a drop
+        self.snap_from = (0.0, 0.0)
         self.squash = Spring(0.0, 0.0, 260, 9)
+
+    def size(self, g=1.0):
+        """(width, height) of the whole piece at group scale g (for hit tests and the hover glow)."""
+        w = max(tex(t).width * sc for t, _, _, sc in self.layers) * g
+        h = max(dy + tex(t).height * sc for t, _, dy, sc in self.layers) * g
+        return w, h
 
 
 def draw_pop_floaters(scene):
@@ -75,16 +87,16 @@ class SpecialRequestScene(CounterScene):
         self.xue = Actor("xuexian", C.S4_XUEXIAN_X, fy, sc)
         self.sean = Actor("sean", C.S4_SEAN_X, fy, sc)
         self.speaking_rigs = {"Sean": self.sean, "Xue Xian": self.xue}
-        # montage objects
-        self.counter_y = Value(-400.0)               # prep counter slides up from below the screen
+        # mise-en-place objects: the prep counter waits BELOW the screen; the camera tilts down to it later
         self.tray_lift = Value(0.0)                  # 0 on the counter -> 1 at Sean's hands
         self.tray_bounce = Spring(0.0, 0.0, 300, 10)
-        self.items = self._make_items()
-        self.next_item = 0
-        self.throw_wait = 0.0
-        full = tex("steel_counter")
-        cw = min(full.width, C.S4_COUNTER[2])
-        self.counter_tex = full.crop(int((full.width - cw) / 2), 0, int(cw), full.height)
+        self.plates, self.pieces = self._make_pieces()
+        self.drag = None                             # the piece in the player's hand
+        self.drag_off = (0.0, 0.0)
+        self.hover = None
+        self.mouse = (C.CX, C.CY)                    # game-space mouse (for the hand cursor)
+        self.placed_n = 0
+        self.bot_t = 0.0
 
         # life of the kitchen (Quality Bar: no still scenes)
         sx, sy = C.S4_STEAM
@@ -180,64 +192,169 @@ class SpecialRequestScene(CounterScene):
         self.tweens.after(0.9, self._montage)
 
     # ================================================================ mise-en-place montage
-    def _start_point(self, i):
-        """Items come from the left, the top and the right in turn (reads as a busy kitchen)."""
-        side = i % 3
-        if side == 0:
-            return (-200, 700)
-        if side == 1:
-            return (C.CX + (i * 97) % 500 - 250, C.H + 200)
-        return (C.W + 200, 650)
-
-    def _make_items(self):
-        """Work out the height `ly` each piece rests at.
-        A spec with a 6th field (index of an earlier item) rests ON that item (buns on their plate, each topping
-        on the topping plate); otherwise pieces with the same x form a pile. S4_PILE_KEEP says how much of the lower
-        piece is kept visible under the next one (< 1 = they overlap a little, so a stack has no gaps)."""
-        items, top = [], {}
-        for i, spec in enumerate(C.S4_ITEMS):
-            aid, lx = spec[0], spec[1]
+    def _make_pieces(self):
+        """S4_ITEMS (shared with S5) -> fixed plates + draggable pieces.
+        Heights: a spec with a 6th field rests ON that earlier item; otherwise pieces with the same x pile up.
+        An unlabelled entry is an extra slice of the heap above it (it is dragged together with it)."""
+        lys, top = [], {}
+        for spec in C.S4_ITEMS:
+            aid, lx, sc = spec[0], spec[1], spec[3]
             if len(spec) > 5:
-                low = items[spec[5]]
-                ly = low.ly + tex(low.id).height * low.scale * C.S4_PILE_KEEP.get(low.id, 0.92)
+                low = C.S4_ITEMS[spec[5]]
+                ly = lys[spec[5]] + tex(low[0]).height * low[3] * C.S4_PILE_KEEP.get(low[0], 0.92)
             else:
                 ly = top.get(lx, 0.0)
-            items.append(FlyingItem(spec, self._start_point(i), ly))
-            top[lx] = ly + tex(aid).height * spec[3] * C.S4_PILE_KEEP.get(aid, 0.92)
-        return items
+            lys.append(ly)
+            top[lx] = ly + tex(aid).height * sc * C.S4_PILE_KEEP.get(aid, 0.92)
+        plates, pieces, owner = [], [], {}
+        for i, spec in enumerate(C.S4_ITEMS):
+            aid, lx, gy, sc, label = spec[:5]
+            if aid == "plate":                                   # plates are already on the tray
+                plates.append((lx, gy, lys[i], sc))
+                owner[i] = None
+            elif not label and len(spec) > 5:                    # extra slice of the heap below
+                p = owner[spec[5]]
+                p.layers.append((aid, lx - p.lx, lys[i] - p.ly, sc))
+                owner[i] = p
+            else:
+                base = owner.get(spec[5]) if len(spec) > 5 else None
+                p = Piece(aid, label, lx, gy, lys[i], [(aid, 0.0, 0.0, sc)], base)
+                owner[i] = p
+                pieces.append(p)
+        for p, (hx, hy) in zip(pieces, C.S4_HOMES):
+            p.home = (hx, hy)
+            p.x, p.y = hx, hy
+        return plates, pieces
 
     def _montage(self):
-        self.state, self.state_t = "montage", 0.0
+        """Xue Xian announces it, then the camera tilts down to the prep counter: nothing pops in."""
+        self.state, self.state_t = "intro_montage", 0.0
         self.sean.pose = "idle"
         self.xue.pose = "idle"
-        sx_x, sx_s = C.S4_SIDE_X
-        self.tweens.to(self.xue, "x", sx_x, 0.8, "in_out_cubic")       # step aside: the counter comes in
-        self.tweens.to(self.sean, "x", sx_s, 0.8, "in_out_cubic")
-        self.tweens.to(self.counter_y, "v", C.S4_COUNTER[1], 0.7, "out_back", delay=0.3)
-        self.audio.sfx("whoosh", 0.8)
-        self.say_key("s4.montage")
-        if not C.DIALOGUE_BAR:      # team look: the hint pill shows this during the montage (Scene.controls)
-            self.floater(self.text_of("s4.hint"), C.CX, C.H - 260, (255, 255, 255), 30)
-        self.throw_wait = 1.2
+        self.say_key("s4.montage", on_done=self._tilt_down)
 
-    def _throw_next(self):
-        if self.next_item >= len(self.items):
+    def _tilt_down(self):
+        sx_x, sx_s = C.S4_SIDE_X
+        self.tweens.to(self.xue, "x", sx_x, 0.9, "in_out_cubic")       # the cast steps aside, behind the counter
+        self.tweens.to(self.sean, "x", sx_s, 0.9, "in_out_cubic")
+        self.rig.pan_to(C.CX, C.CY - C.S4_TILT, C.S4_TILT_S)
+        self.audio.sfx("whoosh", 0.6)
+        self.tweens.after(C.S4_TILT_S, self._start_drag)
+
+    def _start_drag(self):
+        self.state, self.state_t = "montage", 0.0                       # (name used by CONTROLS_STATES)
+        self.window.set_mouse_visible(self.demo)                        # the cartoon hand is the cursor
+        tx, ty, _ = self._tray_frame()
+        self.floater(self.text_of("s4.drag_hint"), C.CX, ty + 330, (255, 255, 255), 34)
+
+    # ---- drag & drop
+    def _piece_at(self, wx, wy):
+        """Topmost unplaced piece under the mouse (pieces drawn later are on top)."""
+        for p in reversed(self._draw_order()):
+            if p.placed:
+                continue
+            w, h = p.size()
+            pad = C.S4_GRAB_PAD
+            if abs(wx - p.x) <= w / 2 + pad and p.y - pad <= wy <= p.y + h + pad:
+                return p
+        return None
+
+    def _draw_order(self):
+        """Back of the counter first (higher foot y = further away)."""
+        return sorted((p for p in self.pieces if not p.placed), key=lambda p: -p.home[1])
+
+    def _grab(self, wx, wy):
+        p = self._piece_at(wx, wy)
+        if not p:
             return
-        it = self.items[self.next_item]
-        it.flying = True
-        self.next_item += 1
-        self.throw_wait = C.S4_FLY_EVERY
-        self.audio.sfx("whoosh_flick", 0.6, speed=1.0 + 0.04 * self.next_item)
-        if self.next_item == C.S4_GROWL_AT:
+        self.drag = p
+        self.drag_off = (p.x - wx, p.y - wy)
+        p.squash.kick(6)
+        self.audio.sfx("thunk_grab", 0.6)
+
+    def _over_tray(self, wx, wy):
+        x, y, g = self._tray_frame()
+        tt = tex("tray")
+        ts = C.S4_TRAY[1] * g
+        hw, h = tt.width * ts / 2 + C.S4_DROP_PAD, tt.height * ts
+        return abs(wx - x) <= hw and y - h - C.S4_DROP_PAD <= wy <= y + C.S4_DROP_ABOVE
+
+    def _release(self, wx, wy):
+        p, self.drag = self.drag, None
+        if p is None:
+            return
+        if self._over_tray(wx, wy):
+            slot = self._free_slot(p)
+            if slot is not None:
+                if slot is not p:
+                    # the two patties look the same: the dragged one takes its twin's free spot, and the
+                    # twin (still on the counter) swaps places with it, so the counter shows the right picture
+                    p.home, slot.home = slot.home, p.home
+                    slot.x, slot.y = p.x, p.y
+                    p.x, p.y = p.home
+                self._place(slot, from_xy=(slot.x, slot.y))
+                return
+            need = p.base.label if p.base else ""
+            self.floater(self.text_of("s4.need_first").format(item=need.title()), wx, wy + 160, (255, 230, 200), 32)
+        self._send_home(p)
+
+    def _free_slot(self, p):
+        """The spot this piece goes to. Identical pieces (the two patties) share their spots: the lowest
+        free one whose base is already on the tray. None = its base is missing (e.g. the middle bun first)."""
+        for q in self.pieces:
+            if q.kind == p.kind and q.label == p.label and not q.placed and (q.base is None or q.base.placed):
+                return q
+        return None
+
+    def _send_home(self, p):
+        """Missed the tray: no penalty, the piece just slides back to where it was."""
+        self.tweens.to(p, "x", p.home[0], C.S4_HOME_S, "out_back")
+        self.tweens.to(p, "y", p.home[1], C.S4_HOME_S, "out_back")
+        self.audio.sfx("whoosh_flick", 0.4)
+
+    def _place(self, p, from_xy=None):
+        """Put piece p into its slot: glide in, then land (thunk, squash, dust, label)."""
+        if p.placed:
+            return
+        p.placed = True
+        p.snap_from = from_xy or (p.x, p.y)
+        p.snap.v = 0.0
+        self.tweens.to(p.snap, "v", 1.0, C.S4_SNAP_S, "out_cubic", on_done=lambda: self._land(p))
+
+    def _land(self, p):
+        p.squash.kick(-9)
+        self.tray_bounce.kick(-6)
+        x, y = self._slot_foot(p)
+        self.audio.sfx("thunk_patty" if p.kind.startswith(("patty", "bun", "cheese")) else "thunk", 0.7)
+        self.particles.burst("dust", x, y + 10, 8)
+        self.particles.burst("spark", x, y + 40, 6)
+        self.floater(p.label, x, y + p.size()[1] + 70, C.GOLD, 34)
+        S.add_hype(0.5)
+        self.placed_n += 1
+        if self.placed_n == C.S4_GROWL_AT:
             self.tweens.after(0.3, self._growl)
+        if all(q.placed for q in self.pieces):
+            self.tweens.after(0.6, self._ready)
 
     def _growl(self):
         self.audio.sfx("stomach_growl", 0.9)
         self.rig.shake(0.35)
         gx, gy = C.S4_GROWL_AT_XY
+        gy -= C.S4_TILT                                  # (the camera is tilted down right now)
         self.floater(self.text_of("s4.growl_word"), gx, gy, C.RED, 60)
         self.floater(self.text_of("s4.growl_from"), gx + 40, gy - 70, (255, 230, 200), 24)
         S.add_hype(3)
+
+    def _bot(self, dt):
+        """Demo / test player: drops one piece after another onto the tray."""
+        self.bot_t += dt
+        if self.bot_t < C.S4_BOT_EVERY:
+            return
+        self.bot_t = 0.0
+        for p in self.pieces:
+            if not p.placed and (p.base is None or p.base.placed) and p.snap.v >= 1.0:
+                self._place(p)
+                return
 
     # ---- the tray is one rigid group: everything on it is placed in TRAY space ----
     def _tray_frame(self):
@@ -246,11 +363,7 @@ class SpecialRequestScene(CounterScene):
         `tray_lift` blends the two, so the food can never be left behind or fall off."""
         cx, ts = C.S4_TRAY
         th = tex("tray").height * ts
-        cs = C.S4_COUNTER[3]
-        counter_top = C.S4_COUNTER[1] + self.counter_tex.height * cs
-        if self.state == "montage":
-            counter_top += self.counter_y.v - C.S4_COUNTER[1]          # rides the counter while it slides in
-        x0, y0 = cx, counter_top + th - C.S4_TRAY_SINK + self.tray_bounce.value * 2
+        x0, y0 = cx, C.S4_TRAY_FOOT + th + self.tray_bounce.value * 2  # the tray stands on the counter
         hx, hy, g1 = self._hands()
         k = self.tray_lift.v
         arc = math.sin(k * math.pi) * C.S4_LIFT_ARC                    # a little hop on the way up
@@ -266,45 +379,16 @@ class SpecialRequestScene(CounterScene):
         top = self.sean.feet_y + dy * sc * breathe + (tray.height * C.S4_TRAY[1] - C.S4_TRAY_SINK) * g
         return self.sean.x + dx * sc, top, g
 
-    def _item_target(self, it):
-        """World position of the CENTRE of a landed item (its foot stands on the tray floor, `gy` px down the picture)."""
+    def _slot_foot(self, p):
+        """World position of a piece's foot in its slot on the tray (follows the tray, also in Sean's hands)."""
         x, y, g = self._tray_frame()
-        h = tex(it.id).height * it.scale
-        foot = y - it.gy * C.S4_TRAY[1] * g + it.ly * g
-        return x + it.lx * g, foot + h * g / 2
-
-    def _land(self, it):
-        it.flying, it.landed = False, True
-        it.squash.kick(-9)
-        self.tray_bounce.kick(-6)
-        x, y = self._item_target(it)
-        self.audio.sfx("thunk_patty" if it.id.startswith(("patty", "bun", "cheese")) else "thunk", 0.7)
-        self.particles.burst("dust", x, y - 20, 8)
-        self.particles.burst("spark", x, y + 20, 6)
-        n = self.items.index(it)
-        if it.label:                                                     # (extra slices of a heap have no label)
-            self.floater(it.label, x, y + 90 + 45 * (n % 2), C.GOLD, 34)     # alternate heights: labels never overlap
-        S.add_hype(0.5)
-        if all(i.landed for i in self.items):
-            self.tweens.after(0.5, self._ready)
-
-    def _update_items(self, dt):
-        if self.state != "montage" or self.counter_y.v < C.S4_COUNTER[1] - 5:
-            return
-        self.throw_wait -= dt
-        if self.throw_wait <= 0:
-            self._throw_next()
-        for it in self.items:
-            it.squash.update(dt)
-            if it.flying:
-                it.t = min(1.0, it.t + dt / C.S4_FLY_TIME)
-                if it.t >= 1.0:
-                    self._land(it)
+        return x + p.lx * g, y - p.gy * C.S4_TRAY[1] * g + p.ly * g
 
     # ================================================================ the tray goes to Sean, then S5
     def _ready(self):
         self.state, self.state_t = "ready", 0.0
-        self.tweens.to(self.counter_y, "v", -300.0, 0.8, "in_back", delay=0.4)     # the prep counter leaves
+        self.window.set_mouse_visible(True)
+        self.rig.pan_to(C.CX, C.CY, C.S4_LIFT_S)                 # the camera tilts back up with the tray
         self.sean.pose = "carry"                     # palms up: the tray lands on them and stays there
         self.tweens.to(self.tray_lift, "v", 1.0, C.S4_LIFT_S, "in_out_cubic", on_done=self._ready_pop)
         self.audio.sfx("whoosh", 0.7)
@@ -332,7 +416,10 @@ class SpecialRequestScene(CounterScene):
         self.xue.update(dt)
         self.sean.update(dt)
         self.tray_bounce.update(dt)
-        self._update_items(dt)
+        for p in self.pieces:
+            p.squash.update(dt)
+        if self.state == "montage" and self.demo:
+            self._bot(dt)
         for f in self.floaters:
             f["t"] += dt
         self.floaters = [f for f in self.floaters if f["t"] < 1.4]
@@ -375,49 +462,114 @@ class SpecialRequestScene(CounterScene):
         self.sean.draw()                             # Sean stays lit inside the spotlight
 
     def _draw_counter_and_tray(self):
-        cy0 = self.counter_y.v
-        cx, _, _, cs = C.S4_COUNTER
-        ct = self.counter_tex
-        if cy0 > -ct.height * cs:                       # the prep counter (only while it is on screen)
-            arcade.draw_texture_rect(ct, arcade.LBWH(cx - ct.width * cs / 2, cy0, ct.width * cs, ct.height * cs))
-        if self.state in ("montage", "ready", "done"):
-            self._draw_tray()
+        """The prep counter lives below the opening shot (the camera tilts down to it); it spans the whole width."""
+        ct = tex("steel_counter")
+        cs = C.S4_COUNTER_SCALE
+        w, h = ct.width * cs, ct.height * cs
+        for i in range(-1, 2):                                       # tiles horizontally
+            arcade.draw_texture_rect(ct, arcade.LBWH(C.CX - w / 2 + i * w, C.S4_COUNTER_TOP - h, w, h))
+        if self.state in ("montage", "intro_montage"):
+            self._draw_waiting()
+        self._draw_tray()
+        self._draw_moving()
 
     def _draw_tray(self):
-        """The orange tray (proposal art) + the food standing on it, all drawn from one frame (see _tray_frame).
-        Items are sorted back to front, so small pieces at the front hide the foot of the tall ones behind."""
+        """The orange tray + plates + ghosts + placed food, all drawn from one frame (see _tray_frame).
+        Back row first, so small pieces at the front hide the foot of the tall ones behind."""
         x, y, g = self._tray_frame()
         tt = tex("tray")
         ts = C.S4_TRAY[1] * g
         arcade.draw_texture_rect(tt, arcade.XYWH(x, y - tt.height * ts / 2, tt.width * ts, tt.height * ts))
-        for it in sorted((i for i in self.items if i.landed), key=lambda i: i.gy):
-            self._draw_landed(it, g)
-        for it in self.items:                        # flying ones on top
-            if it.flying:
-                self._draw_flying(it)
+        rows = sorted({p.gy for p in self.pieces} | {pl[1] for pl in self.plates})
+        for row in rows:
+            for lx, gy, ly, sc in self.plates:
+                if gy == row:
+                    self._draw_layers([("plate", 0, 0, sc)], x + lx * g, y - gy * C.S4_TRAY[1] * g + ly * g, g)
+            for p in self.pieces:
+                if p.gy != row:
+                    continue
+                if p.placed and p.snap.v >= 1.0:
+                    fx, fy = self._slot_foot(p)
+                    self._draw_layers(p.layers, fx, fy, g, p.squash.value)
+                elif not p.placed and self.state == "montage" and (p.base is None or p.base.placed):
+                    self._draw_ghost(p)
 
-    def _draw_landed(self, it, g):
-        x, y = self._item_target(it)
-        sq = it.squash.value * 0.05
-        t = tex(it.id)
-        w, h = t.width * it.scale * g * (1 + sq), t.height * it.scale * g * (1 - sq)
-        bottom = y - t.height * it.scale * g / 2           # squash keeps the bottom on the tray
-        arcade.draw_texture_rect(t, arcade.XYWH(x, bottom + h / 2, w, h))
+    def _draw_ghost(self, p):
+        """Faded picture of the ingredient where it belongs (a hint, it pulses gently)."""
+        fx, fy = self._slot_foot(p)
+        a = int(C.S4_GHOST_ALPHA * (0.75 + 0.25 * math.sin(self.time * 3 + p.lx * 0.01)))
+        self._draw_layers(p.layers, fx, fy, 1.0, alpha=a)
 
-    def _draw_flying(self, it):
-        """Straight line + a parabola bump on top; the spin settles as it lands."""
-        gx, gy = self._item_target(it)
-        u = it.t
-        e = 1 - (1 - u) ** 2
-        x = it.sx + (gx - it.sx) * e
-        y = it.sy + (gy - it.sy) * e + C.S4_FLY_ARC * 4 * u * (1 - u)
-        draw_tex(it.id, x, y, it.scale * (1.2 - 0.2 * u), angle=(1 - u) * 540)
+    def _draw_waiting(self):
+        """Unplaced pieces waiting on the counter (back row first)."""
+        for p in self._draw_order():
+            if p is not self.drag:
+                self._draw_piece(p, glow=(p is self.hover))
 
-    # ================================================================ input
-    def on_press(self, x, y):
+    def _draw_moving(self):
+        """Pieces gliding into their slot and the one in the player's hand (drawn over the tray)."""
+        for p in self.pieces:                                        # gliding into the slot
+            if p.placed and p.snap.v < 1.0:
+                tx, ty = self._slot_foot(p)
+                k = p.snap.v
+                fx, fy = p.snap_from
+                self._draw_layers(p.layers, fx + (tx - fx) * k, fy + (ty - fy) * k + math.sin(k * math.pi) * 60, 1.0)
+        if self.drag:
+            p = self.drag
+            w, h = p.size()
+            arcade.draw_ellipse_filled(p.x, p.y - 30, w * 0.8, 26, (0, 0, 0, 60))   # shadow: it is lifted
+            self._draw_layers(p.layers, p.x, p.y, C.S4_DRAG_SCALE, p.squash.value)
+
+    def _draw_piece(self, p, glow=False):
+        if glow:
+            w, h = p.size()
+            arcade.draw_ellipse_filled(p.x, p.y + h / 2, w + 50, h + 50, (255, 240, 150, 70))
+        self._draw_layers(p.layers, p.x, p.y, 1.0, p.squash.value)
+
+    @staticmethod
+    def _draw_layers(layers, fx, fy, g, squash=0.0, alpha=255):
+        """Draw texture layers standing on foot point (fx, fy) at scale g; squash keeps the foot down."""
+        sq = squash * 0.05
+        for tid, dx, dy, sc in layers:
+            t = tex(tid)
+            w, h = t.width * sc * g * (1 + sq), t.height * sc * g * (1 - sq)
+            bottom = fy + dy * g * (1 - sq)
+            arcade.draw_texture_rect(t, arcade.XYWH(fx + dx * g, bottom + h / 2, w, h), alpha=alpha)
+
+    def draw_ui(self):
+        """The cartoon hand is the mouse cursor while the player fills the tray (open / gripping)."""
+        if self.state != "montage" or self.demo:
+            return
+        t = tex("hand_grip" if self.drag else "hand_open")
+        sc = C.S3_HAND_SCALE
+        hx, hy = C.S3_HAND_HOTSPOT
+        mx, my = self.mouse
+        w, h = t.width * sc, t.height * sc
+        arcade.draw_texture_rect(t, arcade.XYWH(mx + (0.5 - hx) * w, my - (0.5 - hy) * h, w, h))
+
+    # ================================================================ input (drag & drop)
+    def on_mouse_press(self, x, y, button, modifiers):
+        if self.state == "montage" and not self.dialogue.busy:
+            self._grab(*self.world_mouse(x, y))
+            return
+        super().on_mouse_press(x, y, button, modifiers)
+
+    def on_mouse_motion(self, x, y, dx, dy):
+        super().on_mouse_motion(x, y, dx, dy)
+        self.mouse = self.to_game(x, y)
         if self.state == "montage":
-            self.throw_wait = min(self.throw_wait, 0.0)
+            self.hover = self._piece_at(*self.world_mouse(x, y))
 
-    def on_key_scene(self, sym):
-        if sym == arcade.key.SPACE and self.state == "montage":
-            self.throw_wait = min(self.throw_wait, 0.0)
+    def on_mouse_drag(self, x, y, dx, dy, buttons, modifiers):
+        self.mouse = self.to_game(x, y)
+        if self.drag:
+            wx, wy = self.world_mouse(x, y)
+            self.drag.x, self.drag.y = wx + self.drag_off[0], wy + self.drag_off[1]
+
+    def on_mouse_release(self, x, y, button, modifiers):
+        if self.drag:
+            self._release(*self.world_mouse(x, y))
+
+    def on_hide_view(self):
+        self.window.set_mouse_visible(True)
+        super().on_hide_view()
