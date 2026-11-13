@@ -91,7 +91,7 @@ class Flow:
         if self._toast_t <= 0:
             return
         self._toast_t -= dt
-        alpha_ = int(255 * min(1.0, self._toast_t / 0.3))
+        alpha_ = int(255 * max(0.0, min(1.0, self._toast_t / 0.3)))   # clamp: the last frame can dip below 0
         arcade.draw_lbwh_rectangle_filled(C.W - 380, C.H - 90, 350, 60, (0, 0, 0, int(alpha_ * 0.6)))
         scene.text.draw("vol_toast", self._toast, C.W - 205, C.H - 70, 26, (255, 255, 255, alpha_),
                         anchor_x="center", bold=True, font_name=C.FONT)
@@ -160,21 +160,21 @@ class Flow:
             from .scenes.gameover import HandoffPlaceholder
             self.window.show_view(HandoffPlaceholder(self))
 
-    # ---------- presenter mode (live demo): F8 on/off; then F1-F7 jump, F9 safe mode, F10 forced fail ----------
-    def presenter_key(self, sym) -> bool:
+    # ---------- presenter mode (live demo): Ctrl+F1..F7 jump; F8 on/off; then F9 safe mode, F10 forced fail ----------
+    def presenter_key(self, sym, modifiers=0) -> bool:
         K = arcade.key
+        jump = {K.F1: 1, K.F2: 2, K.F3: 3, K.F4: 4, K.F5: 5, K.F6: 6, K.F7: 7}
+        ctrl = bool(modifiers & arcade.key.MOD_CTRL)
+        if sym in jump and (ctrl or not C.JUMP_KEYS_NEED_CTRL):
+            self.jump(jump[sym])                   # Ctrl+F1..F7 always work, demo mode or not
+            return True
         if sym == K.F8:
             self.presenter = not self.presenter
             self._say("DEMO MODE ON" if self.presenter else "DEMO MODE OFF")
             return True
         if not self.presenter:
             return False                           # the F-keys keep their dev meaning
-        jump = {K.F1: 1, K.F2: 2, K.F3: 3, K.F4: 4, K.F5: 5, K.F6: 6, K.F7: 7}
-        if sym in jump:
-            if not self.transitions.active:
-                n = jump[sym]
-                self.goto(n, C.TRANSITION_AFTER.get(n - 1, "fade"))   # arrive the way the story does
-        elif sym == K.F9:
+        if sym == K.F9:
             self.safe = not self.safe
             self._say("SAFE MODE ON" if self.safe else "SAFE MODE OFF")
         elif sym == K.F10:
@@ -184,6 +184,14 @@ class Flow:
         else:
             return False
         return True
+
+    def jump(self, n):
+        """Jump straight to scene n (1-6, 7 = finale), arriving the way the story does.
+        Ignored while a transition is running, so a double press cannot stack two jumps."""
+        if self.transitions.active:
+            return
+        self._say(f"JUMP TO {C.W2_CHAPTERS[n][0]}" if n in C.W2_CHAPTERS else f"JUMP TO {n}")
+        self.goto(n, C.TRANSITION_AFTER.get(n - 1, "fade"))
 
     def _say(self, text):
         self._toast, self._toast_t = text, C.VOL_TOAST_S
@@ -201,7 +209,7 @@ class Flow:
                     x -= 180
         if self._banner_t > 0:
             self._banner_t -= dt
-            k = min(1.0, (C.W2_BANNER_S - self._banner_t) * 6, self._banner_t * 3)
+            k = max(0.0, min(1.0, (C.W2_BANNER_S - self._banner_t) * 6, self._banner_t * 3))   # clamp (was a crash)
             arcade.draw_lbwh_rectangle_filled(0, C.H * 0.2 - 60, C.W, 130, (20, 120, 60, int(230 * k)))
             scene.text.draw("banner", self._banner, C.CX, C.H * 0.2 - 22, 56, (255, 255, 255, int(255 * k)),
                             anchor_x="center", bold=True, font_name=C.FONT)
@@ -241,7 +249,7 @@ class Flow:
                  f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
-                 f"F8 presenter (F1-F7 scenes, F9 safe, F10 fail)   safe {self.safe}",
+                 f"Ctrl+F1..F7 jump to S1..S6/finale   F8 demo mode (then F9 safe, F10 fail)   safe {self.safe}",
                  f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc quit"]
         arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
         for i, t in enumerate(lines):

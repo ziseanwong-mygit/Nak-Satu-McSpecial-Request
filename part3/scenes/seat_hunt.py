@@ -73,7 +73,6 @@ class SeatHuntScene(CounterScene):
     def _walk_off(self):
         """Jayvee leaves the counter (docs/03: 2.5 s, to the left). The Actor turns x-speed into a walking bob."""
         self.state, self.state_t = "walkoff", 0.0
-        self.jayvee.mirror = True           # walk frames face right; Jayvee (not Sean) may be flipped
         self.tweens.to(self.jayvee, "x", C.S1_WALK_OFF_X, C.S1_WALK_OFF_S, "in_out_quad", on_done=self._explore)
         self.rig.pan_to(C.CX - 140, C.CY, C.S1_WALK_OFF_S * 0.6)
         self.tweens.after(C.S1_WALK_OFF_S * 0.7, lambda: self.rig.pan_to(C.CX, C.CY, 1.2))

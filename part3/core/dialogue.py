@@ -322,8 +322,9 @@ class Dialogue:
         spec = C.SPEAKERS["Narrator"]
         s = max(0.001, c.pop.v)
         h = C.NARRATION_BOX_H
-        y = 20 + h / 2 - (1 - s) * 220
-        arcade.draw_lbwh_rectangle_filled(0, y - h / 2, C.W, h, (20, 14, 26, 215))
+        y = C.NARRATION_BOX_LIFT + h / 2 - (1 - s) * 220
+        # the panel reaches down to the screen edge (no gap); the text stays NARRATION_BOX_LIFT above it
+        arcade.draw_lbwh_rectangle_filled(0, y - h / 2 - C.NARRATION_BOX_LIFT, C.W, h + C.NARRATION_BOX_LIFT, (20, 14, 26, 215))
         arcade.draw_lbwh_rectangle_filled(0, y + h / 2 - 5, C.W, 5, C.GOLD)
         if s < 0.9:
             return

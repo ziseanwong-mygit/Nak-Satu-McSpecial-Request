@@ -47,7 +47,8 @@ class CastActor(Actor):
         pulse = self.talk_amt * math.sin(self.t * 8.5) * 0.035
         sq = self.squash.value * 0.06 + pulse
         t = self._texture(pose)
-        w, h = t.width * self.scale * (1 - sq) / breathe, t.height * self.scale * (1 + sq) * breathe
+        k = self.scale * C.S12_POSE_SCALE.get(f"{self.name}_{pose}", 1.0)   # some poses are drawn bigger by ChatGPT
+        w, h = t.width * k * (1 - sq) / breathe, t.height * k * (1 + sq) * breathe
         bob = abs(math.sin(self.phase)) * 22 * self.walk + self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
         ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + self.talk_amt * math.sin(self.t * 3.1) * 2.0
         cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
@@ -130,7 +131,8 @@ class CounterScene(Scene):
         """Background + everything that lives in it (drawn before the cast)."""
         arcade.draw_texture_rect(tex(C.S12_BG), arcade.XYWH(C.CX, C.CY, C.W * 1.05, C.H * 1.05))
         self._draw_screens()
-        self._draw_crowd()
+        if C.S12_CROWD_ON:
+            self._draw_crowd()
 
     def _draw_screens(self):
         t = self.time

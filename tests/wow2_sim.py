@@ -1,4 +1,4 @@
-"""Headless Wow pass 2 check: opening logo, chapter cards, presenter keys (F8, F1-F7, F9, F10), safe-mode rescue.
+"""Headless Wow pass 2 check: opening logo, chapter cards, presenter keys (Ctrl+F1-F7, F8, F9, F10), safe-mode rescue.
 python tests/wow2_sim.py [OUTDIR]     (OUTDIR = save a few screenshots there)"""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -40,7 +40,8 @@ def run(seconds, until=None, snap=None):
 
 
 def name(): return type(window.current_view).__name__
-def key(sym): window.current_view.on_key_press(sym, 0)
+def key(sym, mods=0): window.current_view.on_key_press(sym, mods)
+def ctrl(sym): key(sym, arcade.key.MOD_CTRL)
 def check(ok, what):
     print(("ok   " if ok else "FAIL ") + what)
     if not ok:
@@ -55,7 +56,7 @@ key(K.F8)
 check(flow.presenter, "F8 turns presenter mode on")
 for sym, n, cls in ((K.F5, 5, "TrayRunScene"), (K.F2, 2, "RecruitmentScene"), (K.F7, 7, "FinaleScene"), (K.F6, 6, "BurgerScene")):
     run(1.5)
-    key(sym)
+    ctrl(sym)
     check(flow.transitions.active and flow.transitions.card["small"] == C.W2_CHAPTERS[n][0], f"jump key starts a transition with the card '{C.W2_CHAPTERS[n][0]}'")
     run(2, lambda: flow.transitions.hold_t > 0.3)
     shot(f"card_{n}")
@@ -70,8 +71,12 @@ run(1.0)
 shot("rescue_banner")
 check(run(8, lambda: name() == "FinaleScene" and not flow.transitions.active), "-> finale, no Game Over")
 
-key(K.F3)
-check(run(8, lambda: name() == "KitchenScene" and not flow.transitions.active), "F3 -> S3")
+ctrl(K.F3)
+check(run(8, lambda: name() == "KitchenScene" and not flow.transitions.active), "Ctrl+F3 -> S3")
+ov = flow.overlay
+key(K.F1)
+check(flow.overlay != ov and name() == "KitchenScene" and not flow.transitions.active, "plain F1 = overlay, even in demo mode")
+key(K.F1)
 key(K.F10)
 check(run(4, lambda: name() == "GameOverView"), "F10 forces the real Game Over even in safe mode")
 run(3)
@@ -80,4 +85,8 @@ check(not flow.presenter, "F8 turns presenter mode off")
 ov = flow.overlay
 key(K.F1)
 check(flow.overlay != ov, "with presenter mode off, F1 is the dev overlay again")
+run(3)
+ctrl(K.F4)
+check(flow.transitions.active and not flow.presenter, "Ctrl+F4 jumps even with demo mode off")
+check(run(8, lambda: name() == "SpecialRequestScene" and not flow.transitions.active), "-> S4")
 print("WOW2 SIM OK")

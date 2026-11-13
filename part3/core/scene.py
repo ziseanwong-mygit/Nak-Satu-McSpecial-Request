@@ -103,8 +103,11 @@ class Scene(arcade.View):
         self.audio.muffled = False
 
     def on_resize(self, width, height):
-        self.camera.match_window(viewport=True, projection=False, scissor=True, position=False)
-        self.ui_camera.match_window(viewport=True, projection=False, scissor=True, position=False)
+        """Fit 1920x1080 game space into any window. With LETTERBOX the picture keeps 16:9 and is
+        centred (black bars on the sides or top/bottom), so nothing is ever cut off or squashed."""
+        aspect = C.W / C.H if C.LETTERBOX else None
+        self.camera.match_window(viewport=True, projection=False, scissor=True, position=False, aspect=aspect)
+        self.ui_camera.match_window(viewport=True, projection=False, scissor=True, position=False, aspect=aspect)
 
     def on_update(self, dt):
         dt = min(dt, 1 / 20)                    # tab-out / load spikes must not teleport things
@@ -128,7 +131,9 @@ class Scene(arcade.View):
         self.update_scene(dt)
 
     def on_draw(self):
-        self.clear()
+        self.clear(color=C.LETTERBOX_COLOR)     # whole window (the letterbox bars) ...
+        self.ui_camera.use()                    # ... then the scene colour only inside the 16:9 picture
+        arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, self.window.background_color)
         self.camera.use()
         self.draw_world()
         self.particles.draw()
@@ -159,7 +164,7 @@ class Scene(arcade.View):
     def on_key_press(self, symbol, modifiers):
         if self.flow.audio_key(symbol):         # M mute, - / + volume (always available)
             return
-        if self.flow.presenter_key(symbol):     # F8 presenter mode; then F1-F7 / F9 / F10 (live demo)
+        if self.flow.presenter_key(symbol, modifiers):   # Ctrl+F1..F7 jump; F8 demo mode; then F9 / F10
             return
         if C.DEV_KEYS and self.flow.dev_key(symbol, self):
             return

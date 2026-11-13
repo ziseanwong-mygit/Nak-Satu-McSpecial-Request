@@ -555,6 +555,8 @@ S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.15))   # do
 S12_MUSIC_VOL = 0.55
 S12_STEAM = (820, 560)          # steam from the kitchen pass-through window
 S12_CROWD = dict(count=5, y=(330, 420), speed=(60, 130), scale=(0.55, 0.8), alpha=70, x_range=(1150, 2100))
+S12_CROWD_ON = False            # background silhouettes off (looked like ghosts in playtest); real crowd art could replace them
+S12_POSE_SCALE = {"jayvee_hungry": 0.89}   # pose drawn bigger than idle in its art: head matched to jayvee_idle (396 -> 351 px)
 S12_MENU_RECT = (375, 780, 570, 380)     # menu board on the wall (cx, cy, w, h): flickers + hotspot
 S12_KIOSK_SCREENS = ((1850, 555, 80, 270), (1768, 558, 36, 116), (1160, 810, 90, 80), (1265, 785, 85, 80))  # glowing screens
 
@@ -720,8 +722,9 @@ VOL_TOAST_S = 1.2               # seconds the "VOLUME 70%" label stays on screen
 
 # --- WOW 2 --- transitions, chapter cards, presenter mode, Hype meter, post-FX (Wow pass 2). Add-only block.
 # ---- presenter mode (live demo, docs/16 section 4). NOT the same as --demo (= the self-playing bot) ----
-#   F8 = presenter mode on/off. While ON: F1..F6 jump to S1..S6, F7 = finale, F9 = safe mode, F10 = force a fail.
-#   While OFF the dev keys work as before (F1 overlay, F2 next, ...).
+#   Ctrl+F1..Ctrl+F6 jump to S1..S6, Ctrl+F7 = finale (always on; see GENERAL block at the end of this file).
+#   F8 = presenter mode on/off (DEMO tag). While ON: F9 = safe mode, F10 = force a fail.
+#   Plain F1..F7 are always the dev keys (F1 overlay, F2 next, ...).
 W2_SAFE_STARS = 1               # safe mode: a failed scene is "rescued" and counts as passed with this many stars
 W2_BANNER_S = 2.2               # seconds the "SAVED BY THE MANAGER!" banner stays
 W2_SAFE_SFX = ("sting_success", 0.8)
@@ -819,3 +822,15 @@ W2_RECEIPT_LINE_H = 50
 W2_RECEIPT_FONT = 24
 W2_RECEIPT_HOLD = 0.9           # seconds the last lines stay readable after the printer stops
 W2_IRIS_HEAD_DROP = 110         # the iris closes on Sean's face: this far below the top of his head
+
+
+# --- GENERAL --- game-wide settings (window fit, letterbox, narrator bar, hotkeys). Add-only block.
+# ---- window: the game is drawn in 1920x1080 game space and scaled to ANY window size ----
+LETTERBOX = True                # keep 16:9: black bars instead of stretching when the window has another shape
+LETTERBOX_COLOR = (0, 0, 0)
+WINDOW_FIT = 0.55               # first window = this fraction of the free desktop area (taskbar excluded); smaller = more room around it
+WINDOW_TITLEBAR = 60            # px reserved above the window for the title bar when centring it
+# ---- narrator bar: reaches the bottom edge; the text keeps its old place (it was laid out 20 px above the edge) ----
+NARRATION_BOX_LIFT = 20
+# ---- scene jump keys: Ctrl + F1..F7 (no need to turn on demo mode first) ----
+JUMP_KEYS_NEED_CTRL = True
