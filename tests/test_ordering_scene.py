@@ -163,6 +163,76 @@ def test_sean_faces_the_camera_at_the_counter():
     assert s.sean_frame() is None                     # his normal poses
 
 
+def test_particles_are_capped_and_die():
+    s = fresh()
+    s.emit("spark", 960, 540, 500)
+    assert 0 < len(s.parts) <= 200
+    frame(s, 600)
+    assert s.parts == []
+
+
+def to_malfunction(s):
+    to_kind(s, "order"); fill_order(s); press(s, s.confirm)
+    assert s.kind == "malfunction"
+
+
+def test_malfunction_runs_five_seconds():
+    s = fresh()
+    to_malfunction(s)
+    frame(s, 285)                                   # 4.75 s
+    assert s.kind == "malfunction" and s.parts     # smoke and sparks by now
+    frame(s, 30)
+    assert s.kind != "malfunction"
+
+
+def test_malfunction_sounds_stop_when_leaving():
+    s = fresh()
+    to_malfunction(s)
+    frame(s, 120)                                   # 2 s in: grinding and alarm both loop
+    assert {"grind", "alarm"} <= set(s.loops)
+    s.on_hide_view()
+    assert s.loops == {}
+
+
+def test_clicks_do_nothing_during_malfunction():
+    s = fresh()
+    to_malfunction(s)
+    for _ in range(10):
+        press(s, s.confirm)
+    assert s.kind == "malfunction"
+
+
+def test_coin_falls_in_slow_motion_first():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
+    start = s.coin["y"]
+    frame(s, 30)                                    # 0.5 s: at full speed it would drop ~325 px
+    assert start - s.coin["y"] < 60
+
+
+def test_kiosk_pay_prints_a_receipt_first():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[0].x, s.choices[0].y); frame(s)
+    to_kind(s, "order")
+    press(s, s.tiles["Fries"])
+    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s, 20)
+    assert s.kind == "order" and s.paying is not None     # receipt still sliding out
+    frame(s, 60)
+    assert s.kind == "zoom"                               # then, once, on to the next step
+
+
+def test_stamp_lands_with_confetti():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin"); s.click(s.coin["x"], s.coin["y"]); frame(s)
+    to_kind(s, "stamp"); frame(s, 20)
+    assert any(p["kind"] == "confetti" for p in s.parts) and s.shake > 0
+
+
 def test_coin_falls_bounces_and_rolls():
     c = new_coin()
     x0, bounces = c["x"], 0
