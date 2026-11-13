@@ -1,6 +1,6 @@
 """S5 - Tray Run (alpha). Sean carries the loaded tray across the dining hall to Jayvee's table.
 
-State machine:  intro (items drop onto the tray + dialogue) -> card (how to play) -> play -> win | slip | lost
+State machine:  intro (Sean holds the tray loaded in S4 + dialogue) -> card (how to play) -> play -> win | slip | lost
 
 What is simulated where:
   Sean      hand-written platformer physics: momentum, skid, jump (coyote time, jump buffer, short hop), brace
@@ -130,10 +130,11 @@ class TrayRunScene(Scene):
 
     # ================================================================ intro: the food drops onto the tray
     def _start_intro(self):
-        for i, it in enumerate(self.tray.items):
-            it.fly = 900.0
-            self.tweens.to(it, "fly", 0.0, 0.55, "out_bounce", delay=0.5 + i * 0.45,
-                           on_done=lambda *_: self._thunk())
+        if C.S5_INTRO_DROP:                 # optional: the food drops in again (off: the tray arrives loaded from S4)
+            for i, it in enumerate(self.tray.items):
+                it.fly = 900.0
+                self.tweens.to(it, "fly", 0.0, 0.55, "out_bounce", delay=0.5 + i * 0.12,
+                               on_done=lambda *_: self._thunk())
         self.tweens.after(0.4, lambda: self.dialogue.play_key(
             "s5.intro", {"Xue Xian": C.S5_XUEXIAN_BUBBLE}, on_done=self._show_card))
 
@@ -392,10 +393,13 @@ class TrayRunScene(Scene):
             wx, wy = rot(it.body.position.x, it.body.position.y, ox, oy, self.tilt)
             self.fallen.append(dict(item=it, x=wx, y=wy, vx=self.vx + it.body.velocity.x, vy=it.body.velocity.y,
                                     ang=math.degrees(it.body.angle), spin=random.uniform(-500, 500), landed=False, t=0.0))
+            if not it.counted:                          # a plate: it clatters but is not an ingredient
+                self.audio.sfx("tray_clatter", 0.6)
+                continue
             self.lost += 1
             self.rig.shake(0.3)
             self.audio.sfx("fail_soft", 0.8)
-            self.floater(script()["s5.lost"].format(item=it.spec["label"]), wx, wy + 120, C.RED, 40)
+            self.floater(script()["s5.lost"].format(item=it.label), wx, wy + 120, C.RED, 40)
             S.add_hype(-2)
         if self.lost >= C.S5_MAX_LOST and self.state == "play":
             self.state, self.state_t = "lost", 0.0
@@ -414,7 +418,9 @@ class TrayRunScene(Scene):
             f["ang"] += f["spin"] * dt
             if f["y"] <= floor:
                 f["y"], f["landed"] = floor, True
-                self.particles.burst("grease" if f["item"].spec["id"] != "coke" else "drop", f["x"], floor, 16)
+                f["ang"] = round(f["ang"] / 90) * 90            # it comes to rest flat or on its side
+                wet = f["item"].id in C.S5_WET_ITEMS
+                self.particles.burst("drop" if wet else "grease", f["x"], floor, 16)
                 self.audio.sfx("thunk_patty", 0.8)
 
     def _check_goal(self):
@@ -424,6 +430,9 @@ class TrayRunScene(Scene):
         self.win = True
         self.stars = C.S5_STARS_BY_LOST.get(self.lost, 1)
         self.banner = dict(text=script()["s5.win_banner"], t=0.0)
+        n = len(self.tray.counted)                      # end check: how many ingredients made it
+        self.floater(script()["s5.delivered"].format(left=self.tray.left, total=n), self.x, C.S5_FLOOR_Y + 520,
+                     C.GOLD if self.tray.left == n else (255, 160, 90), 48)
         self.jayvee_pose = "excited"
         self.jayvee_hop.kick(10)
         self._jingle("win")
@@ -439,8 +448,12 @@ class TrayRunScene(Scene):
         return self.pose == "carry" and self.on_ground and abs(self.vx) > C.S5_WALK_MIN_SPEED
 
     def _tray_pos(self):
+        """World position of the tray picture's TOP EDGE centre (the tray's origin), worked out like
+        S4's SpecialRequestScene._hands: the tray's underside rests on Sean's palms."""
         bob = -self.cycle.drop(self.stride) * C.S5_SEAN_SCALE if self._walking() else 0.0   # the hands follow the body
-        return (self.x + C.S5_TRAY_OFFSET[0], C.S5_FLOOR_Y + self.y + C.S5_TRAY_OFFSET[1] + bob)
+        dx, dy = C.S4_CARRY_HANDS
+        top = (dy - C.S5_FEET_PAD) * C.S5_SEAN_SCALE + self.tray.h - C.S4_TRAY_SINK * self.tray.g   # Sean's shoes are drawn S5_FEET_PAD lower
+        return (self.x + dx * C.S5_SEAN_SCALE, C.S5_FLOOR_Y + self.y + top + bob)
 
     def _update_tilt(self, dt):
         """Visual only: the tray tips back when Sean speeds up and forward when he brakes."""
@@ -579,23 +592,23 @@ class TrayRunScene(Scene):
         arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-lean)
 
     def _draw_tray(self):
-        tt = tex("sean_carry_tray")
-        sc = C.S5_TRAY_SCALE
+        """The orange tray from S4 + every piece still on it (back row first, like S4's _draw_tray)."""
+        tt, tw, th = tex(C.S5_TRAY_TEX), self.tray.w, self.tray.h
         if self.tray.spilled:                           # the food flies from where the tray was; the tray itself tumbles away
             ox, oy = self.spill_origin
             u = self.real_t - self.slip_at
             arcade.draw_texture_rect(tt, arcade.XYWH(ox + 260 * u, max(C.S5_FLOOR_Y + 20, oy + 520 * u - 900 * u * u),
-                                                     tt.width * sc, tt.height * sc), angle=min(u, 1.2) * 300)
-            for it in self.tray.items:
+                                                     tw, th), angle=min(u, 1.2) * 300)
+            for it in self.tray.draw_order():
                 if it.on_tray:
                     it.draw(ox, oy, 0.0)
             return
         ox, oy = self._tray_pos()
         if self.brace and self.state == "play":         # bracing glow
-            arcade.draw_ellipse_filled(ox, oy + 30, tt.width * sc * 1.15, 150, (120, 220, 255, 46))
-        cx, cy = rot(0, -tt.height * sc / 2, ox, oy, self.tilt)
-        arcade.draw_texture_rect(tt, arcade.XYWH(cx, cy, tt.width * sc, tt.height * sc), angle=-self.tilt)
-        for it in self.tray.items:
+            arcade.draw_ellipse_filled(ox, oy + 30, tw * 1.15, 190, (120, 220, 255, 46))
+        cx, cy = rot(0, -th / 2, ox, oy, self.tilt)     # the origin is the picture's top edge
+        arcade.draw_texture_rect(tt, arcade.XYWH(cx, cy, tw, th), angle=-self.tilt)
+        for it in self.tray.draw_order():
             if it.on_tray:
                 it.draw(ox, oy, self.tilt)
 
@@ -605,10 +618,7 @@ class TrayRunScene(Scene):
             a = 255 if not f["landed"] else int(255 * clamp(1 - (f["t"] - 2.0)))
             if a <= 0:
                 continue
-            for tid in it.spec["tex"]:
-                t = tex(tid)
-                arcade.draw_texture_rect(t, arcade.XYWH(f["x"], f["y"], t.width * it.spec["scale"], t.height * it.spec["scale"]),
-                                         angle=f["ang"] if not f["landed"] else 80, alpha=a)
+            it.draw_at(f["x"], f["y"], f["ang"], a)
 
     def _draw_lamps(self):
         """Foreground hanging lamps scroll faster than the world (parallax = depth)."""
@@ -669,7 +679,7 @@ class TrayRunScene(Scene):
             self._draw_card()
 
     def _draw_progress(self):
-        """Distance bar: Sean's head marker travels to the flag; below it the three tray items."""
+        """Distance bar: Sean's head marker travels to the flag; below it one icon per ingredient on the tray."""
         x0, x1, y = 640, 1280, C.H - 64
         frac = clamp((self.x - C.S5_START_X) / (C.S5_GOAL_X - C.S5_START_X))
         outlined_rounded_rect((x0 + x1) / 2, y, x1 - x0, 20, 10, (70, 50, 46), C.BLACK, 5)
@@ -680,16 +690,19 @@ class TrayRunScene(Scene):
         arcade.draw_circle_filled(mx, y, 15, (60, 110, 220))
         arcade.draw_lbwh_rectangle_filled(x1 + 14, y - 22, 5, 52, C.BLACK)
         arcade.draw_triangle_filled(x1 + 19, y + 30, x1 + 19, y + 4, x1 + 56, y + 17, C.RED)
-        for i, it in enumerate(self.tray.items):
-            ix = (x0 + x1) / 2 + (i - 1) * 96
+        items = self.tray.counted                       # one icon per ingredient (plates are not counted)
+        bw, gap = C.S5_HUD_ICON
+        for i, it in enumerate(items):
+            ix = (x0 + x1) / 2 + (i - (len(items) - 1) / 2) * gap
             ok = it.on_tray and self.state != "slip"
-            outlined_rounded_rect(ix, y - 62, 78, 60, 14, (255, 250, 232) if ok else (120, 90, 90), C.BLACK, 4)
-            t = tex(it.spec["tex"][-1])
-            s = 46 / max(t.width, t.height)
+            outlined_rounded_rect(ix, y - 62, bw, 56, 12, (255, 250, 232) if ok else (120, 90, 90), C.BLACK, 4)
+            t = tex(it.icon)
+            s = (bw - 14) / max(t.width, t.height)
             arcade.draw_texture_rect(t, arcade.XYWH(ix, y - 62, t.width * s, t.height * s), alpha=255 if ok else 90)
             if not ok:
-                arcade.draw_line(ix - 26, y - 84, ix + 26, y - 40, C.RED, 7)
-                arcade.draw_line(ix - 26, y - 40, ix + 26, y - 84, C.RED, 7)
+                q = bw / 2 - 8
+                arcade.draw_line(ix - q, y - 62 - q, ix + q, y - 62 + q, C.RED, 6)
+                arcade.draw_line(ix - q, y - 62 + q, ix + q, y - 62 - q, C.RED, 6)
 
     def _draw_hints(self):
         if C.DIALOGUE_BAR or self.state != "play" or self.hint_t > 7.0:   # team look: the bottom hint pill (Scene.controls)

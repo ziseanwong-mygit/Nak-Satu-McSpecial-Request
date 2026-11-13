@@ -353,8 +353,10 @@ S5_LEAN_DEG = 7.0               # body leans into acceleration
 
 # ---- tray physics (Pymunk). The tray is simulated in ITS OWN frame of reference:
 #      Sean's acceleration shows up as a sideways "inertial" force on the items. ----
-S5_TRAY_SCALE = 1.05            # sean_carry_tray sprite (320 x 38)
-S5_TRAY_OFFSET = (0, 222)       # tray surface relative to Sean's feet
+# The loaded tray is the SAME as at the end of S4: tray art, S4_ITEMS layout, S4_PILE_KEEP piles,
+# S4_CARRY_HANDS / S4_CARRY_TRAY_W carry size (scaled by S5_SEAN_SCALE / S4_CAST_SCALE). See trayrun_tray.py.
+S5_TRAY_TEX = "tray"            # the orange tray from S4 (drawn in perspective: items stand in back/middle/front rows)
+S5_TRAY_FLOOR_HALF = 205        # half width of the tray floor in the tray art (px at scale 1, same as the S4 comment)
 S5_TRAY_LIP = 12                # small rim at both ends
 S5_TRAY_GRAVITY = 1800.0
 S5_INERTIA = 0.30               # how much of Sean's acceleration the items feel
@@ -365,13 +367,18 @@ S5_BRACE_KICK = 0.05
 S5_TRAY_TILT = 0.004            # visual tilt, degrees per px/s^2
 S5_TRAY_TILT_MAX = 9.0
 S5_ITEM_FRICTION = 0.85
-S5_ITEMS = [                    # id, textures (bottom to top), scale, physics box (w, h), start x on the tray, mass, label
-    dict(id="fries", tex=("fries_box",), scale=0.34, box=(78, 104), x=-108, mass=1.0, label="FRIES"),
-    dict(id="burger", tex=("plate", "patty_side"), scale=0.36, box=(126, 46), x=4, mass=1.6, label="PATTY"),
-    dict(id="coke", tex=("coke_bottle",), scale=0.40, box=(34, 124), x=118, mass=0.9, label="COKE"),
-]
-S5_MAX_LOST = 2                 # losing this many items = fail (the burger can't be built)
-S5_STARS_BY_LOST = {0: 3, 1: 2}
+S5_PIECE_MASS = {"fries_box": 1.0, "sauce_bottle": 0.8, "coke_bottle": 0.9, "plate": 1.2,
+                 "patty_side": 0.8, "bun_bottom": 0.6, "bun_middle": 0.4, "bun_top": 0.6}
+S5_PIECE_MASS_DEFAULT = 0.4     # topping heaps
+S5_PIECE_BOX_W = 0.9            # physics box width = this share of the drawn width (rounded art edges)
+S5_UNCOUNTED = ("plate",)       # pieces that may fall but are not ingredients (not lost, no HUD icon)
+S5_WET_ITEMS = ("coke_bottle", "sauce_bottle")   # splash drops instead of grease when they hit the floor
+S5_SUBSTEPS = 4                 # physics sub-steps per frame (piles stay stable)
+S5_SETTLE_STEPS = 30            # tiny steps at load so the piles settle before the run
+S5_INTRO_DROP = False           # True = the food drops onto the tray again in the intro (off: it arrives loaded from S4)
+S5_MAX_LOST = 4                 # losing this many ingredients = fail (the burger can't be built)
+S5_STARS_BY_LOST = {0: 3, 1: 2, 2: 2}   # 3 lost = 1 star
+S5_HUD_ICON = (54, 62)          # ingredient icon box width, distance between icons
 S5_HYPE_PER_STAR = 4
 
 # ---- hazards. w/h = hit box at floor level; speed = px/s towards Sean once he is `wake` px away ----
