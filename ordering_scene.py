@@ -81,6 +81,11 @@ KIOSK_PATH = [
     ("walk",),
     ("say", "Sean", "Fine. A machine that can't shout at me.", "crossed"),
     ("zoom", "kiosk"),
+    ("scare",),                 # "Touch to start" -> it glitches like the till -> it was only loading
+    ("zoom", "out"),
+    ("say", "Sean", "N-not again!? ...Oh. It was just loading.", "worried"),
+    ("say", "Jayvee", "Hahaha! You should have seen your face, Sean.", "pockets"),
+    ("zoom", "kiosk"),
     ("order", "kiosk"),
     ("zoom", "out"),
     ("say", "Jayvee", "Nice one, Sean. Thanks for sorting mine out too.", "pockets"),
@@ -194,6 +199,10 @@ MALFUNCTION_SECS = 5.0
 PAY_PROCESS = 0.9           # kiosk payment: "processing" spinner, then approved (tick, burst, receipt prints)
 PAY_SECS = 2.2              # ...and the screen closes
 PAY_ICON = (880, 520)       # centre of the spinner / tick, over the menu tiles
+SCARE_GLITCH = 1.0          # kiosk scare: seconds of glitching after the tap...
+SCARE_LOAD = 0.9            # ...then of "Loading..." before it turns out fine
+CARD_HOME = (740, 430)      # where the bank card waits; drag it onto the reader to pay
+READER = (1030, 500)        # card reader centre
 STAMP_TILT = 8              # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
 
 
@@ -288,7 +297,13 @@ class OrderingScene(arcade.View):
         self.panel_t0 = 0.0         # when the order panel started zooming in
         self.ripples = []           # (x, y, time) tap rings on the order screen
         self.flyers = []            # (x0, y0, x1, y1, time) dots flying from a tile into the cart
-        self.paying = None          # time Pay was pressed on the kiosk; the receipt slides out from then
+        self.paying = None          # time the card was tapped on the kiosk; processing, approval, receipt follow
+        self.card_wait = False      # kiosk Pay pressed: waiting for the card to be dragged onto the reader
+        self.dragging = False
+        self.card = arcade.rect.XYWH(*CARD_HOME, 210, 132)
+        self.reader = arcade.rect.XYWH(*READER, 170, 250)
+        self.card_back = None       # (x, y, time) the card springs home from after a miss
+        self.scare_t = None         # time of the tap on the kiosk's "Touch to start"
         self.stamp_txt = arcade.Text(f"ORDER {ORDER_NO}", SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, ui.WHITE,
                                      font_size=80, font_name=FONT_BOLD, bold=True, anchor_x="center",
                                      anchor_y="center", rotation=-STAMP_TILT)
@@ -382,9 +397,16 @@ class OrderingScene(arcade.View):
         self.tile_fx = None
         self.panel_t0 = self.t
         self.paying = None
+        self.card_wait = self.dragging = False
+        self.card = arcade.rect.XYWH(*CARD_HOME, 210, 132)
+        self.card_back = None
         self.ripples, self.flyers = [], []
 
     def _click_order(self, wx, wy):
+        if self.card_wait:                              # only the card can be picked up now
+            if hit(self.card, wx, wy):
+                self.dragging = True
+            return
         if self.paying is not None:                     # receipt printing: the screen is done
             return
         kiosk = self.order_style == "kiosk"
@@ -392,7 +414,7 @@ class OrderingScene(arcade.View):
             if not self.cart:
                 return
             if kiosk:
-                self.paying = self.t
+                self.card_wait = True                   # now drag the card onto the reader
                 self.play("click")
             else:
                 self.play("click")
@@ -419,7 +441,9 @@ class OrderingScene(arcade.View):
                                             self.panel.top - 125 - row * CART_ROW, self.t))
 
     def pay_stage(self):
-        """Kiosk payment progress: None before Pay, then "processing", then "approved"."""
+        """Kiosk payment progress: None before Pay, "card" while waiting for the tap, "processing", "approved"."""
+        if self.card_wait:
+            return "card"
         if self.paying is None:
             return None
         return "processing" if self.t - self.paying < PAY_PROCESS else "approved"
@@ -433,6 +457,34 @@ class OrderingScene(arcade.View):
             self.emit("sparkle", *PAY_ICON, 40)
             self.shake = max(self.shake, 5.0)
         if self.t - self.paying >= PAY_SECS:
+            self.next_step()
+
+    def _start_scare(self):
+        self.scare_t = None
+        self.panel_t0 = self.t
+
+    def scare_stage(self):
+        """Kiosk scare: None before the tap, then "glitch", then "loading"."""
+        if self.scare_t is None:
+            return None
+        return "glitch" if self.t - self.scare_t < SCARE_GLITCH else "loading"
+
+    def _click_scare(self, wx, wy):
+        if self.scare_t is None and hit(self.panel, wx, wy):
+            self.scare_t = self.t
+            self.play("click")
+            self.play("beep", 1.0, speed=0.45)      # a low, wrong-sounding buzz
+            self.shake = 10.0
+
+    def _update_scare(self, dt):
+        if self.scare_t is None:
+            return
+        e = self.t - self.scare_t
+        if e < SCARE_GLITCH:
+            self.shake = max(self.shake, 8 - e * 6)
+        elif self.once("loading"):
+            self.play("beep")
+        if e >= SCARE_GLITCH + SCARE_LOAD:
             self.next_step()
 
     def _start_malfunction(self):
@@ -584,6 +636,23 @@ class OrderingScene(arcade.View):
     def on_mouse_press(self, x, y, button, modifiers):
         self.click(*self.camera.unproject((x, y))[:2])
 
+    def on_mouse_drag(self, x, y, dx, dy, buttons, modifiers):
+        if self.dragging:
+            wx, wy = self.camera.unproject((x, y))[:2]
+            self.card = arcade.rect.XYWH(wx, wy, self.card.width, self.card.height)
+
+    def on_mouse_release(self, x, y, button, modifiers):
+        if not self.dragging:
+            return
+        self.dragging = False
+        if hit(self.reader, self.card.x, self.card.y):  # tapped: contactless payment starts
+            self.card_wait = False
+            self.paying = self.t
+            self.play("beep")
+        else:                                           # missed: spring back home
+            self.card_back = (self.card.x, self.card.y, self.t)
+            self.card = arcade.rect.XYWH(*CARD_HOME, self.card.width, self.card.height)
+
     def on_mouse_motion(self, x, y, dx, dy):
         if self.kind == "choice":
             wx, wy = self.camera.unproject((x, y))[:2]
@@ -654,7 +723,7 @@ class OrderingScene(arcade.View):
         """Sean's drawn walk frame while he walks or stands at the kiosk (turned towards it), else None."""
         if self.walking:
             return self.walk_frames[self._walk_frame()]
-        if self.at_kiosk:
+        if self.at_kiosk and self.pose["Sean"] != "worried":
             return self.walk_frames[1]          # feet together, turned to his right: facing the kiosk
         return None
 
@@ -829,7 +898,7 @@ class OrderingScene(arcade.View):
                 e = ui.ease_out(f)
                 arcade.draw_circle_filled(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e + math.sin(f * math.pi) * 60,
                                           11, ui.GOLD)
-        if self.paying is not None:
+        if self.pay_stage():
             self._draw_payment(kiosk)
             if self.pay_stage() == "approved":
                 self._draw_receipt()
@@ -837,15 +906,25 @@ class OrderingScene(arcade.View):
         self.camera.use()
 
     def _draw_payment(self, kiosk):
-        """Over the menu: a spinning "processing" ring, then a green tick that pops in with a ring burst."""
-        e, (cx, cy) = self.t - self.paying, PAY_ICON
+        """Over the menu: the card and reader (drag to pay), contactless waves while processing, then a green
+        tick that pops in with a ring burst."""
+        cx, cy = PAY_ICON
         arcade.draw_lbwh_rectangle_filled(580, 220, 600, 560, (255, 255, 255, 235) if kiosk else (20, 24, 40, 240))
         ink = INK if kiosk else ui.WHITE
+        stage = self.pay_stage()
+        if stage in ("card", "processing"):
+            self._draw_reader()
+        if stage == "card":
+            self._text("pay_msg", "Drag your card onto the reader", cx, 740, ink, 24, bold=True)
+            self._draw_card()
+            return
+        e = self.t - self.paying
         if e < PAY_PROCESS:
-            a = e * 420
-            arcade.draw_arc_outline(cx, cy, 150, 150, (200, 205, 215), 0, 360, 10)
-            arcade.draw_arc_outline(cx, cy, 150, 150, ui.GOLD, a, a + 100, 12)
-            self._text("pay_msg", "Processing payment...", cx, cy - 130, ink, 24, bold=True)
+            r = self.reader
+            for i in range(3):                                       # contactless waves off the reader
+                f = (e * 1.6 + i / 3) % 1
+                arcade.draw_circle_outline(r.x, r.y + 40, 40 + 140 * f, (60, 170, 255, int(230 * (1 - f))), 5)
+            self._text("pay_msg", "Processing payment...", cx, 740, ink, 24, bold=True)
             return
         f = (e - PAY_PROCESS) / 0.25
         k = ui.ease_out(f) * (1 + 0.15 * math.sin(min(1.0, f) * math.pi))     # pops in, overshoots a little
@@ -855,6 +934,34 @@ class OrderingScene(arcade.View):
         if ring < 1:
             arcade.draw_circle_outline(cx, cy, 75 + 120 * ring, (46, 180, 90, int(255 * (1 - ring))), 6)
         self._text("pay_ok", "Payment approved", cx, cy - 130, ink, 26, bold=True)
+
+    def _draw_reader(self):
+        """A card terminal: dark body, a small screen with the total, a contactless mark."""
+        r = self.reader
+        arcade.draw_lbwh_rectangle_filled(r.left, r.bottom, r.width, r.height, (36, 40, 52))
+        arcade.draw_lbwh_rectangle_outline(r.left, r.bottom, r.width, r.height, (110, 116, 132), 3)
+        arcade.draw_lbwh_rectangle_filled(r.left + 18, r.top - 82, r.width - 36, 64, (90, 200, 120))
+        self._text("reader_total", rm(cart_total(self.cart)), r.x, r.top - 50, INK, 18, bold=True)
+        for i, radius in enumerate((22, 38, 54)):                       # contactless mark
+            arcade.draw_arc_outline(r.x - 30, r.y - 40, radius * 2, radius * 2, ui.WHITE, -40, 40, 5)
+        for i in range(9):                                              # keypad
+            arcade.draw_circle_filled(r.left + 45 + (i % 3) * 40, r.bottom + 85 - (i // 3) * 28, 8, (80, 86, 102))
+
+    def _draw_card(self):
+        """The bank card, springing home after a miss and following the mouse while dragged."""
+        c = self.card
+        x, y = c.x, c.y
+        if self.card_back and not self.dragging:
+            bx, by, t0 = self.card_back
+            f = ui.ease_out((self.t - t0) / 0.25)
+            x, y = bx + (c.x - bx) * f, by + (c.y - by) * f
+        lift = 1.06 if self.dragging else 1.0
+        w, h = c.width * lift, c.height * lift
+        arcade.draw_lbwh_rectangle_filled(x - w / 2 + 6, y - h / 2 - 8, w, h, (0, 0, 0, 60))   # shadow
+        arcade.draw_lbwh_rectangle_filled(x - w / 2, y - h / 2, w, h, (40, 90, 200))
+        arcade.draw_lbwh_rectangle_filled(x - w / 2, y + h / 2 - 34, w, 14, (20, 50, 140))
+        arcade.draw_lbwh_rectangle_filled(x - w / 2 + 22, y - 12, 36, 28, ui.GOLD)              # chip
+        self._text("card_name", "SEAN", x + w / 2 - 20, y - h / 2 + 22, ui.WHITE, 15, bold=True, anchor_x="right")
 
     def _draw_receipt(self):
         """Receipt strip sliding down out of the kiosk under the Pay button."""
@@ -868,6 +975,34 @@ class OrderingScene(arcade.View):
             y = top - 28 - i * 30
             if y > top - h + 12:                                       # only what has come out so far
                 self._text(f"rcpt{i}", line, b.x, y, INK, 15, bold=i in (0, len(lines) - 1))
+
+    def _draw_scare(self):
+        """The kiosk's attract screen; after the tap it glitches like the till did, then just shows Loading."""
+        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (6, 8, 18, 170))
+        self.camera.zoom = 0.2 + 0.8 * ui.ease_out((self.t - self.panel_t0) / 0.35)
+        self.camera.use()
+        p, stage = self.panel, self.scare_stage()
+        ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(255, 255, 255, 250), bottom=(255, 236, 170, 250))
+        if stage == "loading":
+            a = (self.t - self.scare_t) * 420
+            arcade.draw_arc_outline(p.x, p.y + 40, 150, 150, (220, 220, 228), 0, 360, 10)
+            arcade.draw_arc_outline(p.x, p.y + 40, 150, 150, ui.GOLD, a, a + 100, 12)
+            self._text("scare_load", "Loading...", p.x, p.y - 90, INK, 26, bold=True)
+        else:
+            self._text("scare_logo", "M", p.x, p.y + 150, ui.GOLD, 200, bold=True)
+            self._text("scare_hungry", "Hungry?", p.x, p.y - 30, INK, 44, bold=True)
+            pulse = int(140 + 115 * math.sin(self.t * 4))
+            self._text("scare_touch", "Touch to start", p.x, p.y - 130, (*ui.RED, pulse), 30, bold=True)
+            sweep = p.left - 300 + ((self.t * 700) % (p.width + 600))           # light shine moving across
+            arcade.draw_polygon_filled([(sweep, p.bottom), (sweep + 90, p.bottom), (sweep + 290, p.top),
+                                        (sweep + 200, p.top)], (255, 255, 255, 70))
+        if stage == "glitch":
+            for _ in range(10):
+                arcade.draw_lbwh_rectangle_filled(p.left, random.uniform(p.bottom, p.top), p.width,
+                                                  random.uniform(6, 40), random.choice(GLITCH))
+            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (220, 30, 20, random.randint(0, 60)))
+        self.camera.zoom = 1.0
+        self.camera.use()
 
     def _draw_malfunction(self):
         """The till's screen glitching, then red alarm light, failing lights and finally ERROR."""

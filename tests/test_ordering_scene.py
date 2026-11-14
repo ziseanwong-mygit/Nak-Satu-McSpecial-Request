@@ -37,6 +37,8 @@ def to_kind(scene, kind, limit=3000):
             return
         if scene.kind == "say":
             scene.advance()
+        elif scene.kind == "scare" and scene.scare_t is None:
+            scene.click(scene.panel.x, scene.panel.y)        # tap "Touch to start"
         frame(scene)
     raise AssertionError(f"never reached {kind}, stuck on {scene.kind}")
 
@@ -275,13 +277,48 @@ def test_coin_falls_in_slow_motion_first():
     assert start - s.coin["y"] < 60
 
 
-def test_kiosk_pay_prints_a_receipt_first():
-    s = fresh()
+def drag(scene, start, end):
+    """Mouse down at start, drag to end, let go (screen = restaurant coordinates at 1920x1080)."""
+    scene.on_mouse_press(*start, 1, 0)
+    scene.on_mouse_drag(*end, 0, 0, 1, 0)
+    scene.on_mouse_release(*end, 1, 0)
+    frame(scene)
+
+
+def to_kiosk(s):
     to_malfunction(s); to_kind(s, "choice")
     s.click(s.choices[0].x, s.choices[0].y); frame(s)
-    to_kind(s, "order")
+
+
+def test_kiosk_scare_waits_for_a_tap_then_glitches_then_loads():
+    s = fresh()
+    to_kiosk(s); to_kind(s, "scare")
+    frame(s, 120)
+    assert s.kind == "scare" and s.scare_t is None                 # waits on "Touch to start"
+    press(s, s.panel)
+    frame(s, 20)
+    assert s.scare_stage() == "glitch" and s.shake > 0
+    frame(s, 50)
+    assert s.scare_stage() == "loading"
+    frame(s, 60)
+    assert s.kind == "zoom"                                        # then back out to Sean panicking
+    to_kind(s, "say")
+    assert s.step[1] == "Sean" and s.pose["Sean"] == "worried" and s.sean_frame() is None
+
+
+def test_kiosk_pay_needs_the_card_tapped():
+    s = fresh()
+    to_kiosk(s); to_kind(s, "order")
     pick(s, "Fries")
-    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s, 18)
+    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s, 30)
+    assert s.pay_stage() == "card"                                 # waits for the card
+    press(s, s.tiles["Fries"])
+    assert s.cart == {"Fries": 1}                                  # the menu is locked meanwhile
+    drag(s, (s.card.x, s.card.y), (s.card.x + 40, s.card.y + 300))  # let go away from the reader
+    frame(s, 30)
+    assert s.pay_stage() == "card"                                 # springs back, still waiting
+    drag(s, (s.card.x, s.card.y), (s.reader.x, s.reader.y))
+    frame(s, 17)
     assert s.kind == "order" and s.pay_stage() == "processing"     # 0.3 s: card being processed
     frame(s, 54)
     assert s.kind == "order" and s.pay_stage() == "approved"       # 1.2 s: approved, receipt printing
@@ -328,9 +365,13 @@ def play_through(choice, catch=True, limit=60 * 180):
         k = s.kind
         if k == "say":
             s.advance()
-        elif k == "order" and s.paying is None:          # (while the receipt prints, just wait)
+        elif k == "order" and s.pay_stage() == "card":
+            drag(s, (s.card.x, s.card.y), (s.reader.x, s.reader.y))
+        elif k == "order" and s.pay_stage() is None:      # (while the receipt prints, just wait)
             fill_order(s)
             s.click(s.confirm.x, s.confirm.y)
+        elif k == "scare":
+            s.click(s.panel.x, s.panel.y)
         elif k == "choice":
             s.click(s.choices[choice].x, s.choices[choice].y)
         elif k == "coin" and catch:
