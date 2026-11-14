@@ -160,7 +160,8 @@ class DiningView(arcade.View):
         self.vs = img("fx_vs")
         self.bar = DialogueBar()
         self.sfx = Sfx("character_eating_sound.wav", "s4_pour.wav", "s4_qte.wav", "s4_qte_ok.wav", "s4_hit.wav",
-                       "crowd_background_noise.wav", "s4_round.wav", "click.wav", "tray_block_sound.wav", "s4_whiff.wav")
+                       "crowd_background_noise.wav", "s4_round.wav", "click.wav", "tray_block_sound.wav", "s4_whiff.wav",
+                       "s4_splash.wav")
         self.crowd = None
 
         self.steps = list(SCRIPT)
@@ -176,6 +177,13 @@ class DiningView(arcade.View):
         self.nugget_here = True
         self.angry_on = False
         self.ate = 0
+        self.burger_scale = 1.0
+        self.soda_tilt = 0.0
+        self.steam_timer = 0.0
+        self.slash_t = 0.0
+        self.burger_bites = 0
+        self.soda_fizz_done = False
+        self.fries_crumb_done = False
         self.leaving = False
         self.handicap = False
         self.fade = 255.0
@@ -236,11 +244,22 @@ class DiningView(arcade.View):
             self.angry_on = self.jay_pose == "angry"
             if s.get("take_fry"):
                 self.fry_left = False
+                self.slash_t = 0.65
+                self.shake = 0.22
+                self.sfx.play("tray_block_sound", 0.9)
+                self.fx.burst(TRAY_X, self._surface_y(TRAY_D) + 15, 30,
+                              [(255, 255, 255), (130, 235, 255), (255, 215, 70)],
+                              speed=(220, 650), life=(0.5, 0.9), size=(4, 10), gravity=450)
             self.bar.say(s["who"], s["text"])
         elif s["kind"] == "pour":
             self.sfx.play("s4_pour", 0.8)
         elif s["kind"] == "eat":
             self.ate = 0
+            self.burger_scale = 1.0
+            self.soda_tilt = 0.0
+            self.burger_bites = 0
+            self.soda_fizz_done = False
+            self.fries_crumb_done = False
         elif s["kind"] == "qte":
             self.qte_phase = "zoomin"
             self.qte_t = 0.0
@@ -339,29 +358,94 @@ class DiningView(arcade.View):
         self.shake = max(0.0, self.shake - dt)
         self.fx.update(dt)
 
+        if self.slash_t > 0:
+            self.slash_t = max(0.0, self.slash_t - dt)
+
+        # Hot food steam rising gently from burgers and fries
+        self.steam_timer += dt
+        if self.steam_timer >= 0.10:
+            self.steam_timer = 0.0
+            if self.burger_scale > 0.05:
+                for mx in (SEAN_MEAL_X, JAY_MEAL_X):
+                    self.fx.burst(mx + random.uniform(-16, 16), self._surface_y(0.10) + 16, 1,
+                                  [(255, 255, 255), (245, 242, 240)],
+                                  speed=(12, 32), life=(0.8, 1.4), size=(6, 12), gravity=-45, spread=(75, 105))
+            if self.pile_scale > 0.1:
+                self.fx.burst(TRAY_X + random.uniform(-28, 28), self._surface_y(TRAY_D) + 24, 1,
+                              [(255, 255, 255), (255, 250, 235)],
+                              speed=(12, 35), life=(0.8, 1.4), size=(6, 13), gravity=-45, spread=(75, 105))
+
         kind = self.step["kind"]
         if kind == "pour":
-            if self.t > 0.7 and self.cartons == "full":
+            if self.t > 0.8 and self.cartons == "full":
                 self.cartons = "empty"
             if self.cartons == "empty":
-                self.toss_t = max(0.0, self.t - 1.0)
+                self.toss_t = max(0.0, self.t - 1.2)
                 if self.toss_t >= TOSS_T:
                     self.cartons = "gone"
-            self.pile_scale = ease_back((self.t - 0.6) / 0.6) if self.t > 0.6 else 0.0
-            if self.t >= 1.9:
+            self.pile_scale = ease_back((self.t - 0.7) / 0.7) if self.t > 0.7 else 0.0
+            if self.t >= 2.4:
                 self._advance()
         elif kind == "eat":
-            # pile shrinks in two bites; a single fry stays behind
-            stage = min(2, int(self.t / 0.85))
-            self.pile_scale = (1.0, 0.45, 0.0)[stage]
-            self.fry_left = stage >= 2
-            if self.ate < 2 and self.t >= 0.15 + 0.85 * self.ate:
-                self.sfx.play("character_eating_sound", 0.7)
-                self.ate += 1
-            eating = int(self.t * 3) % 2 == 0
-            self.sean_pose = "fry" if eating else "idle"
-            self.jay_pose = "eat" if eating else "idle"     # synchronized with Sean
-            if self.t >= 2.0:
+            # Phase 1: Burgers (0.0s <= t < 1.8s)
+            if self.t < 1.8:
+                self.burger_scale = max(0.0, 1.0 - (self.t / 1.5))
+                self.soda_tilt = 0.0
+                self.pile_scale = 1.0
+                chew = int(self.t * 4) % 2 == 0
+                self.sean_pose = "fist" if chew else "idle"
+                self.jay_pose = "eat" if chew else "idle"
+
+                # Multiple bite crumb bursts
+                bite_times = [0.15, 0.65, 1.15]
+                if self.burger_bites < len(bite_times) and self.t >= bite_times[self.burger_bites]:
+                    self.burger_bites += 1
+                    self.sfx.play("character_eating_sound", 0.75)
+                    for mx in (SEAN_MEAL_X, JAY_MEAL_X):
+                        self.fx.burst(mx, self._surface_y(0.10) + 12, 10,
+                                      [(220, 170, 70), (190, 130, 45), (250, 215, 130)],
+                                      speed=(60, 200), life=(0.5, 0.9), size=(4, 7), gravity=450)
+            # Phase 2: Sodas (1.8s <= t < 3.5s)
+            elif self.t < 3.5:
+                self.burger_scale = 0.0
+                tilt_prog = math.sin((self.t - 1.8) / 1.7 * math.pi)
+                self.soda_tilt = tilt_prog * 16.0
+                self.pile_scale = 1.0
+                self.sean_pose = "idle"
+                self.jay_pose = "idle"
+                if self.t >= 1.9 and not self.soda_fizz_done:
+                    self.soda_fizz_done = True
+                    self.sfx.play("s4_splash", 0.75)
+                # Continuous carbonation fizz bubbles from lids
+                for dx in (SEAN_DRINK_X, JAY_DRINK_X):
+                    self.fx.burst(dx + random.uniform(-6, 6), self._surface_y(0.72) + 38, 1,
+                                  [(255, 255, 255), (170, 220, 255), (210, 240, 255)],
+                                  speed=(20, 65), life=(0.4, 0.8), size=(3, 6), gravity=-140, spread=(70, 110))
+            # Phase 3: Shared Fries (3.5s <= t < 5.2s)
+            else:
+                self.burger_scale = 0.0
+                self.soda_tilt = 0.0
+                chew = int(self.t * 5) % 2 == 0
+                self.sean_pose = "fry" if chew else "idle"
+                self.jay_pose = "eat" if chew else "idle"
+                if self.t < 4.4:
+                    self.pile_scale = 0.45
+                    if self.t >= 3.55 and not self.fries_crumb_done:
+                        self.fries_crumb_done = True
+                        self.sfx.play("character_eating_sound", 0.75)
+                        self.fx.burst(TRAY_X, self._surface_y(TRAY_D) + 15, 12,
+                                      [(255, 215, 80), (230, 175, 40)],
+                                      speed=(80, 220), life=(0.5, 0.9), size=(4, 8), gravity=500)
+                else:
+                    self.pile_scale = 0.0
+                    self.fry_left = True
+                    if self.t >= 4.45 and self.ate == 0:
+                        self.ate = 1
+                        self.sfx.play("character_eating_sound", 0.75)
+                        self.fx.burst(TRAY_X, self._surface_y(TRAY_D) + 15, 10,
+                                      [(255, 215, 80), (230, 175, 40)],
+                                      speed=(60, 180), life=(0.5, 0.9), size=(4, 7), gravity=500)
+            if self.t >= 5.2:
                 self.sean_pose = self.jay_pose = "idle"
                 self._advance()
         elif kind == "qte":
@@ -496,6 +580,7 @@ class DiningView(arcade.View):
 
         self._draw_table()
         self._draw_props()
+        self._draw_slash()
         self._draw_hands()
         self.fx.draw()
 
@@ -510,6 +595,30 @@ class DiningView(arcade.View):
             self._draw_qte()
         if self.fade > 0:
             arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (0, 0, 0, int(self.fade)))
+
+    def _draw_slash(self):
+        if self.slash_t <= 0:
+            return
+        prog = 1.0 - self.slash_t / 0.65
+        alpha = int(255 * (1.0 - prog))
+        ty = self._surface_y(TRAY_D) + 15
+        x1, y1 = TRAY_X - 220, ty - 30
+        x2, y2 = TRAY_X + 220, ty + 50
+
+        # Layer 1: Wide electric cyan glow
+        arcade.draw_line(x1, y1, x2, y2, (80, 225, 255, int(alpha * 0.60)), 24)
+        # Layer 2: Radiant cyan line
+        arcade.draw_line(x1, y1, x2, y2, (140, 240, 255, int(alpha * 0.85)), 12)
+        # Layer 3: Sharp pure white core blade
+        arcade.draw_line(x1, y1, x2, y2, (255, 255, 255, alpha), 4)
+
+        # Center flash impact star with cross flare
+        flash_r = max(2.0, 22.0 * (1.0 - prog))
+        arcade.draw_circle_filled(TRAY_X, ty + 10, flash_r, (255, 255, 255, alpha))
+        if prog < 0.45:
+            k = (1.0 - prog / 0.45) * 35.0
+            arcade.draw_line(TRAY_X - k, ty + 10, TRAY_X + k, ty + 10, (255, 255, 255, alpha), 3)
+            arcade.draw_line(TRAY_X, ty + 10 - k, TRAY_X, ty + 10 + k, (255, 255, 255, alpha), 3)
 
     def _draw_hands(self):
         if self.step["kind"] != "qte" or self.qte_phase is None:
@@ -557,10 +666,11 @@ class DiningView(arcade.View):
             items.append((d, f))
 
         # each person's own meal: burger in front, drink behind it, fries carton at the back (like a meal set)
-        add(0.10, SEAN_MEAL_X, self.burger, 0.26, 130)
-        add(0.72, SEAN_DRINK_X, self.drink, 0.21, 52)
-        add(0.10, JAY_MEAL_X, self.burger, 0.26, 130)
-        add(0.72, JAY_DRINK_X, self.drink, 0.21, 52)
+        if self.burger_scale > 0.02:
+            add(0.10, SEAN_MEAL_X, self.burger, 0.26 * self.burger_scale, 130 * self.burger_scale)
+            add(0.10, JAY_MEAL_X, self.burger, 0.26 * self.burger_scale, 130 * self.burger_scale)
+        add(0.72, SEAN_DRINK_X, self.drink, 0.21, 52, angle=-self.soda_tilt)
+        add(0.72, JAY_DRINK_X, self.drink, 0.21, 52, angle=self.soda_tilt)
         if self.nugget_here:
             add(NUGGET_D, NUGGET_X, self.nuggets, 0.38, 125)
         # shared tray in the middle
