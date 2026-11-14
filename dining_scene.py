@@ -53,17 +53,20 @@ SEAN_POSE = {"idle": 0, "fry": 1, "shield": 2, "surprised": 3, "fist": 4}
 JAY_POSE = {"idle": 0, "angry": 1, "reach": 2, "grin": 3, "eat": 4, "nugget": 5}
 
 # --- QTE close-up ---
-QTE_ZOOM_IN, QTE_WINDOW, QTE_ZOOM_OUT = 0.8, 2.0, 0.8     # seconds (window = how long Jayvee's hand takes to arrive)
-QTE_PASS_T, QTE_FAIL_T = 1.3, 1.25                          # length of the slap / grab animation
-QTE_ZOOM = 3.4                                              # camera zoom: the view is just the table
-QTE_FOCUS = (920.0, 385.0)                                  # world point the zoomed camera is centred on
-NUG_LIFT = 50.0                                             # nugget height above the table surface (for the hands)
-HAND_SCALE = 0.50                                           # world scale of the hand PNGs
+QTE_ZOOM_IN, QTE_WINDOW, QTE_ZOOM_OUT = 0.8, 2.0, 0.8     # seconds
+QTE_STEP_WINDOWS = (1.4, 1.2, 1.0)                         # per-key reaction windows: A (1.4s), D (1.2s), SPACE (1.0s)
+QTE_PASS_T, QTE_FAIL_T = 1.3, 1.25                        # length of the slap / grab animation
+QTE_ZOOM = 3.4                                            # camera zoom: the view is just the table
+QTE_FOCUS = (920.0, 385.0)                                # world point the zoomed camera is centred on
+NUG_LIFT = 50.0                                           # nugget height above the table surface (for the hands)
+HAND_SCALE = 0.50                                         # world scale of the hand PNGs
 JAY_HAND_ANCHOR = (180, 255)      # px in hand_jayvee*.png (from top-left) that lands on the nugget
 SEAN_HAND_ANCHOR = (500, 215)     # px in hand_sean.png: the palm
 JAY_FINGER_DX = 105               # px from Jayvee's anchor to his fingertips (so the slap meets them)
 HAND_START_DX = 450.0             # Jayvee's hand starts this far right of the nugget (off screen)
 SEAN_WAIT_DX = -110.0             # Sean's palm waits this far left of the nugget
+QTE_SEQUENCE = [arcade.key.A, arcade.key.D, arcade.key.SPACE]
+QTE_LABELS = ["A", "D", "SPACEBAR"]
 
 SCRIPT = [
     dict(kind="say", who="Sean", text="Whew, kitchen shift is finally over!", sean="idle", jay="idle"),
@@ -157,7 +160,7 @@ class DiningView(arcade.View):
         self.vs = img("fx_vs")
         self.bar = DialogueBar()
         self.sfx = Sfx("character_eating_sound.wav", "s4_pour.wav", "s4_qte.wav", "s4_qte_ok.wav", "s4_hit.wav",
-                       "crowd_background_noise.wav", "s4_round.wav")
+                       "crowd_background_noise.wav", "s4_round.wav", "click.wav", "tray_block_sound.wav", "s4_whiff.wav")
         self.crowd = None
 
         self.steps = list(SCRIPT)
@@ -194,8 +197,20 @@ class DiningView(arcade.View):
                                      anchor_x="center", anchor_y="center")
         self.qte_sub = arcade.Text("Block the theft!", W / 2, H - 160, ui.GOLD, font_size=26, font_name=FONT_BOLD,
                                    anchor_x="center", anchor_y="center")
-        self.result_txt = arcade.Text("", W / 2, H / 2 + 260, ui.WHITE, font_size=96, font_name=FONT_BOLD,
+        self.result_txt = arcade.Text("", W / 2, 820.0, ui.WHITE, font_size=84, font_name=FONT_BOLD,
                                       anchor_x="center", anchor_y="center")
+        self.qte_step = 0
+        self.qte_step_t = 0.0
+        self.qte_key_t = 0.0
+        self.qte_keycaps = {k: ui.key_cap(k, 62) for k in ("A", "D", "SPACEBAR")}
+        self.qte_actions = {
+            0: arcade.Text("REACT!", W / 2, 735, ui.GOLD, font_size=24, font_name=FONT_BOLD,
+                           anchor_x="center", anchor_y="center"),
+            1: arcade.Text("INTERCEPT!", W / 2, 735, (120, 220, 255), font_size=24, font_name=FONT_BOLD,
+                           anchor_x="center", anchor_y="center"),
+            2: arcade.Text("SLAP!", W / 2, 735, (255, 90, 70), font_size=28, font_name=FONT_BOLD,
+                           anchor_x="center", anchor_y="center"),
+        }
         self._enter_step()
 
     # ------------------------------------------------------------------ flow
@@ -229,6 +244,9 @@ class DiningView(arcade.View):
         elif s["kind"] == "qte":
             self.qte_phase = "zoomin"
             self.qte_t = 0.0
+            self.qte_step = 0
+            self.qte_step_t = 0.0
+            self.qte_key_t = 0.0
             self.sean_pose, self.jay_pose = "surprised", "grin"
             self.angry_on = False
             self.sfx.play("s4_qte", 0.9)
@@ -254,8 +272,31 @@ class DiningView(arcade.View):
             return
         if self.leaving:
             return
-        if symbol == arcade.key.SPACE and self.step["kind"] == "qte" and self.qte_phase == "window":
-            self._qte_finish(True)
+        if self.step["kind"] == "qte" and self.qte_phase == "window":
+            expected = QTE_SEQUENCE[self.qte_step]
+            if symbol == expected:
+                self.qte_step += 1
+                self.qte_step_t = 0.0
+                self.qte_key_t = 0.0
+                if self.qte_step == 1:
+                    self.sfx.play("click", 0.9)
+                    self.shake = 0.08
+                    self.fx.burst(self.sx + 40, self.nug_y, 8, [(255, 236, 120), (255, 255, 255)], speed=(100, 300), size=(4, 8))
+                elif self.qte_step == 2:
+                    self.sfx.play("tray_block_sound", 0.8)
+                    self.shake = 0.12
+                    self.fx.burst(self.sx + 70, self.nug_y, 14, [(120, 220, 255), (255, 255, 255)], speed=(140, 400), size=(5, 10))
+                elif self.qte_step >= len(QTE_SEQUENCE):
+                    self._qte_finish(True)
+            elif symbol in (arcade.key.W, arcade.key.A, arcade.key.S, arcade.key.D, arcade.key.SPACE,
+                            arcade.key.F, arcade.key.E, arcade.key.ENTER):
+                # Wrong key pressed: 0.20s time penalty on current step + whiff sound
+                self.sfx.play("s4_whiff", 0.6)
+                win_dur = QTE_STEP_WINDOWS[self.qte_step]
+                self.qte_step_t = min(win_dur, self.qte_step_t + 0.20)
+                self.shake = 0.10
+                if self.qte_step_t >= win_dur:
+                    self._qte_finish(False)
             return
         if symbol in (arcade.key.SPACE, arcade.key.ENTER, arcade.key.RETURN) and self.step["kind"] == "say":
             self._press_say()
@@ -345,12 +386,29 @@ class DiningView(arcade.View):
             self.sx = lerp(wait - 250, wait, self.zoom_k)
             if t >= QTE_ZOOM_IN:
                 self.qte_phase, self.qte_t = "window", 0.0
+                self.qte_step = 0
+                self.qte_step_t = 0.0
+                self.qte_key_t = 0.0
         elif self.qte_phase == "window":
             self.zoom_k = 1.0
-            p = min(1.0, t / QTE_WINDOW)
-            self.jx = lerp(nx + HAND_START_DX, nx, p ** 1.7)       # Jayvee's hand creeps in, faster at the end
-            self.sx = wait + math.sin(self.clock * 9) * 4          # Sean's palm twitches, ready
-            if t >= QTE_WINDOW:
+            self.qte_step_t += dt
+            self.qte_key_t += dt
+            win_dur = QTE_STEP_WINDOWS[min(len(QTE_STEP_WINDOWS) - 1, self.qte_step)]
+            p = min(1.0, self.qte_step_t / win_dur)
+
+            # Jayvee's hand lunges in 3 stages:
+            # Stage 0 (A): starts at +450px -> moves to +280px
+            # Stage 1 (D): starts at +280px -> moves to +130px
+            # Stage 2 (SPACE): starts at +130px -> moves to 0px (directly on nugget)
+            jx_stages = [(nx + HAND_START_DX, nx + 280.0), (nx + 280.0, nx + 130.0), (nx + 130.0, nx)]
+            sx_stages = [wait, wait + 40.0, wait + 85.0]
+
+            idx = min(len(jx_stages) - 1, self.qte_step)
+            x0, x1 = jx_stages[idx]
+            self.jx = lerp(x0, x1, p ** 1.3)
+            self.sx = sx_stages[idx] + math.sin(self.clock * 9) * 4
+
+            if self.qte_step_t >= win_dur:
                 self._qte_finish(False)
         elif self.qte_phase == "result":
             self.zoom_k = 1.0
@@ -533,23 +591,41 @@ class DiningView(arcade.View):
             f()
 
     def _draw_qte(self):
-        """Screen-space QTE UI: just a small SPACEBAR prompt with a shrinking ring, then the result word."""
+        """Screen-space QTE UI: one-by-one sequential pop-in with shrinking countdown ring."""
         ph = self.qte_phase
-        if ph in ("zoomin", "window"):
-            frac = 1.0 if ph == "zoomin" else 1.0 - self.qte_t / QTE_WINDOW
-            cx, cy = W / 2, 175.0
-            pulse = 1 + 0.04 * math.sin(self.clock * 18)
-            vis = self.zoom_k
-            arcade.draw_circle_filled(cx, cy, 112, (10, 12, 24, int(215 * vis)))
+        if ph == "window":
+            win_dur = QTE_STEP_WINDOWS[min(len(QTE_STEP_WINDOWS) - 1, self.qte_step)]
+            frac = max(0.0, 1.0 - self.qte_step_t / win_dur)
+            cx, cy = W / 2, 820.0
+            pulse = 1 + 0.03 * math.sin(self.clock * 16)
+
+            # Central circular backing
+            arcade.draw_circle_filled(cx, cy, 112, (10, 12, 24, 220))
+
+            # Shrinking countdown ring (Gold -> Red when urgent)
+            ring_col = (255, 214, 60, 255) if frac > 0.35 else (255, 80, 60, 255)
             if frac > 0:
-                arcade.draw_arc_outline(cx, cy, 228 * pulse, 228 * pulse, (255, 214, 60, int(255 * vis)), 0, 360 * frac, 10)
-            tex, tw = ui.key_cap("SPACEBAR", 62)
-            arcade.draw_texture_rect(tex, arcade.rect.XYWH(cx, cy, tex.width, tex.height), alpha=int(255 * vis))
+                arcade.draw_arc_outline(cx, cy, 228 * pulse, 228 * pulse, ring_col, 0, 360 * frac, 10)
+
+            # Draw the active keycap - pops in synchronously with the ring
+            if self.qte_step < len(QTE_SEQUENCE):
+                curr_key = QTE_LABELS[self.qte_step]
+                tex, tw = self.qte_keycaps[curr_key]
+                pop = ease_back(min(1.0, self.qte_key_t / 0.15))
+                pop_scale = max(0.01, pop) * (1.0 + 0.02 * math.sin(self.clock * 10))
+                arcade.draw_texture_rect(tex, arcade.rect.XYWH(cx, cy, tex.width * pop_scale, tex.height * pop_scale))
+
+                # Action callout text directly below the keycap (REACT! -> INTERCEPT! -> SLAP!)
+                action_txt = self.qte_actions[self.qte_step]
+                action_txt.x = cx
+                action_txt.y = cy - 85
+                action_txt.draw()
+
         elif ph == "result":
             p = ease_back(self.qte_t / 0.3)
             ok = self.qte_result
-            # self.result_txt.text = "BLOCKED!" if ok else "TOO SLOW!"
+            self.result_txt.text = "BLOCKED!" if ok else "TOO SLOW!"
             self.result_txt.color = (120, 235, 140) if ok else (255, 90, 70)
             self.result_txt.font_size = 84 * max(0.05, p)
-            self.result_txt.y = H - 160
+            self.result_txt.y = 820.0
             self.result_txt.draw()
