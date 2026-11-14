@@ -39,6 +39,8 @@ def to_kind(scene, kind, limit=3000):
             scene.advance()
         elif scene.kind == "scare" and scene.scare_t is None:
             scene.click(scene.panel.x, scene.panel.y)        # tap "Touch to start"
+        elif scene.kind == "dinein":
+            scene.click(scene.dine_btns[0].x, scene.dine_btns[0].y)
         frame(scene)
     raise AssertionError(f"never reached {kind}, stuck on {scene.kind}")
 
@@ -67,6 +69,24 @@ def test_every_menu_item_has_a_picture_and_a_price():
     assert all(1 <= len(section) <= 4 for section in SECTIONS.values())    # fits the 2x2 grid
 
 
+def test_tapped_food_flies_into_the_cart():
+    s = fresh()
+    to_kind(s, "order")
+    pick(s, "Coke")
+    assert s.flyers and s.flyers[-1][0] == "Coke"           # the Coke picture itself, not a dot
+
+
+def test_total_counts_up_then_settles():
+    s = fresh()
+    to_kind(s, "order")
+    pick(s, "Big Mac Meal")
+    target = PRICE["Big Mac Meal"]
+    assert 0 <= s.shown_total < target                       # starts rolling up from the old total
+    assert s.total_flash > 0                                 # and flashes
+    frame(s, 40)
+    assert abs(s.shown_total - target) < 0.005               # lands exactly on the new total
+
+
 def test_tabs_switch_sections_and_keep_the_cart():
     s = fresh()
     to_kind(s, "order")
@@ -86,6 +106,47 @@ def test_dialogue_types_then_advances():
     assert s.step == first and s.shown == len(first[2])
     s.advance(); frame(s)                     # second press moves on
     assert s.step != first
+
+
+def test_talk_blips_follow_seans_rules():
+    """One blip per 2 typed characters, letters only, in the speaker's own voice; skipping makes no blips."""
+    s = fresh()
+    heard = []
+    s.play_blip = heard.append                        # record instead of playing
+    assert all(len(s.talk.bank(who)) == 3 for who in ("Sean", "Jayvee", "Xue Xian"))
+    line = s.step[2]
+    while s.shown < len(line):
+        frame(s)
+    letters = sum(1 for n in range(2, len(line) + 1, 2) if line[n - 1].isalnum())
+    assert heard and set(heard) == {s.step[1]}
+    assert abs(len(heard) - letters) <= 2, (len(heard), letters)
+    s.advance(); frame(s)                            # next line, then skip its typing at once
+    heard.clear()
+    s.advance(); frame(s)
+    assert heard == []
+
+
+def test_shared_talk_blips_work_on_their_own():
+    """talk_blips.TalkBlips is what other scenes (Jayvee's DialogueBar) use: same rules, no scene needed."""
+    from talk_blips import PUNCT_PAUSE, TalkBlips
+    tb, heard = TalkBlips(), []
+    line = "Hi, Sean... ok!"
+    pauses = [tb.typed("Jayvee", line, n, on_blip=heard.append) for n in range(1, len(line) + 1)]
+    letters = [n for n in range(2, len(line) + 1, 2) if line[n - 1].isalnum()]
+    assert len(heard) == len(letters) and set(heard) == {"Jayvee"}
+    assert pauses[line.index(",")] == PUNCT_PAUSE and pauses[-1] == 0          # no pause after the last "!"
+    tb.start()                                                                  # a new line starts counting again
+    assert tb.typed("Boss", "Hello", 2) == 0                                    # speaker with no files: silent, no crash
+
+
+def test_typing_pauses_after_punctuation():
+    s = fresh()
+    line = s.step[2]                                  # "Welcome to McDonald's! What can I get for you?"
+    frames = 0
+    while s.shown < len(line):
+        frame(s); frames += 1
+    plain = len(line) / 55 * 60
+    assert frames >= plain + 0.12 * 60 - 2           # at least one 0.12 s pause (after the "!")
 
 
 def test_missing_sound_is_silent():
@@ -108,6 +169,19 @@ def test_hands_over_to_the_next_scene():
 def test_next_scene_is_seans_part():
     from part3.entry import Part3Start
     assert isinstance(OrderingScene().next_view(), Part3Start)
+
+
+def test_standalone_launch_uses_the_groups_audio_driver():
+    """`python ordering_scene.py` must pick the same driver as main.py (DirectSound on Windows): on Josh's
+    laptop the talk blips are silent on XAudio2, which pyglet falls back to if arcade is imported first."""
+    if sys.platform != "win32":
+        return
+    import subprocess
+    root = pathlib.Path(__file__).resolve().parent.parent
+    code = ("import ordering_scene, arcade, pyglet; arcade.load_sound('assets/sounds/click.wav'); "
+            "print(type(pyglet.media.get_audio_driver()).__name__)")
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip().splitlines()[-1] == "DirectSoundDriver", out.stdout + out.stderr
 
 
 def test_every_sound_has_a_volume():
@@ -294,16 +368,30 @@ def test_kiosk_scare_waits_for_a_tap_then_glitches_then_loads():
     s = fresh()
     to_kiosk(s); to_kind(s, "scare")
     frame(s, 120)
-    assert s.kind == "scare" and s.scare_t is None                 # waits on "Touch to start"
+    assert s.kind == "scare" and s.scare_t is None                 # asleep: promo loops, waits for a tap
     press(s, s.panel)
-    frame(s, 20)
-    assert s.scare_stage() == "glitch" and s.shake > 0
-    frame(s, 50)
-    assert s.scare_stage() == "loading"
+    frame(s, 10)
+    assert s.scare_stage() == "power"                              # 0.17 s: screen powering on
+    frame(s, 25)
+    assert s.scare_stage() == "glitch" and s.shake > 0             # 0.58 s
+    frame(s, 60)
+    assert s.scare_stage() == "loading"                            # 1.58 s
     frame(s, 60)
     assert s.kind == "zoom"                                        # then back out to Sean panicking
     to_kind(s, "say")
     assert s.step[1] == "Sean" and s.pose["Sean"] == "worried" and s.sean_frame() is None
+
+
+def test_kiosk_asks_eat_in_or_take_away():
+    for pick_i, word in ((0, "EAT IN"), (1, "TAKE AWAY")):
+        s = fresh()
+        to_kiosk(s); to_kind(s, "dinein")
+        frame(s, 60)
+        assert s.kind == "dinein"                                  # waits for the choice
+        s.click(s.dine_btns[pick_i].x, s.dine_btns[pick_i].y); s.click(s.dine_btns[1 - pick_i].x, s.dine_btns[1 - pick_i].y)
+        frame(s, 30)
+        assert s.kind == "order" and s.order_style == "kiosk"
+        assert word in s.receipt_lines()                           # first pick counts; printed on the receipt
 
 
 def test_kiosk_pay_needs_the_card_tapped():
@@ -372,6 +460,8 @@ def play_through(choice, catch=True, limit=60 * 180):
             s.click(s.confirm.x, s.confirm.y)
         elif k == "scare":
             s.click(s.panel.x, s.panel.y)
+        elif k == "dinein":
+            s.click(s.dine_btns[0].x, s.dine_btns[0].y)
         elif k == "choice":
             s.click(s.choices[choice].x, s.choices[choice].y)
         elif k == "coin" and catch:
