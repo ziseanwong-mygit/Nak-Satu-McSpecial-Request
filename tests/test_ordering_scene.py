@@ -126,6 +126,22 @@ def test_talk_blips_follow_seans_rules():
     assert heard == []
 
 
+def test_every_speakers_blips_are_audible_on_laptop_speakers():
+    """Laptop speakers play little below ~400 Hz. Jayvee's original blips were a 170 Hz triangle wave with only
+    1.5 % of their sound above that, so they were inaudible; every speaker here needs a real share up there."""
+    import wave
+    import numpy as np
+    from talk_blips import BLIP_DIR
+    for who in ("Sean", "Jayvee", "Xue Xian"):
+        for i in range(3):
+            with wave.open(f"{BLIP_DIR}/blip_{who}_{i}.wav") as w:
+                sr = w.getframerate()
+                a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float)
+            power = np.abs(np.fft.rfft(a, len(a) * 8)) ** 2
+            share = power[np.fft.rfftfreq(len(a) * 8, 1 / sr) > 400].sum() / power.sum()
+            assert share > 0.08, f"blip_{who}_{i}.wav: only {share:.1%} of it is above 400 Hz"
+
+
 def test_shared_talk_blips_work_on_their_own():
     """talk_blips.TalkBlips is what other scenes (Jayvee's DialogueBar) use: same rules, no scene needed."""
     from talk_blips import PUNCT_PAUSE, TalkBlips

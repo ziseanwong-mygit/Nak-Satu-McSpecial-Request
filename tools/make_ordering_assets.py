@@ -132,6 +132,21 @@ def make_food() -> None:
         print("wrote", f"order_food_{name}.png", out.size)
 
 
+def make_jayvee_blips() -> None:
+    """Jayvee's talk blips, made with Sean's own generator (part3/core/synth.py) at his usual pitches, but as a
+    square wave like Sean's and Xue Xian's: Sean's 170 Hz triangle has almost nothing above 400 Hz, so it is
+    inaudible on laptop speakers."""
+    import pathlib
+    import sys
+    sys.path.insert(0, ROOT)
+    from part3 import config as C
+    from part3.core import synth
+    for i in range(3):
+        path = pathlib.Path(SND) / "blip_sounds" / f"blip_Jayvee_{i}.wav"
+        synth.write_wav(path, synth.blip(C.SPEAKERS["Jayvee"]["pitch"] * (1 + 0.09 * (i - 1)), "sq"))
+        print("wrote", path.name)
+
+
 def write_wav(name: str, sig: np.ndarray) -> None:
     pcm = (np.clip(sig, -1, 1) * 32767).astype(np.int16)
     with wave.open(os.path.join(SND, name), "wb") as w:
@@ -167,3 +182,4 @@ if __name__ == "__main__":
     make_coin()
     make_food()
     make_sounds()
+    make_jayvee_blips()
