@@ -24,6 +24,11 @@ def clip_frames(clip_id):
     """Frame ids of a clip that exist, e.g. 'sean_walk' -> ['sean_walk_a', 'sean_walk_b', ...].
     ANIM_CLIPS may list the frames by hand (to reuse a name without a letter, or to change the order)."""
     have = get_assets().has
+    alt = getattr(C, "ANIM_CLIP_ALTS", {}).get(clip_id)      # newer art for the same clip, used once it exists
+    if alt:
+        frames = clip_frames(alt)
+        if len(frames) >= 2:
+            return frames
     ids = C.ANIM_CLIPS.get(clip_id) or [f"{clip_id}_{c}" for c in "abcdefgh"]
     return [i for i in ids if have(i)]
 
@@ -49,6 +54,7 @@ class Animator:
         self.fade_from, self.fade = None, 1.0
         self.contact = False           # True on frames where a foot is planted (frames a, c)
         self.frames_used = False       # True while real walk frames are shown (the actor then skips its bob)
+        self.rest_pose, self.talked = None, False   # pose shown + "has it talked since?" (mouth rests shut after a line)
 
     # ---------------------------------------------------------------- per frame
     def update(self, dt, dx, talking):
@@ -69,6 +75,8 @@ class Animator:
             self.stepped = self.started or int(self.stride * 2) != before
         self.talk_t = self.talk_t + dt if talking else 0.0
         self.talking = talking
+        if talking:
+            self.talked = True             # this pose has spoken: when the line ends its mouth rests SHUT
         self._update_blink(dt)
         self.fade = min(1.0, self.fade + dt / C.ANIM_XFADE_S)
 
@@ -151,9 +159,14 @@ class Animator:
                 self.frames_used = True
                 return frames[i], mirror, "walk"
         pose_id = self._pose_id(pose)
+        if pose_id != self.rest_pose:      # a new pose starts with its own drawn mouth (a gasp, a grin)
+            self.rest_pose, self.talked = pose_id, self.talking
         if self.talking:
             aid, family = self._mouth(pose_id)
             return aid, False, family
+        pair = C.ANIM_MOUTH.get(pose_id)
+        if self.talked and pair and pair[1] == pose_id and get_assets().has(pair[0]):
+            return pair[0], False, pose_id   # art drawn mouth-open (cheer, excited, panic...): close it after talking
         if self.blink_t > 0 and get_assets().has(pose_id + "_blink") and pose_id + "_blink" not in C.ANIM_BLINK_SKIP:
             return pose_id + "_blink", False, pose_id
         return pose_id, False, pose_id

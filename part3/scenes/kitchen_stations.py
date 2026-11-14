@@ -116,7 +116,7 @@ def raw_fries_texture():
 
 class Fryer:
     """Front-view basket that really sits in the left vat.
-    CLICK the basket: it drops into the oil / lifts out. HOLD + WIGGLE it: shakes the fries loose.
+    CLICK the basket HANDLE: it drops into the oil / lifts out. HOLD + WIGGLE it: shakes the fries loose.
     Lift while the gauge is golden = done."""
     name = "fryer"
 
@@ -172,8 +172,22 @@ class Fryer:
     def in_oil(self):
         return self.by < self.oil_y + 24
 
+    def handle_pts(self, x, y, bw, bh, tilt=0.0):
+        """Front-view handle: a chrome rod rises from the right front corner of the rim and ends in a black
+        rubber grip, like a real fryer basket held from the side. Returns (root, elbow, grip_end) in world px."""
+        top = y + bh / 2
+        a = math.radians(C.S3_HANDLE_ANGLE)
+        r0 = (bw / 2 - 10, top - 10)
+        r1 = (r0[0] + math.cos(a) * C.S3_HANDLE_ROD, r0[1] + math.sin(a) * C.S3_HANDLE_ROD)
+        r2 = (r1[0] + math.cos(a) * C.S3_HANDLE_GRIP, r1[1] + math.sin(a) * C.S3_HANDLE_GRIP)
+        return tuple(rot(px, py - y, x, y, tilt) for px, py in (r0, r1, r2))
+
     def basket_hit(self, x, y):
-        return abs(x - self.bx) <= self.bw / 2 + 26 and self.by - self.bh / 2 - 12 <= y <= self.by + self.bh / 2 + C.S3_HANDLE_H + 10
+        # only the HANDLE can be grabbed, not the mesh body (Sean, 14 Nov): distance to the handle segment
+        _, a, b = self.handle_pts(self.bx, self.by, self.bw, self.bh)     # the handle: distance to the grip segment
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        u = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / max(1.0, dx * dx + dy * dy))
+        return math.hypot(x - (a[0] + u * dx), y - (a[1] + u * dy)) <= C.S3_HANDLE_GRAB
 
     def hit_test(self, m):
         """Would a click here use the fryer? (used by the spatula rule, has no side effects)"""
@@ -463,15 +477,16 @@ class Fryer:
         lo, hi = C.S3_FRY_GOLD
         if self.state == "rest":
             if not self.used_once or True:
-                hint(s.text, "CLICK the basket to lower it into the oil", hx + 70, hy, s, 20)
+                hint(s.text, "CLICK the HANDLE to lower the basket into the oil", hx + 70, hy, s, 20)
         elif self.done < lo:
-            txt = "SHAKE it: HOLD the basket + wiggle the mouse" if self.stick > 0.45 else "frying...  wait for GOLDEN"
+            txt = "SHAKE it: HOLD the handle + wiggle the mouse" if self.stick > 0.45 else "frying...  wait for GOLDEN"
             hint(s.text, txt, hx + 70, hy, s, 20, (255, 220, 120) if self.stick > 0.45 else (255, 255, 255))
         elif self.done <= hi:
             ax = self.bx
-            ay = self.by + self.bh / 2 + C.S3_HANDLE_H + 36 + 10 * math.sin(s.time * 9)
+            _, _e, _t = self.handle_pts(self.bx, self.by, self.bw, self.bh)
+            ax, ay = (_e[0] + _t[0]) / 2, _t[1] + 30 + 10 * math.sin(s.time * 9)
             arcade.draw_triangle_filled(ax - 18, ay, ax + 18, ay, ax, ay + 28, (120, 255, 150))      # bouncing up arrow
-            hint(s.text, "GOLDEN!  CLICK the basket to LIFT it out", hx + 70, hy, s, 22, (140, 255, 150))
+            hint(s.text, "GOLDEN!  CLICK the HANDLE to LIFT it out", hx + 70, hy, s, 22, (140, 255, 150))
         else:
             hint(s.text, "TOO LONG!  LIFT it now!", hx + 70, hy, s, 22, (255, 120, 110))
 
@@ -521,15 +536,16 @@ class Fryer:
         rim = [P(-bw / 2 - 6, top), P(bw / 2 + 6, top), P(bw / 2 + 6, top - 12), P(-bw / 2 - 6, top - 12)]
         arcade.draw_polygon_filled(rim, (165, 170, 182))
         arcade.draw_polygon_outline(rim, (20, 16, 24), 3)
-        # bail handle: an arch over the basket with a grip on top (this is what you grab / what pokes out of the oil)
-        hh = C.S3_HANDLE_H
-        arch = [P(-bw / 2, top - 6)] + [P(math.cos(math.pi * (1 - i / 12)) * bw / 2, top - 6 + math.sin(math.pi * (1 - i / 12)) * hh)
-                                          for i in range(1, 12)] + [P(bw / 2, top - 6)]
-        arcade.draw_line_strip(arch, (20, 16, 24), 9)
-        arcade.draw_line_strip(arch, (80, 84, 96), 4)
-        gx, gy = P(0, top - 6 + hh)
-        arcade.draw_lbwh_rectangle_filled(gx - 26, gy - 8, 52, 16, (30, 26, 36))
-        arcade.draw_lbwh_rectangle_filled(gx - 22, gy - 4, 44, 5, (120, 126, 140))
+        # side handle (front view): chrome rod from the rim corner + black rubber grip, outlined in black.
+        # It stays above the oil when the basket is sunk, so the player always sees what to grab.
+        root, elbow, tip = self.handle_pts(x, y, bw, bh, tilt)
+        for p0, p1, w_out, w_in, col in ((root, elbow, 13, 7, (176, 182, 196)), (elbow, tip, 24, 18, (34, 30, 40))):
+            arcade.draw_line(p0[0], p0[1], p1[0], p1[1], (20, 16, 24), w_out)
+            arcade.draw_line(p0[0], p0[1], p1[0], p1[1], col, w_in)
+        arcade.draw_line(elbow[0] + 4, elbow[1] + 7, tip[0] - 6, tip[1] + 7, (120, 126, 142), 3)       # grip shine
+        arcade.draw_circle_filled(root[0], root[1], 8, (150, 156, 170))                                  # rivet on the rim
+        arcade.draw_circle_outline(root[0], root[1], 8, (20, 16, 24), 3)
+        gx, gy = (elbow[0] + tip[0]) / 2, (elbow[1] + tip[1]) / 2
         if self.loaded and self.state == "oil" and C.S3_FRY_GOLD[0] <= self.done <= C.S3_FRY_GOLD[1] and not self.held:
             glow = 0.5 + 0.5 * math.sin(s.time * 9)
             arcade.draw_circle_outline(gx, gy, 34 + 5 * glow, (120, 255, 150, int(160 + 90 * glow)), 5)

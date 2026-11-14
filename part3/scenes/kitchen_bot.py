@@ -88,9 +88,15 @@ class KitchenBot:
         yield from task
 
     # ---- tasks ----
+    def grip(self):
+        """Where the basket handle's grip is (the only part the player can grab)."""
+        f = self.s.fryer
+        _, a, b = f.handle_pts(f.bx, f.by, f.bw, f.bh)
+        return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+
     def lower_fries(self):
         f = self.s.fryer
-        yield from self.goto(f.bx, f.by)
+        yield from self.goto(*self.grip())
         self.s.press()
         yield from self.wait(0.08)
         yield from self.goto(f.bx, f.y_oil - 12, 1700)
@@ -99,7 +105,7 @@ class KitchenBot:
 
     def lift_fries(self):
         f = self.s.fryer
-        yield from self.goto(f.bx, f.by)
+        yield from self.goto(*self.grip())
         self.s.press()
         yield from self.wait(0.05)
         yield from self.goto(f.bx, f.y_rest + 20, 1500)
@@ -107,12 +113,13 @@ class KitchenBot:
 
     def shake(self):
         f = self.s.fryer
-        yield from self.goto(f.bx, f.by)
+        gx, gy = self.grip()
+        yield from self.goto(gx, gy)
         self.s.press()
         yield from self.wait(0.06)
         t, sign = 0.0, 1
         while t < 0.9 and f.stick > 0.15 and not self.urgent():               # wiggle until the fries come loose
-            yield from self.goto(f.vat_x + sign * 38, f.by, C.S3_BOT_SHAKE_SPEED)
+            yield from self.goto(gx + sign * 38, gy, C.S3_BOT_SHAKE_SPEED)
             sign = -sign
             t += 0.07
         self.s.release()

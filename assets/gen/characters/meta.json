@@ -664,6 +664,72 @@
         922
       ]
     },
+    "sean_walkl_c": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkl_d": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkr_a": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkr_b": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkr_c": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkr_d": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
     "sean_whistle": {
       "kind": "standing",
       "size": [

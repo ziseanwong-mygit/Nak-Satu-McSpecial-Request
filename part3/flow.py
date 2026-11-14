@@ -201,6 +201,7 @@ class Flow:
         if sym == K.F8:
             self.presenter = not self.presenter
             self._say("DEMO MODE ON" if self.presenter else "DEMO MODE OFF")
+            self._set_bot(self.presenter)          # F8 also switches the self-playing bot on / off (Sean, 14 Nov)
             return True
         if not self.presenter:
             return False                           # the F-keys keep their dev meaning
@@ -214,6 +215,17 @@ class Flow:
         else:
             return False
         return True
+
+    def _set_bot(self, on):
+        """Turn the self-playing bot on / off. Scenes read `flow.demo` once when they are built, so the scene
+        that is showing right now is rebuilt (quick dissolve, same scene, progress of the others is kept)."""
+        if self.demo == on:
+            return
+        self.demo = on
+        view = self.window.current_view
+        n = getattr(view, "index", 0)
+        if 1 <= n <= LAST_SCENE and not self.transitions.active:
+            self.retry(n)                          # Game Over / hand-off screens read flow.demo live: no rebuild needed
 
     def jump(self, n):
         """Jump straight to scene n (1-6, 7 = finale), arriving the way the story does.

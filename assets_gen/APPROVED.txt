@@ -128,7 +128,13 @@ xuexian_thumbs_shut
 jayvee_hungry_shut
 sean_walkl_a
 sean_walkl_b
+sean_walkl_c
+sean_walkl_d
 prop_claw_machine
 prop_potted_plant
 prop_plush_fries
 prop_claw
+sean_walkr_a
+sean_walkr_b
+sean_walkr_c
+sean_walkr_d

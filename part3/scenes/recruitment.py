@@ -30,7 +30,7 @@ class RecruitmentScene(CounterScene):
     # ================================================================ setup
     def setup(self):
         self.setup_counter()
-        self.xue = CastActor("xuexian", -320, C.S12_FEET_Y, C.S12_CAST_SCALE)
+        self.xue = CastActor("xuexian", C.S2_RUN_IN_FROM_X, C.S12_FEET_Y, C.S12_CAST_SCALE)
         self.xue.pose = "run"
         self.speaking_rigs = {"Sean": self.sean, "Xue Xian": self.xue, "Joshua": self.joshua}
         self.sweat = self.particles.emitter("sweat", -500, 0, 7, spread=(40, 10))
@@ -133,7 +133,8 @@ class RecruitmentScene(CounterScene):
         self.xue.pose = "panic"
         self.xue.squash.kick(-7)
         self.audio.sfx("sprite_slipping_sound", 0.4)
-        self.particles.burst("dust", self.xue.x - 60, C.S12_FEET_Y + 20, 18)
+        behind = 1 if C.S2_RUN_IN_FROM_X > C.S12_XUEXIAN_X else -1      # the dust stays behind her
+        self.particles.burst("dust", self.xue.x + 60 * behind, C.S12_FEET_Y + 20, 18)
         self.rig.shake(0.25)
         self.tweens.after(0.9, self._calm_down)
         self.tweens.after(0.5, lambda: self.say_key("s2.intro", on_done=self._ponder))

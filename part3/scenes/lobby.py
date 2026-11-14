@@ -12,7 +12,7 @@ Things to find (dialogue.json s1.lobby.<id>):
   claw      claw machine mini-game (scenes/claw.py)
   joshua2   the secret inspector is here too, behind a plant; he hides, then peeks out again
   robot     the cleaning robot (S5's obstacle) patrols the floor
-Ambient: a kid zooms past now and then.
+Ambient: a kid runs past on the near floor now and then (only while Sean is in the lobby).
 """
 import math
 import random
@@ -39,7 +39,7 @@ class Lobby:
         rx = C.S1_ROBOT
         self.robot = dict(x=self.w(rx["x"][0]), dir=1, spin=0.0, bump=0.0)
         self.kid = None
-        self.kid_in = random.uniform(2.0, 5.0)
+        self.kid_in = random.uniform(*C.S1_KID.get("first", (2.0, 4.0)))
         self.board_wobble = 0.0
         self.claw_glow = 0.0
 
@@ -92,9 +92,12 @@ class Lobby:
             j = self.joshua
             j.squash.kick(6)
             sc.audio.sfx("whoosh", 0.5)
-            sc.tweens.to(j, "x", self.joshua_home + C.S1_JOSHUA_HIDE_DX, 0.25, "out_cubic")
-            sc.tweens.to(j, "x", self.joshua_home, 0.5, "in_out_quad", delay=3.5)
-            sc.say_key("s1.lobby.joshua2")
+            sc.tweens.to(j, "x", self.joshua_home + C.S1_JOSHUA_HIDE_DX, 0.25, "out_cubic")   # ducks behind the plant
+
+            def peek():                          # after Sean's line: he slides back out, sips, then answers
+                sc.tweens.to(j, "x", self.joshua_home, 0.45, "in_out_quad")
+                sc.sip_then_say(j, "s1.lobby.joshua2_reply", lead=0.5)
+            sc.say_key("s1.lobby.joshua2", on_done=peek)
         elif hid == "robot":
             self.robot["spin"] = 1.0
             self.robot["bump"] = 1.0
@@ -127,15 +130,20 @@ class Lobby:
                 n["y"] += n["vy"] * dt
                 n["a"] += n["va"] * dt
         self.napkins = [n for n in self.napkins if n["t"] < 9.0]
-        # a kid zooms past now and then (right -> left, behind everything on the far floor)
+        # a kid runs past now and then: in from off-screen right, out off-screen left, on the near floor
+        sc = self.scene
+        in_lobby = getattr(sc, "area", "lobby") == "lobby" and not getattr(sc, "sliding", False)
         if self.kid is None:
-            self.kid_in -= dt
-            if self.kid_in <= 0 and get_assets().has("kid_running"):
-                self.kid = dict(x=self.w(1900), t=0.0)
+            if in_lobby:
+                self.kid_in -= dt
+            if self.kid_in <= 0 and in_lobby and get_assets().has("kid_running"):
+                half = tex("kid_running").width * C.S1_KID["scale"] / 2
+                self.kid = dict(x=self.w(C.W) + half + 20, t=0.0, half=half)
+                sc.audio.sfx("whoosh", 0.45)
         else:
             self.kid["x"] -= C.S1_KID["speed"] * dt
             self.kid["t"] += dt
-            if self.kid["x"] < self.w(-200):
+            if self.kid["x"] < self.w(0) - self.kid["half"] - 20:
                 self.kid = None
                 self.kid_in = random.uniform(*C.S1_KID["every"])
 
@@ -151,10 +159,6 @@ class Lobby:
         if self.puddle_a > 1 and get_assets().has("puddle"):
             px, py, ps = C.S1_PUDDLE
             draw_tex("puddle", self.w(px), py, ps, a=self.puddle_a, color=(235, 70, 55))
-        if self.kid:
-            k = self.kid
-            hop = abs(math.sin(k["t"] * 14)) * 10
-            draw_tex("kid_running", k["x"], C.S1_KID["y"] + 75 + hop, C.S1_KID["scale"] * 1.4)
         self._draw_robot()
         self._draw_claw_machine()
         self.joshua.draw()
@@ -163,6 +167,20 @@ class Lobby:
             t = tex("prop_potted_plant")
             sway = math.sin(self.claw_glow * 1.3) * 0.8
             arcade.draw_texture_rect(t, arcade.XYWH(self.w(px), py + t.height * ps / 2, t.width * ps, t.height * ps), angle=sway)
+        self._draw_kid()                         # nearest thing in the room: after every prop, before Sean
+
+    def _draw_kid(self):
+        """Running kid: one drawing, so the run is sold by a hop per stride, a squash on landing and a little lean."""
+        if not self.kid:
+            return
+        k, kc = self.kid, C.S1_KID
+        ph = k["t"] * 11.0                       # strides per second * pi
+        hop = abs(math.sin(ph)) * kc["hop"]
+        land = 1.0 - abs(math.sin(ph))           # 1 at the moment a foot lands
+        sy, sx = 1.0 - 0.06 * land, 1.0 + 0.04 * land
+        h = tex("kid_running").height * kc["scale"]
+        arcade.draw_ellipse_filled(k["x"], kc["y"] + 4, 150 * kc["scale"] * (1 - hop / 80), 26 * kc["scale"], (40, 24, 14, 70))
+        draw_tex("kid_running", k["x"], kc["y"] + hop + h * sy / 2, kc["scale"], angle=math.sin(ph * 2) * 3, sx=sx, sy=sy)
 
     def draw_front(self):
         """Napkins flutter in front of everything (they fly at the camera)."""

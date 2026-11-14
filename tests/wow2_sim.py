@@ -59,11 +59,18 @@ for sym, n, cls in ((K.F5, 5, "TrayRunScene"), (K.F2, 2, "RecruitmentScene"), (K
     tr = flow.transitions
     want = C.TRANSITION_AFTER[n - 1]
     check(tr.active and tr.kind == want and tr.card is None, f"jump to {n}: seamless '{want}', no card")
-    window.current_view.on_draw()              # the old scene's last frame -> snapshot
-    check(tr.snap is not None, "snapshot of the old scene taken")
-    run(0.1)
-    check(name() == cls, f"new scene {cls} starts at once, under the snapshot")
-    run(tr.dur * 0.45)
+    if want == "tray":                         # S4 -> S5 (Sean, 14 Nov): sheet + tray cover, swap, then reveal
+        run(tr.dur * 0.5)
+        check(name() != cls and tr.s < 1.0, "tray sheet still covering the old scene")
+        run(tr.dur * 0.7)
+        check(name() == cls and tr.s > 1.0, f"new scene {cls} built while covered, now revealing")
+        run(tr.dur * 0.2)
+    else:
+        window.current_view.on_draw()          # the old scene's last frame -> snapshot
+        check(tr.snap is not None, "snapshot of the old scene taken")
+        run(0.1)
+        check(name() == cls, f"new scene {cls} starts at once, under the snapshot")
+        run(tr.dur * 0.45)
     shot(f"{want}_{n}")
     check(run(6, lambda: name() == cls and not flow.transitions.active), f"-> {cls}")
 

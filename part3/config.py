@@ -606,7 +606,7 @@ S12_CAST_SCALE = 0.72           # standing height ~0.56 of the screen (docs/03)
 S12_JAYVEE_X = 900              # x0.47
 S12_SEAN_X = 1420               # x0.73-0.76
 S12_XUEXIAN_X = 940             # x0.49 (S2, where Jayvee stood)
-S12_JOSHUA = (1560, 300, 0.41)  # the secret inspector sips coffee by the kiosks (x, feet y, scale; 0.41 = same perspective as the customers, S1_NPC_SCALE)
+S12_JOSHUA = (1560, 300, 0.41)  # the secret inspector sips his drink by the kiosks (x, feet y, scale; 0.41 = same perspective as the customers, S1_NPC_SCALE)
 S12_PUSH_IN = (1.035, 22.0)     # slow camera push-in over the scene (zoom, seconds)
 S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.15))   # docs/03 + docs/08 levels
 S12_MUSIC_VOL = 0.55
@@ -640,8 +640,10 @@ S1_NPC_ON = True
 S1_NPCS = ("npcauntie", "npcstudent")
 S1_NPC_DOOR = (1680, 490)       # where they appear / vanish (fade): the back of the restaurant, left of the kiosks
 S1_NPC_TURN = (1400, 338)       # corner of the walk (behind Sean): far floor -> forward to the counter
-S1_NPC_SPOTS = ((1105, 238), (1240, 250))   # spots in front of the counter (x, feet y), the FAR one first
-S1_NPC_SCALE = ((238, 0.47), (490, 0.22))   # perspective: (feet y, scale) pairs, linear in between
+S1_NPC_SPOTS = ((1085, 188), (1240, 214))   # spots in front of the counter (x, feet y), the FAR one first;
+                                            # Sean 14 Nov: ~60 px clear of the counter's floor line, so nobody stands "in" it
+S1_NPC_SCALE = ((188, 0.52), (490, 0.22))   # perspective: (feet y, scale) pairs, linear in between (same slope as before: Joshua 0.41 at y 300)
+S1_NPC_SHADOW = (250, 34, 80)   # soft contact shadow under each customer (width, height at scale 1.0, alpha): keeps them on the floor
 S1_NPC_SPEED = (150, 175)       # walking speed, px/s (random per walk): an unhurried customer
 S1_NPC_STRIDE_PX = 410          # px per full walk cycle (2 steps) at ANIM_STRIDE_REF_SCALE: matches the step length drawn in their walk art
 S1_NPC_STEP_EASE = 0.45         # body speed swings +-45% within each step: slow while a foot is planted, quick on the passing frame (hides foot sliding)
@@ -721,8 +723,13 @@ S1_CLAW_CAB = (1215, 235, 250, 500)   # claw machine cabinet drawn in code: cent
 S1_PLANT = (1560, 232, 1.55)    # potted plant (x, base y, scale)
 S1_LOBBY_JOSHUA = (1715, 262, 0.43)   # Joshua peeking out from behind the plant (x, feet y, scale)
 S1_JOSHUA_HIDE_DX = -110        # he slides this far behind the plant when clicked, then peeks out again
+S1_SIP_SFX = "sip_slurp"        # Joshua sips his drink before he talks (tools/make_sfx_s1s2.py); Sean 14 Nov
+S1_SIP_VOL = 0.9
+S1_SIP_LINE_DELAY = 1.0         # seconds from the sip to his line (the slurp + gulp is 1.05 s)
 S1_ROBOT = dict(x=(420, 1020), y=150, scale=0.42, speed=70)   # cleaning robot patrol
-S1_KID = dict(every=(8.0, 13.0), y=268, scale=0.42, speed=760)  # a kid zooms past now and then
+S1_KID = dict(every=(7.0, 11.0), y=78, scale=0.8, speed=520, hop=16, first=(2.0, 4.0))  # a kid runs past now and then
+# (Sean 14 Nov: he vanished behind the claw machine/plant). Now on the NEAR floor, drawn after every prop, so he runs
+# the full width of the screen in front of the room (Sean still in front of him); y = feet, only while Sean is in the lobby.
 S1_CLAW_GAME = dict(
     panel=(960, 590, 820, 760),  # close-up panel on screen (cx, cy, w, h)
     rail_y=900, floor_y=330,     # claw rail and the top of the prize pile (screen y)
@@ -834,6 +841,8 @@ S4_DRAG_SCALE = 1.08          # a held piece is drawn a bit bigger (lifted towar
 S4_HAND_SCALE = 0.55          # the player's hand (reaching up from the bottom of the screen)
 S4_HAND_HOTSPOT = (0.5, 0.20) # fingertip in the 180-degree-turned hand image: x from left, y from TOP
 S4_BOT_EVERY = 0.35           # demo/test bot: seconds between placements
+S4_STEP_ASIDE_S = 1.3         # seconds for Xue Xian / Sean to WALK aside before the drag & drop
+S4_TRAY_SHEET_S = 0.85        # S4 -> S5 transition: seconds for the sheet + tray to cover, and again to reveal
 S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
 S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
 S4_BOT_TONE = 2                 # demo bot picks "dramatic"
@@ -1292,3 +1301,38 @@ for _pose, (_shut, _open) in ANIM_MOUTH.items():
     for _aid in (_shut, _open):
         if _pose in S12_POSE_SCALE and _aid not in S12_POSE_SCALE:
             S12_POSE_SCALE[_aid] = S12_POSE_SCALE[_pose]
+
+# ---- playtest round 4 (Sat 14 Nov) ----
+# S1: Jayvee leaves along the floor to the RIGHT (towards the lobby / dining hall), not through the counter
+S1_WALK_OFF_X = W + 360
+# S2: Xue Xian runs in from the right edge along the floor (her run art is mirrored for that: allowed)
+S2_RUN_IN_FROM_X = W + 320
+# Sean's walk: stride measured from the art (the planted shoe travels 275 px of sprite per step in
+# sean_walk_a -> _c, 264 px in sean_walkl_a -> _b; x 0.72 cast scale x 2 steps) - 230 made his feet slide
+ANIM_STRIDE_PX["sean"] = 390
+ANIM_FRAME_DX.update({"sean_walkl_a": -13, "sean_walkl_b": -21})   # body lines up with sean_idle
+# Sean's walk frames once the arm-swing set exists (docs/SEAN_WALK_ART.md): right = sean_walkr_a..d
+# (same order as sean_walk), left = sean_walkl_a, _c (passing), _b, _d (passing). Missing ids are skipped.
+ANIM_CLIPS["sean_walkr"] = ["sean_walkr_a", "sean_walkr_b", "sean_walkr_d", "sean_walkr_c", "sean_walkr_b", "sean_walkr_d"]
+ANIM_CLIPS["sean_walkl"] = ["sean_walkl_a", "sean_walkl_c", "sean_walkl_b", "sean_walkl_d"]
+ANIM_CLIP_ALTS = {"sean_walk": "sean_walkr"}   # use the arm-swing right walk as soon as >= 2 frames exist
+
+# --- S3 basket handle (14 Nov): front-view side handle on the fry basket ---
+S3_HANDLE_ANGLE = 38                # degrees above horizontal, rising to the right
+S3_HANDLE_ROD = 70                  # chrome rod length (px)
+S3_HANDLE_GRIP = 78                 # black rubber grip length (px)
+S3_HANDLE_GRAB = 34                 # click radius around the handle (the mesh body is clickable too)
+
+# --- S3 basket handle v2 (14 Nov): long red handle like the reference photo (overrides the values above) ---
+S3_HANDLE_ANGLE = 42
+S3_HANDLE_ROD = 52                  # wire neck length
+S3_HANDLE_GRIP = 135                # long red grip
+S3_HANDLE_GRAB = 36
+S3_HANDLE_STRUT = 22                # gap between the two neck struts at the rim
+S3_HANDLE_COL = (205, 38, 44)
+
+# --- S3 basket handle v3 (14 Nov): back to the first handle (Sean's choice); overrides v2 values ---
+S3_HANDLE_ANGLE = 38
+S3_HANDLE_ROD = 70
+S3_HANDLE_GRIP = 78
+S3_HANDLE_GRAB = 34

@@ -118,7 +118,7 @@ def run_scene(n):
             an = a.anim
             vis = getattr(a, "visible", True)
             for what, on in (("walk", an.walking and vis), ("talk", a.talking and vis)):
-                key = f"{tag}_{who}_{what}_{a.pose}"
+                key = f"{tag}_{who}_{what}_{a.pose}" + ("_left" if what == "walk" and an.dir < 0 else "")
                 if key in done:
                     continue
                 cells = strips.setdefault(key, [])

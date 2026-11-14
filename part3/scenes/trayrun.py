@@ -24,6 +24,7 @@ from .kitchen_stations import tex, draw_tex, rot
 from .kitchen import script
 from .trayrun_tray import Tray
 from ..core.tray_spring import TraySpring
+from ..core.animator import Animator
 from ..core.assets import get_assets
 
 K = arcade.key
@@ -51,6 +52,17 @@ def mirrored(asset_id):
     if asset_id not in _mirrored:
         _mirrored[asset_id] = tex(asset_id).flip_left_right()
     return _mirrored[asset_id]
+
+
+class _Talker:
+    """Jayvee at the S5 goal: just enough of an actor for the dialogue (talking flag) and the Animator."""
+
+    def __init__(self, name, scale):
+        self.name, self.talking = name, False
+        self.anim = Animator(name, scale)
+
+    def update(self, dt):
+        self.anim.update(dt, 0.0, self.talking)
 
 
 class Hazard:
@@ -117,6 +129,9 @@ class TrayRunScene(Scene):
         self.hint_t = 0.0
         self.jayvee_pose = "idle"
         self.jayvee_hop = Spring(0.0, 0.0, 200, 8)
+        self.jayvee_talk = _Talker("jayvee", C.S5_JAYVEE_SCALE) if C.ANIM_ON else None
+        if self.jayvee_talk:
+            self.speaking_rigs = {"Jayvee": self.jayvee_talk}   # the dialogue flaps his mouth during his lines
         self.bot_slips = (self.demo and C.S5_BOT_SLIPS_FIRST and S.retries.get(5, 0) == 0)
 
         full = tex("bg_dining1")
@@ -733,6 +748,8 @@ class TrayRunScene(Scene):
             arcade.draw_lbwh_rectangle_filled(gx - 16, C.S5_FLOOR_Y - 60 + i * 22, 32, 22, col)
         # a simple table (code-drawn placeholder shape) with Jayvee waiting behind it
         jid = f"jayvee_{self.jayvee_pose}"
+        if self.jayvee_talk:                             # revamp: mouth pair / blink / fade picked by the Animator
+            jid = self.jayvee_talk.anim.layers(self.jayvee_pose)[-1][0]
         jt = tex(jid)
         sc = C.S5_JAYVEE_SCALE
         dx, dy = feet_to_centre(jid)

@@ -1,10 +1,12 @@
 """Scene transitions: dissolve, tray push, fade, iris, wipe, plus the chapter card "slam".
 
-Round 4 (13 Nov): scene to scene is seamless. "dissolve" and "tray" never cover the screen: on the
-last frame of the old scene a snapshot of the picture is taken, the new scene starts at once
-underneath, and the snapshot cross-fades away ("dissolve") or is pushed off to the right by the
-loaded tray ("tray"). Nothing goes to black and there is no card. fade / iris / wipe still exist
-for Game Over and the hand-off to the next part.
+Round 4 (13 Nov): scene to scene is seamless. "dissolve" never covers the screen: on the last frame
+of the old scene a snapshot of the picture is taken, the new scene starts at once underneath, and the
+snapshot cross-fades away. There is no card. fade / iris / wipe still exist for Game Over and the
+hand-off to the next part.
+"tray" (S4 -> S5, Sean 14 Nov): a dark sheet slides in from the left with the loaded tray riding in its
+middle and covers S4; S5 is built while the screen is covered (no lag shows); then the sheet and the
+tray keep going to the right and S5 appears behind them.
 
 One Transitions object lives in Flow (it must outlive scenes). A transition has three parts:
   COVER   the screen fills                         (s runs 0 -> 1)
@@ -26,7 +28,7 @@ COVER = (24, 16, 32)
 STRIPE = C.GOLD
 CONFETTI_COLORS = ((255, 90, 90), (255, 210, 60), (90, 200, 255), (140, 230, 120), (240, 130, 220))
 CENTRE = (C.W / 2, C.H / 2)
-SNAP_KINDS = ("dissolve", "tray")   # seamless kinds: old picture snapshot over the new scene
+SNAP_KINDS = ("dissolve",)          # seamless kinds: old picture snapshot over the new scene
 
 
 class Transitions:
@@ -73,6 +75,8 @@ class Transitions:
             if dur:                                    # demo bot: faster
                 self.dur = min(self.dur, dur * 2)
             self._want_snap, self._wait, self.snap = True, 0, None
+        elif kind == "tray":                           # each half (cover, reveal) of the tray sheet
+            self.dur = min(C.S4_TRAY_SHEET_S, dur) if dur else C.S4_TRAY_SHEET_S
         return True
 
     def open_covered(self, on_mid, card, hold):
@@ -267,17 +271,19 @@ class Transitions:
             ln = 160 + 90 * math.sin(i * 2.3)
             arcade.draw_line(x - ln, y, x, y, (255, 255, 255, 110), 6)
 
-    # ---- tray: the real cafeteria tray, loaded with food, pushes the cover across (S4 -> S5) ----
+    # ---- tray: a dark sheet carried across by the loaded tray (S4 -> S5) ----
     def _tray(self, s, cover_phase):
+        """The sheet's left edge goes -W -> 0 while covering, then 0 -> W while revealing, so it is ONE
+        continuous slide to the right that stops (eases) while the screen is covered and the scene swaps.
+        The tray rides in the middle of the sheet: it enters from the left, slows in the centre, leaves right."""
         W, H = C.W, C.H
-        tray = get_assets().texture("tray")
-        tw = tray.width * C.W2_TRAY_SCALE
-        edge = out_cubic(s if cover_phase else s - 1.0) * (W + tw) - tw / 2   # the tray's centre
-        if cover_phase:
-            arcade.draw_lbwh_rectangle_filled(0, 0, max(0.0, edge), H, COVER)
-        else:
-            arcade.draw_lbwh_rectangle_filled(edge, 0, max(0.0, W - edge), H, COVER)
-        self._draw_tray(edge)
+        k = in_out_cubic(s) if cover_phase else in_out_cubic(s - 1.0)
+        left = (k - 1.0) * W if cover_phase else k * W
+        arcade.draw_lbwh_rectangle_filled(left, 0, W, H, COVER)
+        for edge in (left, left + W):                  # gold + red trim on both edges of the sheet
+            for off, w, col in ((0, 26, STRIPE), (-34 if edge > left else 34, 10, C.RED)):
+                arcade.draw_lbwh_rectangle_filled(edge + off - w / 2, 0, w, H, col)
+        self._draw_tray(left + W / 2)
 
     def _draw_tray(self, edge):
         """The tray with the bouncing food at x = edge (centre), plus motion-blur ghosts and speed lines."""

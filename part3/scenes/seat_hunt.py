@@ -49,6 +49,7 @@ class SeatHuntScene(CounterScene):
         self.setup_customers()              # real customers queue at the counter and walk back (if their art exists)
         self.lobby = Lobby(self)
         self.area, self.sliding = "counter", False
+        self.sip_wait = 0                    # >0 while Joshua is sipping before his line (counts as talking)
         self.claw = None                    # ClawGame while the close-up is open
         self.walk_to = None                 # world x Sean is walking to (click to walk)
         self.pending = None                 # thing to look at once he gets there
@@ -152,7 +153,7 @@ class SeatHuntScene(CounterScene):
     def _roam(self, dt):
         if self.bell_rung or self.claw:
             return
-        busy = self.dialogue.busy
+        busy = self._busy()
         s = self.sean
         d = (1 if self.keys & set(RIGHT_KEYS) else 0) - (1 if self.keys & set(LEFT_KEYS) else 0)
         step = C.S1_ROAM_SPEED * dt
@@ -282,7 +283,8 @@ class SeatHuntScene(CounterScene):
                 self.all_found_paid = True
                 S.add_hype(C.S1_ALL_FOUND_HYPE)
                 self.floater(self.text_of("s1.lobby.all_found"), self.sean.x, 760, C.GOLD, 54)
-        self.audio.sfx("pop", 0.7)
+        if hid not in ("joshua", "joshua2"):         # Joshua's own sound is the sip
+            self.audio.sfx("pop", 0.7)
         if hid == "claw":
             self.walk_to = None
             self.claw = ClawGame(self, self._claw_closed, bot=self.demo)
@@ -290,10 +292,29 @@ class SeatHuntScene(CounterScene):
             self.lobby.act(hid)
         elif hid == "joshua":
             S.joshua_noticed = True
-            self.joshua.squash.kick(6)
-            self.say_key("s1.hot.joshua")
+            self.sip_then_say(self.joshua, "s1.hot.joshua")
         else:
             self.say_key(f"s1.hot.{hid}")
+
+    def _busy(self):
+        return self.dialogue.busy or self.sip_wait > 0
+
+    def sip_then_say(self, actor, key, on_done=None, lead=0.0):
+        """Joshua takes a slurp of his drink first (sip sound + a little squash), THEN says his line (Sean, 14 Nov).
+        The gap counts as talking, so no other line, walk or the bell cuts in between."""
+        self.sip_wait += 1
+
+        def sip():
+            actor.squash.kick(4)
+            if actor is self.joshua:
+                self.joshua_sip.kick(8)              # the counter Joshua's sip bob (CounterScene)
+            self.audio.sfx(C.S1_SIP_SFX, C.S1_SIP_VOL)
+
+        def say():
+            self.sip_wait -= 1
+            self.say_key(key, on_done=on_done)
+        self.tweens.after(lead, sip) if lead > 0 else sip()
+        self.tweens.after(lead + C.S1_SIP_LINE_DELAY, say)
 
     def _claw_closed(self, won):
         self.claw = None
@@ -362,7 +383,7 @@ class SeatHuntScene(CounterScene):
         if self.claw:
             self.claw.draw()
             return
-        if self.state != "explore" or self.dialogue.busy or self.bell_rung:
+        if self.state != "explore" or self._busy() or self.bell_rung:
             return
         left = max(0.0, C.S1_ROAM_S - self.roam_t)
         found = self.text_of("s1.lobby.found").format(n=len(self.found), m=self.total_things)
@@ -387,7 +408,7 @@ class SeatHuntScene(CounterScene):
         if self.claw and not self.dialogue.busy:
             self.claw.drop()
             return
-        if self.state == "explore" and not self.dialogue.busy and not self.bell_rung:
+        if self.state == "explore" and not self._busy() and not self.bell_rung:
             wx, wy = self.world_mouse(x, y)
             hid = self._thing_at(wx, wy)
             if hid:
@@ -408,7 +429,7 @@ class SeatHuntScene(CounterScene):
             return
         if sym in LEFT_KEYS + RIGHT_KEYS:
             self.keys.add(sym)
-        elif sym in (K.SPACE, K.ENTER, K.RETURN) and not self.dialogue.busy:
+        elif sym in (K.SPACE, K.ENTER, K.RETURN) and not self._busy():
             self._ring_bell()
 
     def on_key_release(self, symbol, modifiers):

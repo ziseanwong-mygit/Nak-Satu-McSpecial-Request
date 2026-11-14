@@ -580,8 +580,7 @@ class KitchenScene(Scene):
                 continue
             t.left -= dt
             if not t.panic and t.left < t.total * C.S3_TICKET_PANIC_FRAC:
-                t.panic = True
-                self.shout("Ticket " + str(t.id) + " is about to expire!")
+                t.panic = True          # the ticket shakes and its bar goes red; no shout / VO (Sean, 14 Nov)
             if t.left <= 0:
                 t.state, t.gone_t = "expired", 0.0
                 self.mistake("ORDER EXPIRED!", t.x, t.y - 150)
@@ -937,13 +936,13 @@ class KitchenScene(Scene):
         self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         icons = ("fry_basket_raw", "patty_cooked", "cup_cola")
         for i, line in enumerate(sc["controls"]):
-            y = cy + 110 - i * 96
+            y = cy + 118 - i * 104                       # 104 px per row: room for a 2-line entry (no overlap)
             draw_tex(icons[i], cx - w / 2 + 110, y, 0.28 if i != 2 else 0.3)
-            t = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
-            t.x, t.y, t.anchor_y = cx - w / 2 + 200, y + 34, "top"
+            t = self.text.get(f"c_l{i}", line, 23, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
+            t.x, t.y, t.anchor_y = cx - w / 2 + 200, y + 36, "top"
             t.draw()
         t = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
-        t.x, t.y, t.anchor_y = cx - w / 2 + 50, cy - 175, "top"
+        t.x, t.y, t.anchor_y = cx - w / 2 + 50, cy - 200, "top"
         t.draw()
         bob = math.sin(self.time * 5) * 5
         by = cy - h / 2 - 62 + bob                       # prompt sits BELOW the box on its own pill

@@ -24,6 +24,7 @@ from ..core.tray_spring import TraySpring
 from .counter import CounterScene
 from .kitchen import Actor
 from .kitchen_stations import tex, draw_tex
+from ..core.animator import clip_frames
 
 
 class Piece:
@@ -238,11 +239,20 @@ class SpecialRequestScene(CounterScene):
 
     def _tilt_down(self):
         sx_x, sx_s = C.S4_SIDE_X
-        self.tweens.to(self.xue, "x", sx_x, 0.9, "in_out_cubic")       # the cast steps aside, behind the counter
-        self.tweens.to(self.sean, "x", sx_s, 0.9, "in_out_cubic")
+        # the cast steps aside, behind the counter, taking real steps (no sliding). In the idle pose the
+        # Animator plays xuexian_walk_a..d once that art exists; until then the "run" pose plays his run
+        # frames (xuexian_run_*, mirrored: he goes left) at walking pace. Sean uses his own walk frames.
+        if len(clip_frames("xuexian_walk")) < 2:
+            self.xue.pose = "run"
+        self.tweens.to(self.xue, "x", sx_x, C.S4_STEP_ASIDE_S, "in_out_quad", on_done=self._xue_arrived)
+        self.tweens.to(self.sean, "x", sx_s, C.S4_STEP_ASIDE_S, "in_out_quad")
         self.rig.pan_to(C.CX, C.CY - C.S4_TILT, C.S4_TILT_S)
         self.audio.sfx("whoosh", 0.6)
         self.tweens.after(C.S4_TILT_S, self._start_drag)
+
+    def _xue_arrived(self):
+        if self.xue.pose == "run":
+            self.xue.pose = "idle"
 
     def _start_drag(self):
         self.state, self.state_t = "montage", 0.0                       # (name used by CONTROLS_STATES)

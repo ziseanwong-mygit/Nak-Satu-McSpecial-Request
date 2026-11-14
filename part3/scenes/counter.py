@@ -247,7 +247,10 @@ class CounterScene(Scene):
 
     def draw_customers(self):
         """Drawn before Joshua and the cast: customers are always further back than him on screen."""
+        sw, sh, sa = getattr(C, "S1_NPC_SHADOW", (0, 0, 0))
         for c in sorted(self.customers, key=lambda k: -k.feet_y):
+            if sa and c.visible:                 # contact shadow: grounds them on the floor (Sean, 14 Nov)
+                arcade.draw_ellipse_filled(c.x, c.feet_y + 4, sw * c.scale, sh * c.scale, (40, 24, 14, int(sa * c.alpha / 255)))
             c.draw()
 
     def music(self, name):
