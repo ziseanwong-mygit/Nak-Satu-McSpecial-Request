@@ -66,16 +66,18 @@ HAND_START_DX = 450.0             # Jayvee's hand starts this far right of the n
 SEAN_WAIT_DX = -110.0             # Sean's palm waits this far left of the nugget
 
 SCRIPT = [
-    dict(kind="say", who="Sean", text="Finally, lunch! I've been starving since that kitchen shift.", sean="idle", jay="idle"),
-    dict(kind="say", who="Jayvee", text="Hey, let's combine our fries in the middle. Come on, don't be stingy!", sean="idle", jay="grin"),
+    dict(kind="say", who="Sean", text="Whew, kitchen shift is finally over!", sean="idle", jay="idle"),
+    dict(kind="say", who="Jayvee", text="Awesome! Let's eat, I'm starving!", sean="idle", jay="grin"),
     dict(kind="pour"),
-    dict(kind="say", who="Sean", text="Fine, take the fries. But touch my nuggets and we're gonna have a problem.", sean="shield", jay="idle"),
     dict(kind="eat"),
+    # The Snatch: Jayvee reaches, Sean snatches it!
     dict(kind="say", who="Jayvee", text="The last fry! Mine!", sean="idle", jay="reach"),
     dict(kind="say", who="Sean", text="Too slow!", sean="fry", jay="angry", take_fry=True),
-    dict(kind="say", who="Jayvee", text="Bro! You did NOT just grab the last fry!", sean="fry", jay="angry"),
-    dict(kind="say", who="Jayvee", text="Big mistake, Sean... because now I'm looting your nugget box! Heh heh heh.", sean="surprised", jay="grin"),
-    dict(kind="say", who="Sean", text="Don't even think about it, Jayvee.", sean="fist", jay="grin"),
+    # Storyboard Panel 2:
+    dict(kind="say", who="Jayvee", text="Did you just eat MY last fry?!", sean="fry", jay="angry"),
+    dict(kind="say", who="Sean", text="Noo~ That's my last fry~", sean="fry", jay="angry"),
+    dict(kind="say", who="Jayvee", text="Then that last nugget is MINE!", sean="surprised", jay="reach"),
+    dict(kind="say", who="Sean", text="DON'T TOUCH IT!", sean="fist", jay="grin"),
     dict(kind="qte"),
 ]
 # after the QTE only Sean speaks, then the game goes straight on to the fight
@@ -308,16 +310,17 @@ class DiningView(arcade.View):
             if self.t >= 1.9:
                 self._advance()
         elif kind == "eat":
-            # pile shrinks in three bites; a single fry stays behind
-            stage = min(3, int(self.t / 1.3))
-            self.pile_scale = (1.0, 0.68, 0.38, 0.0)[stage]
-            self.fry_left = stage >= 3
-            if self.ate < 3 and self.t >= 0.15 + 1.3 * self.ate:
+            # pile shrinks in two bites; a single fry stays behind
+            stage = min(2, int(self.t / 0.85))
+            self.pile_scale = (1.0, 0.45, 0.0)[stage]
+            self.fry_left = stage >= 2
+            if self.ate < 2 and self.t >= 0.15 + 0.85 * self.ate:
                 self.sfx.play("character_eating_sound", 0.7)
                 self.ate += 1
-            self.sean_pose = "fry" if int(self.t * 2) % 2 == 0 else "idle"
-            self.jay_pose = "idle" if int(self.t * 2) % 2 == 0 else "eat"     # opposite beat to Sean
-            if self.t >= 4.3:
+            eating = int(self.t * 3) % 2 == 0
+            self.sean_pose = "fry" if eating else "idle"
+            self.jay_pose = "eat" if eating else "idle"     # synchronized with Sean
+            if self.t >= 2.0:
                 self.sean_pose = self.jay_pose = "idle"
                 self._advance()
         elif kind == "qte":
