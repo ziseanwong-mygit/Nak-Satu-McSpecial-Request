@@ -7,8 +7,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import pyglet
 
 import main                                   # noqa: E402  (GameWindow)
-from ordering_scene import (FLOOR_Y, MAX_ITEMS, PRICE, OrderingScene, add_item, cart_total,  # noqa: E402
-                            coin_step, counter_bottom_y, counter_top_y, new_coin, rm)
+from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, PRICE, SECTIONS, OrderingScene,  # noqa: E402
+                            add_item, cart_total, coin_step, counter_bottom_y, counter_top_y, new_coin, rm)
 
 pyglet.options["audio"] = ("silent",)         # after the imports: importing arcade resets this option
 
@@ -44,10 +44,34 @@ def press(scene, rect):
     frame(scene)
 
 
+def pick(scene, item):
+    """Opens the menu section that has `item` and taps it."""
+    section = next(name for name, items in SECTIONS.items() if item in items)
+    press(scene, scene.tabs[section])
+    press(scene, scene.tiles[item])
+
+
 def fill_order(scene):
     """Two Big Mac meals and a box of nuggets: any choice works, this is just a typical one."""
     for item in ("Big Mac Meal", "Big Mac Meal", "McNuggets 6pc"):
-        press(scene, scene.tiles[item])
+        pick(scene, item)
+
+
+def test_every_menu_item_has_a_picture_and_a_price():
+    items = [i for section in SECTIONS.values() for i in section]
+    assert len(items) == len(set(items)) and set(items) == set(PRICE) == set(FOOD_IMAGE)
+    assert all(1 <= len(section) <= 4 for section in SECTIONS.values())    # fits the 2x2 grid
+
+
+def test_tabs_switch_sections_and_keep_the_cart():
+    s = fresh()
+    to_kind(s, "order")
+    first = next(iter(SECTIONS))
+    assert set(s.tiles) == set(SECTIONS[first])
+    pick(s, "Coke")
+    assert set(s.tiles) == set(SECTIONS["Drinks"])
+    press(s, s.tabs[first])
+    assert set(s.tiles) == set(SECTIONS[first]) and s.cart == {"Coke": 1}
 
 
 def test_dialogue_types_then_advances():
@@ -84,7 +108,7 @@ def test_order_screen():
     assert s.view[2] > 1.5                          # camera zoomed in on the till
     press(s, s.confirm)
     assert s.kind == "order"                        # Confirm does nothing with an empty cart
-    press(s, s.tiles["Coke"]); press(s, s.tiles["Coke"])
+    pick(s, "Coke"); pick(s, "Coke")
     assert s.cart == {"Coke": 2}
     press(s, s.start_over)
     assert s.cart == {}
@@ -217,11 +241,25 @@ def test_kiosk_pay_prints_a_receipt_first():
     to_malfunction(s); to_kind(s, "choice")
     s.click(s.choices[0].x, s.choices[0].y); frame(s)
     to_kind(s, "order")
-    press(s, s.tiles["Fries"])
-    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s, 20)
-    assert s.kind == "order" and s.paying is not None     # receipt still sliding out
-    frame(s, 60)
-    assert s.kind == "zoom"                               # then, once, on to the next step
+    pick(s, "Fries")
+    s.click(s.confirm.x, s.confirm.y); s.click(s.confirm.x, s.confirm.y); frame(s, 18)
+    assert s.kind == "order" and s.pay_stage() == "processing"     # 0.3 s: card being processed
+    frame(s, 54)
+    assert s.kind == "order" and s.pay_stage() == "approved"       # 1.2 s: approved, receipt printing
+    assert any(p["kind"] == "sparkle" for p in s.parts)
+    frame(s, 70)
+    assert s.kind == "zoom"                                        # then, once, on to the next step
+
+
+def test_coin_clang_draws_attention():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
+    assert s.alert_t is None
+    while s.first_bounce is None:
+        frame(s)
+    assert s.alert_t is not None                                   # "!" over the others, CLANG! at the coin
 
 
 def test_stamp_lands_with_confetti():
@@ -251,7 +289,7 @@ def play_through(choice, catch=True, limit=60 * 180):
         k = s.kind
         if k == "say":
             s.advance()
-        elif k == "order":
+        elif k == "order" and s.paying is None:          # (while the receipt prints, just wait)
             fill_order(s)
             s.click(s.confirm.x, s.confirm.y)
         elif k == "choice":

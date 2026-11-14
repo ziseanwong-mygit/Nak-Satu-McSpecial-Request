@@ -82,10 +82,17 @@ ENDING = [
     ("say", "Xue Xian", f"Order {ORDER_NO}! Find a seat, I'll call you.", "cheer"),
 ]
 
-MENU = ["Big Mac Meal", "McNuggets 6pc", "Fries", "Coke"]
-PRICE = {"Big Mac Meal": 15.95, "McNuggets 6pc": 11.45, "Fries": 5.90, "Coke": 4.50}     # RM
-FOOD_IMAGE = {"Big Mac Meal": "bigmac", "McNuggets 6pc": "nuggets", "Fries": "fries", "Coke": "coke"}
+SECTIONS = {"Burgers": ["Big Mac Meal", "Quarter Pounder Meal", "Chicken Wrap"],
+            "Sides": ["Fries", "McNuggets 6pc"],
+            "Drinks": ["Coke", "Sprite", "Fanta"],
+            "Desserts": ["McFlurry Oreo"]}
+PRICE = {"Big Mac Meal": 15.95, "Quarter Pounder Meal": 16.45, "Chicken Wrap": 9.95, "Fries": 5.90,   # RM
+         "McNuggets 6pc": 11.45, "Coke": 4.50, "Sprite": 4.50, "Fanta": 4.50, "McFlurry Oreo": 6.50}
+FOOD_IMAGE = {"Big Mac Meal": "bigmac", "Quarter Pounder Meal": "qp", "Chicken Wrap": "wrap", "Fries": "fries",
+              "McNuggets 6pc": "nuggets", "Coke": "coke", "Sprite": "sprite", "Fanta": "fanta",
+              "McFlurry Oreo": "flurry"}
 MAX_ITEMS = 9
+CART_ROW = 34               # px between cart lines: all 9 fit above the total
 CHOICES = ["SELF-ORDER KIOSK", "NEXT COUNTER"]
 
 # camera targets on the background: centre x, centre y, zoom
@@ -170,7 +177,9 @@ PARTICLES = {
 MAX_PARTICLES = 200
 GLITCH = [(255, 0, 80, 120), (0, 255, 200, 110), (255, 255, 255, 90), (80, 120, 255, 120)]
 MALFUNCTION_SECS = 5.0
-RECEIPT_SECS = 1.0          # receipt slides out (0.6 s), then a short pause before moving on
+PAY_PROCESS = 0.9           # kiosk payment: "processing" spinner, then approved (tick, burst, receipt prints)
+PAY_SECS = 2.2              # ...and the screen closes
+PAY_ICON = (880, 520)       # centre of the spinner / tick, over the menu tiles
 STAMP_TILT = 8              # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
 
 
@@ -217,12 +226,15 @@ class OrderingScene(arcade.View):
         self.end_txt = arcade.Text("Order placed!  (next: finding a seat)", SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2,
                                    ui.WHITE, font_size=30, font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
 
-        # order screen: 1200x800 panel; sidebar, 2x2 menu tiles, then the cart, total and buttons on the right
+        # order screen: 1200x800 panel; section tabs on the left, 2x2 menu tiles, then the cart, total and
+        # the Pay Now / Restart buttons on the right
         self.panel = arcade.rect.LBWH(360, 140, 1200, 800)
-        self.tiles = {item: arcade.rect.XYWH(735 + (i % 2) * 290, 640 - (i // 2) * 285, 270, 260)
-                      for i, item in enumerate(MENU)}
-        self.confirm = arcade.rect.XYWH(1360, 300, 320, 90)
-        self.start_over = arcade.rect.XYWH(1360, 195, 320, 64)
+        self.tabs = {name: arcade.rect.LBWH(372, 700 - i * 70, 196, 60) for i, name in enumerate(SECTIONS)}
+        self.section = next(iter(SECTIONS))
+        self.tiles = self._layout_tiles()
+        self.confirm = arcade.rect.XYWH(1360, 300, 320, 84)          # Pay Now picture is 451x118
+        self.start_over = arcade.rect.XYWH(1360, 192, 200, 78)       # Restart picture is 450x175
+        self.btn = {b: arcade.load_texture(os.path.join(IMAGE_DIR, f"order_btn_{b}.png")) for b in ("pay", "restart")}
         self.food = {item: arcade.load_texture(os.path.join(IMAGE_DIR, f"order_food_{f}.png"))
                      for item, f in FOOD_IMAGE.items()}
         self.cart = {}
@@ -240,6 +252,10 @@ class OrderingScene(arcade.View):
         self.caught = False
         self.first_bounce = None    # step time of the coin's first bounce
         self.bounces = 0
+        self.alert_t = None         # when the coin first clanged: everyone looks ("!") and CLANG! pops up
+        self.clang_x = 0.0
+        self.clang_txt = arcade.Text("CLANG!", 0, 0, ui.GOLD, font_size=60, font_name=FONT_BOLD, bold=True,
+                                     anchor_x="center", anchor_y="center", rotation=-10)
 
         # effects
         self.parts = []             # particles, in screen space
@@ -331,8 +347,15 @@ class OrderingScene(arcade.View):
             self.view = list(self.zoom_to)
             self.next_step()
 
+    def _layout_tiles(self):
+        """The current section's items in the 2x2 grid."""
+        return {item: arcade.rect.XYWH(735 + (i % 2) * 290, 640 - (i // 2) * 285, 270, 260)
+                for i, item in enumerate(SECTIONS[self.section])}
+
     def _start_order(self):
         self.order_style = self.step[1]
+        self.section = next(iter(SECTIONS))
+        self.tiles = self._layout_tiles()
         self.cart = {}
         self.tile_fx = None
         self.panel_t0 = self.t
@@ -348,7 +371,7 @@ class OrderingScene(arcade.View):
                 return
             if kiosk:
                 self.paying = self.t
-                self.play("register", 0.7)
+                self.play("click", 0.6)
             else:
                 self.play("click", 0.6)
                 self.till_total = cart_total(self.cart)
@@ -356,6 +379,11 @@ class OrderingScene(arcade.View):
         elif hit(self.start_over, wx, wy):
             self.play("click", 0.6, speed=0.8)
             self.cart = {}
+        elif any(hit(r, wx, wy) for r in self.tabs.values()):
+            self.section = next(name for name, r in self.tabs.items() if hit(r, wx, wy))
+            self.tiles = self._layout_tiles()
+            self.tile_fx = None
+            self.play("click", 0.5, speed=1.2)
         else:
             for item, rect in self.tiles.items():
                 if hit(rect, wx, wy):
@@ -366,10 +394,23 @@ class OrderingScene(arcade.View):
                     if added:                           # a dot flies from the food into its cart line
                         row = list(self.cart).index(item)
                         self.flyers.append((rect.x, rect.y + 35, self.panel.right - 275,
-                                            self.panel.top - 125 - row * 50, self.t))
+                                            self.panel.top - 125 - row * CART_ROW, self.t))
+
+    def pay_stage(self):
+        """Kiosk payment progress: None before Pay, then "processing", then "approved"."""
+        if self.paying is None:
+            return None
+        return "processing" if self.t - self.paying < PAY_PROCESS else "approved"
 
     def _update_order(self, dt):
-        if self.paying is not None and self.t - self.paying >= RECEIPT_SECS:
+        if self.paying is None:
+            return
+        if self.pay_stage() == "approved" and self.once("approved"):
+            self.play("register", 0.7)
+            self.play("beep", 0.6)
+            self.emit("sparkle", *PAY_ICON, 40)
+            self.shake = max(self.shake, 5.0)
+        if self.t - self.paying >= PAY_SECS:
             self.next_step()
 
     def _start_malfunction(self):
@@ -438,6 +479,7 @@ class OrderingScene(arcade.View):
         self.caught = False
         self.first_bounce = None
         self.bounces = 0
+        self.alert_t = None
 
     def _update_coin(self, dt):
         slow = 0.3 if self.t_step < 0.6 else 1.0            # slow motion as it slips out of his hand
@@ -447,8 +489,9 @@ class OrderingScene(arcade.View):
             self.emit("sparkle", c["x"], c["y"] - COIN_SIZE / 2, 12)
             self.play("clink", 0.6 * 0.6 ** (self.bounces - 1))
             self.shake = max(self.shake, 6.0)
-            if self.first_bounce is None:                   # the restaurant goes quiet
+            if self.first_bounce is None:                   # CLANG: the restaurant goes quiet and looks
                 self.first_bounce = self.t_step
+                self.alert_t, self.clang_x = self.t, c["x"]
                 self.play("coin", 0.9)
                 self.stop("crowd")
         settled = self.first_bounce is not None and self.t_step - self.first_bounce >= 6.0
@@ -689,19 +732,22 @@ class OrderingScene(arcade.View):
             ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(30, 36, 60, 250), bottom=(14, 18, 32, 250),
                           border=(255, 255, 255, 50), border_w=2)
 
-        # sidebar: logo and categories on the kiosk, till details on the counter screen
+        # sidebar: logo and the section tabs; the open section is highlighted
         side = (238, 236, 232) if kiosk else (22, 26, 44)
         arcade.draw_lbwh_rectangle_filled(p.left + 12, p.bottom + 12, 196, p.height - 24, side)
         self._text("logo", "M", p.left + 110, p.top - 90, ui.GOLD, 84, bold=True)
-        labels = ["Home", "Meals", "Sides", "Drinks", "Desserts"] if kiosk else ["Till 1", "Eat-in", "Staff: Xue Xian"]
-        for i, label in enumerate(labels):
-            y = p.top - 210 - i * 64
-            if kiosk and label == "Meals":
-                arcade.draw_lbwh_rectangle_filled(p.left + 12, y - 26, 8, 52, ui.GOLD)
-            self._text("side" + label, label, p.left + 40, y, ink if kiosk else ui.MUTED, 19, bold=label == "Meals",
-                       anchor_x="left")
+        for name, r in self.tabs.items():
+            open_ = name == self.section
+            if open_:
+                arcade.draw_lbwh_rectangle_filled(r.left, r.bottom, r.width, r.height,
+                                                  (255, 255, 255) if kiosk else (44, 52, 84))
+                arcade.draw_lbwh_rectangle_filled(r.left, r.bottom, 8, r.height, ui.GOLD)
+            self._text(f"tab{name}{open_}", name, r.left + 30, r.y, ink if kiosk or open_ else ui.MUTED, 20,
+                       bold=open_, anchor_x="left")             # key includes open_: bold is fixed per Text
+        if not kiosk:
+            self._text("till", "Till 1  -  Xue Xian", p.left + 110, p.bottom + 40, ui.MUTED, 14)
 
-        self._text("title", "What would you like today?" if kiosk else "Customer Screen",
+        self._text("title", self.section if kiosk else f"Customer Screen  -  {self.section}",
                    p.left + 240, p.top - 55, ink, 30, bold=True, anchor_x="left")
         arcade.draw_lbwh_rectangle_filled(p.left + 240, p.top - 92, 120, 6, accent)
 
@@ -736,25 +782,18 @@ class OrderingScene(arcade.View):
         if not self.cart:
             self._text("empty", "Tap food to add it", x, p.top - 125, ui.MUTED if not kiosk else (150, 150, 160), 19,
                        anchor_x="left")
-        for i, (item, n) in enumerate(self.cart.items()):
-            y = p.top - 125 - i * 50
-            self._text(f"row{i}", f"{n} x {item}", x, y, ink, 18, anchor_x="left")
-            self._text(f"rowp{i}", rm(PRICE[item] * n), right, y, ink, 18, anchor_x="right")
+        for i, (item, n) in enumerate(self.cart.items()):           # up to 9 lines fit above the total
+            y = p.top - 125 - i * CART_ROW
+            self._text(f"row{i}", f"{n} x {item}", x, y, ink, 16, anchor_x="left")
+            self._text(f"rowp{i}", rm(PRICE[item] * n), right, y, ink, 16, anchor_x="right")
         arcade.draw_line(x, 440, right, 440, (200, 200, 210) if kiosk else (255, 255, 255, 60), 2)
         self._text("total_l", "Total", x, 400, ink, 24, bold=True, anchor_x="left")
         self._text("total", rm(cart_total(self.cart)), right, 400, ink, 24, bold=True, anchor_x="right")
 
-        ready = bool(self.cart)
-        b = self.confirm
-        top, bot = ((255, 214, 90, 255), (240, 180, 20, 255)) if kiosk else ((255, 96, 72, 255), (214, 36, 28, 255))
-        if not ready:
-            top, bot = (150, 154, 168, 255), (110, 114, 130, 255)
-        ui.draw_pill(b.x, b.y, b.width, b.height, top, bot, border=(255, 255, 255, 120), border_w=2)
-        self._text("btn", "PAY" if kiosk else "CONFIRM", b.x, b.y + 2, INK if kiosk and ready else ui.WHITE, 26, bold=True)
-        b = self.start_over
-        ui.draw_pill(b.x, b.y, b.width, b.height, (255, 255, 255, 30) if not kiosk else (255, 255, 255, 255),
-                     (255, 255, 255, 10) if not kiosk else (240, 240, 240, 255), border=(160, 164, 180, 255), border_w=2)
-        self._text("start_over", "Start Over", b.x, b.y + 1, ink, 19)
+        # Pay Now greys out until something is in the cart
+        grey = arcade.types.Color(110, 110, 110, 170)
+        arcade.draw_texture_rect(self.btn["pay"], self.confirm, color=arcade.color.WHITE if self.cart else grey)
+        arcade.draw_texture_rect(self.btn["restart"], self.start_over)
 
         for x, y, t0 in self.ripples:                                  # tap rings
             f = (self.t - t0) / 0.3
@@ -767,13 +806,35 @@ class OrderingScene(arcade.View):
                 arcade.draw_circle_filled(x0 + (x1 - x0) * e, y0 + (y1 - y0) * e + math.sin(f * math.pi) * 60,
                                           11, ui.GOLD)
         if self.paying is not None:
-            self._draw_receipt()
+            self._draw_payment(kiosk)
+            if self.pay_stage() == "approved":
+                self._draw_receipt()
         self.camera.zoom = 1.0
         self.camera.use()
 
+    def _draw_payment(self, kiosk):
+        """Over the menu: a spinning "processing" ring, then a green tick that pops in with a ring burst."""
+        e, (cx, cy) = self.t - self.paying, PAY_ICON
+        arcade.draw_lbwh_rectangle_filled(580, 220, 600, 560, (255, 255, 255, 235) if kiosk else (20, 24, 40, 240))
+        ink = INK if kiosk else ui.WHITE
+        if e < PAY_PROCESS:
+            a = e * 420
+            arcade.draw_arc_outline(cx, cy, 150, 150, (200, 205, 215), 0, 360, 10)
+            arcade.draw_arc_outline(cx, cy, 150, 150, ui.GOLD, a, a + 100, 12)
+            self._text("pay_msg", "Processing payment...", cx, cy - 130, ink, 24, bold=True)
+            return
+        f = (e - PAY_PROCESS) / 0.25
+        k = ui.ease_out(f) * (1 + 0.15 * math.sin(min(1.0, f) * math.pi))     # pops in, overshoots a little
+        arcade.draw_circle_filled(cx, cy, 75 * k, (46, 180, 90))
+        arcade.draw_line_strip([(cx - 35 * k, cy), (cx - 8 * k, cy - 28 * k), (cx + 38 * k, cy + 26 * k)], ui.WHITE, 12)
+        ring = (e - PAY_PROCESS) / 0.5
+        if ring < 1:
+            arcade.draw_circle_outline(cx, cy, 75 + 120 * ring, (46, 180, 90, int(255 * (1 - ring))), 6)
+        self._text("pay_ok", "Payment approved", cx, cy - 130, ink, 26, bold=True)
+
     def _draw_receipt(self):
         """Receipt strip sliding down out of the kiosk under the Pay button."""
-        f = ui.ease_out((self.t - self.paying) / 0.6)
+        f = ui.ease_out((self.t - self.paying - PAY_PROCESS) / 0.6)
         b = self.confirm
         top, h = b.bottom - 6, 250 * f
         arcade.draw_lbwh_rectangle_filled(b.left + 20, top - h, b.width - 40, h, (255, 255, 252))
@@ -813,7 +874,23 @@ class OrderingScene(arcade.View):
         w = COIN_SIZE if rolling else COIN_SIZE * max(0.15, abs(math.cos(c["t"] * 14)))   # spins in the air
         arcade.draw_texture_rect(self.coin_tex, self._screen(arcade.rect.XYWH(c["x"], c["y"], w, COIN_SIZE)),
                                  angle=c["angle"])
+        if self.alert_t is not None:
+            self._draw_attention(self.t - self.alert_t)
         self._text("coin_hint", "Click the coin to catch it!", SCREEN_WIDTH / 2, 960, ui.GOLD, 26, bold=True)
+
+    def _draw_attention(self, age):
+        """After the coin clangs: a comic CLANG! where it hit, and "!" bouncing over Jayvee and Xue Xian."""
+        if age < 0.9:
+            k = min(1.0, age / 0.12) * 1.2 - 0.2 * min(1.0, max(0.0, age - 0.12) / 0.1)   # pops to 1.2, settles at 1
+            self.clang_txt.font_size = 60 * max(0.1, k)
+            self.clang_txt.x, self.clang_txt.y = self.clang_x, FLOOR_Y + 140
+            self.clang_txt.color = (*ui.GOLD, int(255 * min(1.0, (0.9 - age) / 0.3)))
+            self.clang_txt.draw()
+        hop = abs(math.sin(age * 9)) * 18 * math.exp(-age * 1.5)
+        for who in ("Jayvee", "Xue Xian"):
+            r = self._screen(self.cast_rect(who))
+            arcade.draw_circle_filled(r.x, r.top + 45 + hop, 34, ui.RED)
+            self._text("alert" + who, "!", r.x, r.top + 47 + hop, ui.WHITE, 40, bold=True)
 
     def _draw_stamp(self):
         """ORDER 067 slams down from three times its size and stays, tilted like a rubber stamp."""

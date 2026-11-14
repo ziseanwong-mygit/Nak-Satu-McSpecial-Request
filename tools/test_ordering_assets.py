@@ -58,6 +58,39 @@ def test_coin():
     cut_out("order_coin.png")
 
 
+FOOD = ["bigmac", "qp", "wrap", "nuggets", "fries", "coke", "sprite", "fanta", "flurry"]
+
+
+def test_food():
+    for f in FOOD:
+        cut_out(f"order_food_{f}.png")
+
+
+def test_food_is_one_piece():
+    """Neighbouring items on the kiosk photo (reward ring, McFlurry, other glasses) must not survive the cut."""
+    import cv2
+    import numpy as np
+    for f in FOOD:
+        a = np.asarray(Image.open(os.path.join(IMG, f"order_food_{f}.png")).getchannel("A"))
+        n = cv2.connectedComponents((a > 128).astype(np.uint8), connectivity=8)[0]
+        assert n == 2, f"order_food_{f}.png has {n - 1} separate pieces"
+
+
+def test_hidden_glass_is_rebuilt():
+    """The Coke glass hides the bottom of the Sprite and Fanta glasses in the photo; that part must be filled
+    in (mirrored from the glass's other half), not left as a notch. Boxes are in each picture's own pixels."""
+    for name, box in (("sprite", (33, 50, 51, 92)), ("sprite", (5, 5, 15, 30)), ("fanta", (9, 50, 22, 80))):
+        a = Image.open(os.path.join(IMG, f"order_food_{name}.png")).getchannel("A").crop(box)
+        mean = sum(a.getdata()) / (a.width * a.height)
+        assert mean > 200, f"order_food_{name}.png: hidden part is only {mean:.0f}/255 opaque"
+
+
+def test_buttons():
+    for b in ("pay", "restart"):
+        im = cut_out(f"order_btn_{b}.png")
+        assert im.width > 2 * im.height, f"order_btn_{b}.png is {im.size}, expected a wide button"
+
+
 
 
 def test_sounds():
