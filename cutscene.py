@@ -31,19 +31,20 @@ INK = (34, 38, 56)
 SPEAKER_COLORS = {"Sean": ((78, 124, 235), (40, 74, 176)), "Jayvee": ((255, 142, 52), (214, 92, 20))}
 
 # (speaker, line, reaction); the last line is followed by the Yes / No choice.
-# reaction = number of assets/images/reaction8_<n>.png (1-3 are Sean's poses, 4-8 are Jayvee's)
+# reaction = number of assets/images/reaction8_<n>.png (4-8 are Jayvee's) or, for Sean, 10+n = assets/images/seannew<n>.png (n = 1-6)
 SCRIPT = [
-    ("Sean", "Phew, that class dragged on forever. I'm starving!", 2),
+    ("Sean", "Phew, that class dragged on forever. I'm starving!", 13),
     ("Jayvee", "Same here. Hey, look - there's a McDonald's right across the plaza.", 7),
-    ("Sean", "Ooh, nice. A burger and fries sounds perfect right now.", 1),
+    ("Sean", "Ooh, nice. A burger and fries sounds perfect right now.", 16),
     ("Jayvee", "Heh... loser pays for the winner's meal. Race you to the counter?", 5),
-    ("Sean", "You're on! But I'm picking the table.", 3),
+    ("Sean", "You're on! But I'm picking the table.", 14),
     ("Jayvee", "So, Sean... are we really going to eat at McDonald's?", 8),
 ]
-IDLE_REACTION = {"Sean": 1, "Jayvee": 5}       # pose shown before a character has spoken
+IDLE_REACTION = {"Sean": 11, "Jayvee": 5}       # pose shown before a character has spoken
 # per-reaction motion while it is the speaker's pose: (kind, strength)
-REACTION_FX = {2: ("tremble", 5), 3: ("shake", 9), 4: ("sway", 4), 6: ("shake", 11), 7: ("sway", 5),
-               1: ("bounce", 12), 5: ("bounce", 6), 8: ("bounce", 4)}
+REACTION_FX = {13: ("tremble", 5), 14: ("shake", 9), 16: ("shake", 6), 11: ("bounce", 12), 12: ("tremble", 6), 15: ("shake", 9), 4: ("sway", 4), 6: ("shake", 11), 7: ("sway", 5),
+               5: ("bounce", 6), 8: ("bounce", 4)}
+SEAN_SCALE = 1.7                               # seannew PNGs are 500x500 (character ~450 tall)
 REACTION_SCALE = 2.0                           # reaction PNGs are 252x380; enlarged to portrait size
 CHOICES = ["HELL YEAH", "HELL NO"]
 
@@ -66,10 +67,12 @@ def _background() -> arcade.Texture:
 def _load_reactions() -> dict:
     """Reaction poses: number -> (texture, drawn width, drawn height), trimmed to the character."""
     out = {}
-    for n in range(1, 9):
-        img = Image.open(os.path.join(IMAGE_DIR, f"reaction8_{n}.png")).convert("RGBA")
+    names = {n: (f"reaction8_{n}", REACTION_SCALE) for n in range(4, 9)}
+    names.update({10 + n: (f"seannew{n}", SEAN_SCALE) for n in range(1, 7)})
+    for n, (name, scale) in names.items():
+        img = Image.open(os.path.join(IMAGE_DIR, f"{name}.png")).convert("RGBA")
         img = img.crop(img.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
-        w, h = round(img.width * REACTION_SCALE), round(img.height * REACTION_SCALE)
+        w, h = round(img.width * scale), round(img.height * scale)
         out[n] = (arcade.Texture(img.resize((w, h), Image.LANCZOS)), w, h)
     return out
 

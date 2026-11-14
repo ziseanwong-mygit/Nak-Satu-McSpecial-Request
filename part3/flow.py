@@ -16,7 +16,7 @@ LAST_SCENE = max(C.SCENE_TITLES)
 
 
 class Flow:
-    def __init__(self, window, demo=False, overlay=False, debug_audio=False, handoff_factory=None, presenter=False):
+    def __init__(self, window, demo=False, overlay=False, debug_audio=False, handoff_factory=None, presenter=False, prologue_next=None):
         self.window = window
         self.demo = demo                           # the self-playing bot (recordings, tests)
         self.presenter = presenter                 # live-demo keys (F8): jump to scenes, safe mode, forced fail
@@ -29,6 +29,7 @@ class Flow:
         self.transitions = Transitions()
         self.transitions.on_slam = self._slam_sound
         self.handoff_factory = handoff_factory    # () -> arcade.View ; group integration plugs DiningView here
+        self.prologue_next = prologue_next        # () -> arcade.View ; shown when S0 (The Menu) finishes, instead of S1
         self.current = 0
         self.finished = False                      # set when hand-off happened (recorder stops on this)
         self._ov = {}
@@ -137,6 +138,10 @@ class Flow:
         """Scene n finished: record stars/hype, move to the next scene (or hand off after S6)."""
         S.set_stars(n, stars)
         S.add_hype(hype)
+        if n == 0 and self.prologue_next:
+            dur = C.DEMO_TRANSITION_TIME if self.demo else None
+            self._transition("fade", lambda: self.window.show_view(self.prologue_next()), dur)
+            return
         self.goto(n + 1)
 
     def fail(self, n, reason="Oops."):

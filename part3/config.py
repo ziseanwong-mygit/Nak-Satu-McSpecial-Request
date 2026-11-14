@@ -61,6 +61,7 @@ SPEAKERS = {
     "Jayvee":    dict(fill=(255, 226, 190), edge=(90, 50, 20),  name=(220, 120, 20), pitch=170, wave="tri"),
     "Xue Xian":  dict(fill=(255, 214, 232), edge=(100, 30, 70), name=(220, 60, 130), pitch=340, wave="sq"),
     "Joshua":    dict(fill=(226, 226, 232), edge=(40, 40, 50),  name=(90, 90, 110),  pitch=120, wave="tri"),
+    "Mr Beast":  dict(fill=(255, 228, 120), edge=(120, 40, 20), name=(230, 60, 40),  pitch=260, wave="sq"),
     "Boss":      dict(fill=(255, 205, 205), edge=(100, 20, 20), name=(200, 30, 30),  pitch=100, wave="sq"),
 }
 SPEAKER_DEFAULT = "Narrator"
@@ -1336,3 +1337,49 @@ S3_HANDLE_ANGLE = 38
 S3_HANDLE_ROD = 70
 S3_HANDLE_GRIP = 78
 S3_HANDLE_GRAB = 34
+
+
+# ---- S0 The Menu (prologue, before the ordering scene): find the menu on the wall, decide, order ----
+SCENE_TITLES[0] = "S0  The Menu"
+S0_CAST_SCALE = 0.68
+S0_XUE_X, S0_XUE_FEET, S0_XUE_SCALE = 1060, 280, 0.5   # Xue Xian stands BEHIND the counter (the counter is drawn over her hips)
+S0_COUNTER_MASK = [(40, 686), (780, 626), (1394, 556), (1394, 1080), (40, 1080)]   # counter top back edge + front, in bg image px (top-left origin)
+S0_ENTER_X = (W + 300, W + 680)                  # Jayvee, Sean start off screen right
+S0_SEARCH_X = (1340, 1660)                       # where they stop to look around
+S0_READ_X = (780, 1130)                          # under the menu board
+S0_ORDER_X = (900, 1230)                         # in front of the till
+S0_WALK_IN_S = (3.0, 3.5)
+S0_WALK_S = 1.9
+S0_START_DELAY = 0.7
+S0_HINT_S = 16.0                                 # seconds of searching before Xue Xian points at the board
+S0_BOARD = (345, 760, 600, 360)                  # the menu board on the wall (cx, cy, w, h), world px = screen px (static camera)
+# decoys: id -> (cx, cy, w, h). Checked in this order; the menu board is checked first of all.
+S0_DECOYS = {
+    "xue": (1060, 520, 190, 330),
+    "tv": (1212, 768, 240, 140),
+    "sign": (1691, 630, 130, 150),
+    "kiosk": (1812, 514, 100, 230),
+    "machine": (1422, 578, 130, 110),
+    "window": (900, 640, 330, 220),
+}
+# hidden easter egg: click the far-left end of the counter -> Mr Beast appears and sets a SPACE-mash challenge
+S0_HYPE_ZONE = (1320, 430, 130, 210)          # click zone at the RIGHT end of the counter (cx, cy, w, h), y up
+S0_HYPE_HOST_X = 1290                         # Mr Beast pops up behind the counter's right end
+S0_HYPE_NEED, S0_HYPE_TIME, S0_HYPE_REWARD = 10, 25.0, 6   # burgers to eat, seconds, hype bonus for winning
+# mukbang stage: bg_dining2 + fg_table (same table as S6 / the finale), Jayvee + Sean seated, Mr Beast beside them
+S0_MUK_CAST = (("jayvee", 560, 60, 0.67), ("sean", 940, 50, 0.67))   # (character, x, bottom y, scale) - legs hidden by the table
+S0_MUK_BEAST = (1560, 40, 0.97)               # mrbeast-removebg-preview.png: centre x, bottom y, scale (433x577 art)
+S0_MUK_TABLE_TOP, S0_MUK_FG_CROP = 250, 260
+S0_MUK_BURGER = (330, 100, 0.30)              # first burger x, column step x, scale (big_mac art is 420x391)
+S0_MUK_ROWS = (150, 62)                       # bottom y of the back / front burger row (rows are staggered)
+S0_MUK_WARN_S, S0_MUK_WARN_VO = 5.0, "mrbeast5sec"   # "five seconds left" shout + clip
+S0_HYPE_PRESSES = 10                          # E presses needed per burger
+S0_MUK_BITE_S = 0.28                          # seconds a burger shows as "bitten" before it is gone
+S0_MUK_CASE = (960, 840)                      # where the $10,000 suitcase opens (centre)
+S0_PANEL = (960, 560, 1500, 800)                 # the menu panel when open (cx, cy, w, h)
+S0_OPEN_S = 0.55
+S0_PICK_CLOSE_DELAY = 0.6
+S0_BOT_PICKS = {"jayvee": 0, "sean": 1}          # demo bot choices (index into s0.items)
+S0_TICKET_POS = (1420, 690)
+S0_WAIT_S = 3.0
+S0_MUSIC = "mcd_dining_music"

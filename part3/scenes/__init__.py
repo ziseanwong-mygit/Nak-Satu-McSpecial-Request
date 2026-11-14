@@ -17,3 +17,5 @@ from .special import SpecialRequestScene
 from .finale import FinaleScene
 SCENES[4] = SpecialRequestScene                       # S4 Special Request (alpha)
 SCENES[7] = FinaleScene                               # Finale: Jayvee's bite + Joshua's verdict (alpha), then hand-off
+from .menu_pick import MenuScene
+SCENES[0] = MenuScene                                # S0 The Menu (prologue): find the menu, decide, order -> S1
