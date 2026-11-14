@@ -182,9 +182,8 @@ def test_hands_over_to_the_next_scene():
     assert isinstance(window.current_view, Next)
 
 
-def test_next_scene_is_seans_part():
-    from part3.entry import Part3Start
-    assert isinstance(OrderingScene().next_view(), Part3Start)
+def test_not_linked_to_the_next_scene_yet():
+    assert OrderingScene().next_view is None          # ends on its own end card until Sean's part is ready
 
 
 def test_standalone_launch_uses_the_groups_audio_driver():

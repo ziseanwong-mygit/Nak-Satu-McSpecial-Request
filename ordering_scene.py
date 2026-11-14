@@ -14,6 +14,7 @@ import math
 import os
 import random
 import sys
+from contextlib import contextmanager
 
 import pyglet
 
@@ -219,15 +220,10 @@ READER = (1030, 500)        # card reader centre
 STAMP_TILT = 8              # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
 
 
-def seans_scene():
-    """The next scene: Sean's part (finding a seat, then the kitchen), which later hands on to Jayvee's."""
-    from part3.entry import Part3Start      # imported here so this file still loads without part3
-    return Part3Start()
-
-
 class OrderingScene(arcade.View):
-    def __init__(self, next_view=seans_scene):
-        """next_view: makes the view shown when the order is done; None stays on an end card (self-check)."""
+    def __init__(self, next_view=None):
+        """next_view: makes the view shown when the order is done (the next scene, once it is ready);
+        None stays on the "Order placed!" end card."""
         super().__init__()
         self.next_view = next_view
         self.camera = arcade.Camera2D(
@@ -241,12 +237,10 @@ class OrderingScene(arcade.View):
         art.putalpha(mask)
         self.counter_front = arcade.Texture(art)            # only the counter, drawn again over Xue Xian
         self.view = list(ZOOM["out"])       # where the background camera looks: centre x, centre y, zoom
-        self.zoom_from = self.zoom_to = self.view
         self.at_kiosk = False
         self.poses = {}                                     # (prefix, pose) -> texture, loaded on first use
         self.pose = {who: c[2] for who, c in CAST.items()}  # current pose of each character
         self.cast_x = {who: c[0] for who, c in CAST.items()}
-        self.speaker = None
         self.walk_frames = [arcade.load_texture(os.path.join(GEN_CHARACTERS, f"sean_walk_{f}.png")) for f in "ab"]
         self.walking = False
 
@@ -278,17 +272,14 @@ class OrderingScene(arcade.View):
         # the Pay Now / Restart buttons on the right
         self.panel = arcade.rect.LBWH(360, 140, 1200, 800)
         self.tabs = {name: arcade.rect.LBWH(372, 700 - i * 70, 196, 60) for i, name in enumerate(SECTIONS)}
-        self.section = next(iter(SECTIONS))
-        self.tiles = self._layout_tiles()
         self.confirm = arcade.rect.XYWH(1360, 300, 320, 84)          # Pay Now picture is 451x118
         self.start_over = arcade.rect.XYWH(1360, 192, 200, 78)       # Restart picture is 450x175
         self.btn = {b: arcade.load_texture(os.path.join(IMAGE_DIR, f"order_btn_{b}.png")) for b in ("pay", "restart")}
         self.food = {item: arcade.load_texture(os.path.join(IMAGE_DIR, f"order_food_{f}.png"))
                      for item, f in FOOD_IMAGE.items()}
-        self.cart = {}
         self.till_total = 0.0       # what was keyed in on the till before it broke
         self.order_style = "pos"
-        self.tile_fx = None         # (item, time tapped, added?) drives the pop / shake
+        self._reset_order()
         self.txt = {}               # reusable arcade.Text objects, keyed by name
 
         self.choices = [arcade.rect.XYWH(SCREEN_WIDTH / 2 - 330, 560, 580, 112),
@@ -296,12 +287,7 @@ class OrderingScene(arcade.View):
         self.pick = 0
 
         self.coin_tex = arcade.load_texture(os.path.join(IMAGE_DIR, "order_coin.png"))
-        self.coin = new_coin()
-        self.caught = False
-        self.first_bounce = None    # step time of the coin's first bounce
-        self.bounces = 0
-        self.alert_t = None         # when the coin first clanged: everyone looks ("!") and CLANG! pops up
-        self.clang_x = 0.0
+        self._start_coin()
         self.clang_txt = arcade.Text("CLANG!", 0, 0, ui.GOLD, font_size=60, font_name=FONT_BOLD, bold=True,
                                      anchor_x="center", anchor_y="center", rotation=-10)
 
@@ -309,20 +295,7 @@ class OrderingScene(arcade.View):
         self.parts = []             # particles, in screen space
         self.shake = 0.0            # camera shake, px; decays on its own
         self.flash = 0.0            # white flash alpha; decays on its own
-        self.fired = set()          # one-off events already triggered in the current step
-        self.spawn = 0.0            # smoke owed this frame (fractional)
-        self.panel_t0 = 0.0         # when the order panel started zooming in
-        self.ripples = []           # (x, y, time) tap rings on the order screen
-        self.flyers = []            # (item, x0, y0, x1, y1, time): food pictures flying from a tile into the cart
-        self.shown_total = 0.0      # the total as displayed: rolls towards the real total like a till display
-        self.total_flash = 0.0      # seconds of gold flash left after the total changed
-        self.paying = None          # time the card was tapped on the kiosk; processing, approval, receipt follow
-        self.card_wait = False      # kiosk Pay pressed: waiting for the card to be dragged onto the reader
-        self.dragging = False
-        self.card = arcade.rect.XYWH(*CARD_HOME, 210, 132)
         self.reader = arcade.rect.XYWH(*READER, 170, 250)
-        self.card_back = None       # (x, y, time) the card springs home from after a miss
-        self.scare_t = None         # time of the tap on the kiosk's "Touch to start"
         self.dine, self.dine_t = None, None     # "in" / "out", and when it was picked
         self.dine_btns = [arcade.rect.XYWH(SCREEN_WIDTH / 2 - 250, 500, 400, 380),
                           arcade.rect.XYWH(SCREEN_WIDTH / 2 + 250, 500, 400, 380)]
@@ -425,17 +398,21 @@ class OrderingScene(arcade.View):
 
     def _start_order(self):
         self.order_style = self.step[1]
+        self._reset_order()
+
+    def _reset_order(self):
+        """A fresh order screen: first section, empty cart, nothing paid."""
         self.section = next(iter(SECTIONS))
         self.tiles = self._layout_tiles()
         self.cart = {}
-        self.tile_fx = None
-        self.panel_t0 = self.t
-        self.paying = None
-        self.card_wait = self.dragging = False
+        self.tile_fx = None             # (item, time tapped, added?) drives the pop / shake
+        self.panel_t0 = getattr(self, "t", 0.0)         # when the panel started popping up
+        self.paying = None              # when the card was tapped: processing, approval, receipt follow
+        self.card_wait = self.dragging = False          # waiting for the card to be dragged onto the reader
         self.card = arcade.rect.XYWH(*CARD_HOME, 210, 132)
-        self.card_back = None
-        self.ripples, self.flyers = [], []
-        self.shown_total, self.total_flash = 0.0, 0.0
+        self.card_back = None           # (x, y, time) the card springs home from after a miss
+        self.ripples, self.flyers = [], []              # tap rings; (item, x0, y0, x1, y1, time) flying food
+        self.shown_total, self.total_flash = 0.0, 0.0   # the total as displayed (rolls up), and its gold flash
 
     def _click_order(self, wx, wy):
         if self.card_wait:                              # only the card can be picked up now
@@ -448,11 +425,10 @@ class OrderingScene(arcade.View):
         if hit(self.confirm, wx, wy):
             if not self.cart:
                 return
+            self.play("click")
             if kiosk:
                 self.card_wait = True                   # now drag the card onto the reader
-                self.play("click")
             else:
-                self.play("click")
                 self.till_total = cart_total(self.cart)
                 self.next_step()
         elif hit(self.start_over, wx, wy):
@@ -817,7 +793,6 @@ class OrderingScene(arcade.View):
                                     (cx + sx * s, cy + sy * s * 0.35)], (230, 30, 30), 6)
 
     def _draw_particles(self):
-        ctx = self.window.ctx
         for q in self.parts:
             f = q["age"] / q["life"]
             if q["kind"] == "smoke":
@@ -825,16 +800,15 @@ class OrderingScene(arcade.View):
             elif q["kind"] == "confetti":
                 arcade.draw_rect_filled(arcade.rect.XYWH(q["x"], q["y"], q["size"], q["size"] * 0.5),
                                         (*q["color"], int(255 * (1 - f * f))), tilt_angle=q["spin"] + q["age"] * 360)
-        ctx.blend_func = ctx.SRC_ALPHA, ctx.ONE                          # sparks and sparkles glow (additive)
-        for q in self.parts:
-            if q["kind"] in ("spark", "sparkle"):
-                a = int(255 * (1 - q["age"] / q["life"]))
-                if q["kind"] == "spark":
-                    arcade.draw_line(q["x"], q["y"], q["x"] - q["vx"] * 0.03, q["y"] - q["vy"] * 0.03,
-                                     (*q["color"], a), 3)
-                arcade.draw_circle_filled(q["x"], q["y"], q["size"] * 2.2, (*q["color"], a // 4))
-                arcade.draw_circle_filled(q["x"], q["y"], q["size"], (*q["color"], a))
-        ctx.blend_func = ctx.BLEND_DEFAULT
+        with self._additive():                                           # sparks and sparkles glow
+            for q in self.parts:
+                if q["kind"] in ("spark", "sparkle"):
+                    a = int(255 * (1 - q["age"] / q["life"]))
+                    if q["kind"] == "spark":
+                        arcade.draw_line(q["x"], q["y"], q["x"] - q["vx"] * 0.03, q["y"] - q["vy"] * 0.03,
+                                         (*q["color"], a), 3)
+                    arcade.draw_circle_filled(q["x"], q["y"], q["size"] * 2.2, (*q["color"], a // 4))
+                    arcade.draw_circle_filled(q["x"], q["y"], q["size"], (*q["color"], a))
 
     def on_draw(self):
         self.clear()
@@ -855,9 +829,9 @@ class OrderingScene(arcade.View):
             draw()
         self._draw_particles()
         if self.flash > 0:
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (255, 255, 255, int(self.flash)))
+            self._fill((255, 255, 255, int(self.flash)))
         if self.fade > 0:
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (0, 0, 0, int(self.fade)))
+            self._fill((0, 0, 0, int(self.fade)))
         if self.done:
             self.end_txt.draw()
 
@@ -865,6 +839,34 @@ class OrderingScene(arcade.View):
         arcade.draw_texture_rect(self.bar, self.bar_rect)
         self.name_txt.draw()
         self.body_txt.draw()
+
+    def _fill(self, color):
+        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, color)
+
+    def _pop_in(self):
+        """Dims the scene and zooms the camera so a screen pops up from 20% to full size in 0.35 s."""
+        self._fill((6, 8, 18, 170))
+        self.camera.zoom = 0.2 + 0.8 * ui.ease_out((self.t - self.panel_t0) / 0.35)
+        self.camera.use()
+
+    def _pop_out(self):
+        self.camera.zoom = 1.0
+        self.camera.use()
+
+    @contextmanager
+    def _additive(self):
+        """Draws inside glow: colours add up (sparks, glows) instead of covering what is behind."""
+        ctx = self.window.ctx
+        ctx.blend_func = ctx.SRC_ALPHA, ctx.ONE
+        yield
+        ctx.blend_func = ctx.BLEND_DEFAULT
+
+    def _glitch(self, n, thinnest, thickest):
+        """n random coloured bars across the order panel."""
+        p = self.panel
+        for _ in range(n):
+            arcade.draw_lbwh_rectangle_filled(p.left, random.uniform(p.bottom, p.top), p.width,
+                                              random.uniform(thinnest, thickest), random.choice(GLITCH))
 
     def _text(self, key, text, x, y, color, size, bold=False, anchor_x="center"):
         """Draws text through one cached arcade.Text per key (making a new Text every frame is slow)."""
@@ -880,10 +882,7 @@ class OrderingScene(arcade.View):
         kiosk = self.order_style == "kiosk"
         ink = INK if kiosk else ui.WHITE
         accent = (200, 135, 0) if kiosk else ui.RED          # darker gold stays readable on white
-        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (6, 8, 18, 170))
-        # the screen pops up out of the zoom: the camera zooms the panel from 20% to full size in 0.35 s
-        self.camera.zoom = 0.2 + 0.8 * ui.ease_out((self.t - self.panel_t0) / 0.35)
-        self.camera.use()
+        self._pop_in()
         p = self.panel
         if kiosk:
             ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(255, 255, 255, 250), bottom=(244, 238, 228, 250))
@@ -948,7 +947,7 @@ class OrderingScene(arcade.View):
         arcade.draw_line(x, 440, right, 440, (200, 200, 210) if kiosk else (255, 255, 255, 60), 2)
         self._text("total_l", "Total", x, 400, ink, 24, bold=True, anchor_x="left")
         flash = self.total_flash > 0                                   # rolls up like a till display, gold as it lands
-        self._text("total", rm(self.shown_total), right, 400, ui.GOLD if flash else ink, 28 if flash else 24,
+        self._text("total", rm(self.shown_total), right, 400, ui.GOLD if flash else ink, 24,
                    bold=True, anchor_x="right")
 
         # Pay Now greys out until something is in the cart
@@ -974,8 +973,7 @@ class OrderingScene(arcade.View):
             self._draw_payment(kiosk)
             if self.pay_stage() == "approved":
                 self._draw_receipt()
-        self.camera.zoom = 1.0
-        self.camera.use()
+        self._pop_out()
 
     def _draw_payment(self, kiosk):
         """Over the menu: the card and reader (drag to pay), contactless waves while processing, then a green
@@ -1050,9 +1048,7 @@ class OrderingScene(arcade.View):
 
     def _draw_scare(self):
         """Asleep: a looping promo. Tapped: the screen powers on, glitches like the till did, then just loads."""
-        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (6, 8, 18, 170))
-        self.camera.zoom = 0.2 + 0.8 * ui.ease_out((self.t - self.panel_t0) / 0.35)
-        self.camera.use()
+        self._pop_in()
         p, stage = self.panel, self.scare_stage()
         if stage in (None, "power"):
             ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(24, 22, 30, 255), bottom=(10, 10, 14, 255))
@@ -1060,9 +1056,7 @@ class OrderingScene(arcade.View):
                 self._draw_promo()
             else:
                 self._draw_power_on()
-            self.camera.zoom = 1.0
-            self.camera.use()
-            return
+            return self._pop_out()
         ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(255, 255, 255, 250), bottom=(255, 236, 170, 250))
         if stage == "loading":
             a = (self.t - self.scare_t) * 420
@@ -1073,12 +1067,9 @@ class OrderingScene(arcade.View):
             self._text("scare_logo", "M", p.x, p.y + 150, ui.GOLD, 200, bold=True)
             self._text("scare_hungry", "Welcome!", p.x, p.y - 30, INK, 44, bold=True)
         if stage == "glitch":
-            for _ in range(10):
-                arcade.draw_lbwh_rectangle_filled(p.left, random.uniform(p.bottom, p.top), p.width,
-                                                  random.uniform(6, 40), random.choice(GLITCH))
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (220, 30, 20, random.randint(0, 60)))
-        self.camera.zoom = 1.0
-        self.camera.use()
+            self._glitch(10, 6, 40)
+            self._fill((220, 30, 20, random.randint(0, 60)))
+        self._pop_out()
 
     def _draw_promo(self):
         """Sleeping kiosk: food photos crossfading in a loop, "Touch to start" pulsing, a shine sweeping across."""
@@ -1109,18 +1100,14 @@ class OrderingScene(arcade.View):
         p = self.panel
         f = ui.ease_out((self.t - self.scare_t) / SCARE_POWER)
         h = max(4.0, p.height * f)
-        ctx = self.window.ctx
-        ctx.blend_func = ctx.SRC_ALPHA, ctx.ONE
-        for grow, a in ((60, 30), (30, 60), (12, 110)):            # glow, brightest nearest the line
-            arcade.draw_lbwh_rectangle_filled(p.left, p.y - h / 2 - grow, p.width, h + 2 * grow, (255, 240, 200, a))
-        ctx.blend_func = ctx.BLEND_DEFAULT
+        with self._additive():
+            for grow, a in ((60, 30), (30, 60), (12, 110)):        # glow, brightest nearest the line
+                arcade.draw_lbwh_rectangle_filled(p.left, p.y - h / 2 - grow, p.width, h + 2 * grow, (255, 240, 200, a))
         arcade.draw_lbwh_rectangle_filled(p.left, p.y - h / 2, p.width, h, (255, 255, 250))
 
     def _draw_dinein(self):
         """Eat In or Take Away: two cards; the picked one pops and gets a gold border."""
-        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (6, 8, 18, 170))
-        self.camera.zoom = 0.2 + 0.8 * ui.ease_out((self.t - self.panel_t0) / 0.35)
-        self.camera.use()
+        self._pop_in()
         p = self.panel
         ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(255, 255, 255, 250), bottom=(244, 238, 228, 250))
         self._text("dine_q", "Where will you eat today?", p.x, p.top - 80, INK, 40, bold=True)
@@ -1142,34 +1129,29 @@ class OrderingScene(arcade.View):
                 arcade.draw_lbwh_rectangle_filled(r.x - 75, r.y + 130, 150, 20, (176, 136, 90))
                 self._text("bag_m", "M", r.x, r.y + 60, ui.GOLD, 60, bold=True)
             self._text("dine" + choice, label, r.x, r.y - 110, INK, 32, bold=True)
-        self.camera.zoom = 1.0
-        self.camera.use()
+        self._pop_out()
 
     def _draw_malfunction(self):
         """The till's screen glitching, then red alarm light, failing lights and finally ERROR."""
         self._draw_order()
         t, p = self.t_step, self.panel
         if t < 4.0:
-            for _ in range(int(2 + t * 4)):
-                arcade.draw_lbwh_rectangle_filled(p.left, random.uniform(p.bottom, p.top), p.width,
-                                                  random.uniform(4, 26), random.choice(GLITCH))
+            self._glitch(int(2 + t * 4), 4, 26)
         else:
             arcade.draw_lbwh_rectangle_filled(p.left, p.bottom, p.width, p.height, (8, 8, 12, 235))
             self._text("error", "ERROR", p.x, p.y, (255, 50, 40), 120, bold=True)
         if t >= 1.5:
             a = int(35 + 35 * math.sin(t * 10))
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (220, 30, 20, a))
+            self._fill((220, 30, 20, a))
         if t >= 3.0:
-            arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (0, 0, 0, random.randint(0, 140)))
+            self._fill((0, 0, 0, random.randint(0, 140)))
 
     def _draw_coin(self):
         c = self.coin
-        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (0, 0, 0, 150))   # spotlight on it
-        ctx = self.window.ctx
-        ctx.blend_func = ctx.SRC_ALPHA, ctx.ONE
-        for radius, a in ((150, 10), (100, 16), (60, 24)):
-            arcade.draw_circle_filled(c["x"], c["y"], radius, (255, 200, 60, a))
-        ctx.blend_func = ctx.BLEND_DEFAULT
+        self._fill((0, 0, 0, 150))   # spotlight on it
+        with self._additive():
+            for radius, a in ((150, 10), (100, 16), (60, 24)):
+                arcade.draw_circle_filled(c["x"], c["y"], radius, (255, 200, 60, a))
         rolling = c["y"] <= FLOOR_Y and c["vy"] == 0
         w = COIN_SIZE if rolling else COIN_SIZE * max(0.15, abs(math.cos(c["t"] * 14)))   # spins in the air
         arcade.draw_texture_rect(self.coin_tex, self._screen(arcade.rect.XYWH(c["x"], c["y"], w, COIN_SIZE)),
@@ -1202,7 +1184,7 @@ class OrderingScene(arcade.View):
         self.stamp_txt.draw()
 
     def _draw_choice(self):
-        arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (6, 8, 18, 170))
+        self._fill((6, 8, 18, 170))
         self._text("ask", "Where to now?", SCREEN_WIDTH / 2, 775, ui.WHITE, 64, bold=True)
         self._text("ask_sub", "The till is broken. Pick another way to order.", SCREEN_WIDTH / 2, 688, ui.GOLD, 20)
         for i, (b, label) in enumerate(zip(self.choices, CHOICES)):
