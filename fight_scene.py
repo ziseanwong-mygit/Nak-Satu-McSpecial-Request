@@ -76,7 +76,7 @@ LANE_Y = (GROUND_Y + 125, GROUND_Y + 235, GROUND_Y + 365)        # tray centre: 
 HIT_X = SEAN_X + 150.0
 JAY_HIT_X = JAY_X - 130.0
 
-INTRO, PLAY, ULT, LOSE = range(4)
+INTRO, PLAY, INTERMISSION, ULT, LOSE = range(5)
 
 # items Jayvee throws: (image, scale, spin deg/s, heavy)
 ITEMS = (("soda_pixel", 1.05, 380.0, True), ("trash_burger", 0.62, -300.0, False), ("trash_bottle", 0.42, 520.0, False))
@@ -174,6 +174,7 @@ class FightView(arcade.View):
         # Danger telegraph state for heavy unblockable throws
         self.danger_telegraph = None
         # Option 5: Desperation, Lift QTE & Exhaust states
+        self.round = 1                 # Round 1 (Warmup / Fundamentals) vs Round 2 (Final Round / Climax)
         self.jay_heavy_hits = 0        # Count of reflected heavy sodas that hit Jayvee (0 to 3)
         self.jay_exhaust = 0.0         # > 0 while Jayvee is in dizzy exhaust window
         self.lift_qte = None           # None or {"t": float, "prog": float}
@@ -181,8 +182,18 @@ class FightView(arcade.View):
         self.camera_zoom = 1.0
         self.cam_base = (W / 2, H / 2)
 
-        self.hints = [(["W", "S"], "Tray up / down"), (["F"], "Bash: parry red items"), (["Space"], "Super (meter full)")]
-        self.hint_txt = [arcade.Text(c, 0, 0, ui.MUTED, font_size=22, font_name=FONT, anchor_y="center")
+        self.mouse_x = W / 2
+        self.mouse_y = H / 2
+        self.mouse_visible = False
+
+        self.hints = [
+            (["W"], "High"),
+            (["D"], "Mid"),
+            (["S"], "Low"),
+            (["F"], "Bash / Pummel"),
+            (["Space"], "Super")
+        ]
+        self.hint_txt = [arcade.Text(c, 0, 0, ui.MUTED, font_size=20, font_name=FONT, anchor_y="center")
                          for _, c in self.hints]
 
     # ------------------------------------------------------------------ setup helpers
@@ -214,12 +225,53 @@ class FightView(arcade.View):
     # ------------------------------------------------------------------ view hooks
     def on_show_view(self):
         self.fade = 255.0
+        if self.window:
+            self.window.set_mouse_visible(False)
         if self.music is None:
             self.music = self.sfx.loop("phonk_menu", 0.22)
 
     def on_hide_view(self):
+        if self.window:
+            self.window.set_mouse_visible(True)
         Sfx.stop(self.music)
         self.music = None
+
+    def on_mouse_motion(self, x: int, y: int, dx: int, dy: int):
+        self.mouse_x = x
+        self.mouse_y = y
+        self.mouse_visible = True
+        if self.state == PLAY and self.sean_exhaust <= 0:
+            target = 2 if y > 420 else (0 if y < 300 else 1)
+            if target != self.lane and self.lane_cd <= 0:
+                self.lane = target
+                self.lane_cd = LANE_COOLDOWN
+
+    def on_mouse_press(self, x: int, y: int, button: int, modifiers: int):
+        self.mouse_x = x
+        self.mouse_y = y
+        self.mouse_visible = True
+        if self.lift_qte is not None:
+            if button == arcade.MOUSE_BUTTON_LEFT:
+                self.lift_qte["prog"] = min(1.0, self.lift_qte["prog"] + LIFT_TAP_GAIN)
+                self.sfx.play("click", 0.6)
+                self.fx.burst(SEAN_X + 60, GROUND_Y + 110 + self.lift_qte["prog"] * 160, 4,
+                              [(255, 230, 120), (255, 255, 255)], speed=(40, 140))
+                if self.lift_qte["prog"] >= 1.0:
+                    self._start_ultimate()
+            return
+
+        if self.state != PLAY or self.sean_exhaust > 0:
+            return
+        if button == arcade.MOUSE_BUTTON_LEFT:
+            if self.jay_exhaust > 0 and self.lift_qte is None:
+                self._pummel_jayvee()
+            else:
+                self._bash()
+        elif button == arcade.MOUSE_BUTTON_RIGHT and self.ready:
+            if self.jay_exhaust > 0:
+                self._start_lift_qte()
+            else:
+                self._punish_unsafe_super()
 
     def on_key_press(self, symbol: int, modifiers: int):
         if symbol == arcade.key.F11:
@@ -242,12 +294,17 @@ class FightView(arcade.View):
 
         if self.state != PLAY or self.sean_exhaust > 0:
             return
-        if symbol in (arcade.key.W, arcade.key.UP, arcade.key.S, arcade.key.DOWN):
-            step = 1 if symbol in (arcade.key.W, arcade.key.UP) else -1
-            new = max(0, min(2, self.lane + step))
-            if new != self.lane and self.lane_cd <= 0:
-                self.lane = new
-                self.lane_cd = LANE_COOLDOWN
+        target_lane = None
+        if symbol in (arcade.key.W, arcade.key.UP):
+            target_lane = 2
+        elif symbol in (arcade.key.D, arcade.key.RIGHT):
+            target_lane = 1
+        elif symbol in (arcade.key.S, arcade.key.DOWN):
+            target_lane = 0
+
+        if target_lane is not None and target_lane != self.lane and self.lane_cd <= 0:
+            self.lane = target_lane
+            self.lane_cd = LANE_COOLDOWN
         elif symbol == arcade.key.F:
             if self.jay_exhaust > 0 and self.lift_qte is None:
                 self._pummel_jayvee()
@@ -405,6 +462,19 @@ class FightView(arcade.View):
             if self.danger_telegraph and self.danger_telegraph.get("lane") == item.get("lane"):
                 self.danger_telegraph = None
 
+    def _win_round_1(self):
+        self.state = INTERMISSION
+        self.state_t = 0.0
+        self.items.clear()
+        self.throw_phase = None
+        self.pending = None
+        self.danger_telegraph = None
+        self.pummel_t = 0.0
+        self.pummel_cd = 0.0
+        self.jay_hurt = 1.4
+        self.shake, self.shake_amp = 0.28, 10
+        self.sfx.play("s4_ko", 0.9)
+
     def _lose(self, kind: str):
         self.state = LOSE
         self.state_t = 0.0
@@ -527,6 +597,8 @@ class FightView(arcade.View):
                 self.state_t = 0.0
         elif self.state == PLAY:
             self._update_play(dt)
+        elif self.state == INTERMISSION:
+            self._update_intermission(dt)
         elif self.state == ULT:
             self._update_ult(dt)
         elif self.state == LOSE:
@@ -538,6 +610,28 @@ class FightView(arcade.View):
             if self.fade >= 255.0:
                 from result_scene import WinView, FightOverView
                 self.window.show_view(WinView() if self.leaving == "win" else FightOverView(self.leaving, self.handicap))
+
+    def _update_intermission(self, dt: float):
+        if self.state_t >= 1.3 and self.state_t - dt < 1.3:
+            # Jayvee stands back up enraged!
+            self.jay_hurt = 0.0
+            self.sfx.play("s4_hit", 0.7)
+            self.sfx.play("s4_whiff", 0.85)
+            # Angry steam particles burst from Jayvee
+            self.fx.burst(JAY_X - 15, GROUND_Y + 460, 16,
+                          [(240, 240, 255), (200, 200, 220), (255, 255, 255)],
+                          speed=(30, 140), gravity=-80, life=(0.4, 0.8))
+
+        if self.state_t >= 1.6 and self.state_t - dt < 1.6:
+            self.sfx.play("s4_round", 0.9)
+
+        if self.state_t >= 2.8:
+            self.round = 2
+            self.state = PLAY
+            self.state_t = 0.0
+            self.jay_hp = 100.0
+            self.time_left = FIGHT_SECONDS
+            self.throw_timer = 0.7
 
     def _update_play(self, dt: float):
         self.time_left -= dt
@@ -630,7 +724,7 @@ class FightView(arcade.View):
         if self.pending:
             self.pending[0] -= dt
             pending_spec = self.pending[1]
-            if pending_spec[0][3] and self.pending[0] <= WIND_UP_HEAVY and not self.danger_telegraph:
+            if self.round >= 2 and pending_spec[0][3] and self.pending[0] <= WIND_UP_HEAVY and not self.danger_telegraph:
                 self.danger_telegraph = {"lane": pending_spec[1], "t": self.pending[0], "dur": WIND_UP_HEAVY}
                 self.sfx.play("s4_qte", 0.8)
             if self.pending[0] <= 0:
@@ -659,7 +753,7 @@ class FightView(arcade.View):
             item_choice = random.choice(ITEMS)
 
             trick = None
-            if progress >= TRICK_FROM and random.random() < TRICK_CHANCE:
+            if self.round >= 2 and progress >= TRICK_FROM and random.random() < TRICK_CHANCE:
                 if random.random() < 0.5:
                     adj = [1] if lane in (0, 2) else [0, 2]
                     trick = {"type": "curve", "start_lane": lane, "target_lane": random.choice(adj)}
@@ -669,14 +763,17 @@ class FightView(arcade.View):
             spec = (item_choice, lane, trick)
             is_heavy = item_choice[3]
             wind_dur = WIND_UP_HEAVY if is_heavy else WIND_UP
-            if progress >= DOUBLE_FROM and random.random() < DOUBLE_CHANCE:
+            if self.round >= 2 and progress >= DOUBLE_FROM and random.random() < DOUBLE_CHANCE:
                 other = random.choice([l for l in range(3) if l != lane])
                 self.pending = [wind_dur + DOUBLE_DELAY, (random.choice(ITEMS), other, None)]
             self.throw_phase = ("wind", wind_dur, spec)
             self.throw_timer = lerp(THROW_GAP_START, THROW_GAP_END, progress)
             if is_heavy:
-                self.danger_telegraph = {"lane": lane, "t": wind_dur, "dur": wind_dur}
-                self.sfx.play("s4_qte", 0.85)
+                if self.round >= 2:
+                    self.danger_telegraph = {"lane": lane, "t": wind_dur, "dur": wind_dur}
+                    self.sfx.play("s4_qte", 0.85)
+                else:
+                    self.sfx.play("s4_throw", 0.7)
             else:
                 self.sfx.play("s4_throw", 0.55)
 
@@ -767,14 +864,20 @@ class FightView(arcade.View):
                     continue
             else:      # reflected, flying back at Jayvee
                 if it["x"] >= JAY_HIT_X:
-                    self.jay_hp = max(JAY_FLOOR, self.jay_hp - JAY_REFLECT_DAMAGE)
+                    floor_hp = 0.0 if self.round == 1 else JAY_FLOOR
+                    self.jay_hp = max(floor_hp, self.jay_hp - JAY_REFLECT_DAMAGE)
                     self.jay_hurt = 0.35
                     self.splashes.append([it["x"], it["y"], 0.0, 0.9])
                     self._hit_sound(it, 0.6)
                     self.shake, self.shake_amp = 0.12, 5
 
-                    # Option A + B: 3 Reflected Heavy Sodas trigger Jayvee Exhaust
-                    if it.get("heavy") and self.jay_exhaust <= 0 and self.lift_qte is None:
+                    # In Round 1, depleting Jayvee's HP wins Round 1!
+                    if self.round == 1 and self.jay_hp <= 0:
+                        self._win_round_1()
+                        continue
+
+                    # Option A + B: 3 Reflected Heavy Sodas trigger Jayvee Exhaust (Round 2+)
+                    if self.round >= 2 and it.get("heavy") and self.jay_exhaust <= 0 and self.lift_qte is None:
                         self.jay_heavy_hits = min(3, self.jay_heavy_hits + 1)
                         self.fx.burst(JAY_HIT_X, it["y"], 20,
                                       [(255, 60, 40), (255, 220, 80), (255, 255, 255)], speed=(100, 360))
@@ -880,11 +983,14 @@ class FightView(arcade.View):
             arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (255, 255, 255, int(235 * min(1.0, self.flash))))
         if self.fade > 0:
             arcade.draw_lbwh_rectangle_filled(0, 0, W, H, (0, 0, 0, int(self.fade)))
+        self._draw_custom_cursor()
 
     # --- characters
     def _sean_pose(self):
         """-> (image, scale multiplier) for Sean's current pose."""
         k = self.k_tray
+        if self.state == INTERMISSION:
+            return self.s_tray[0], k
         if self.sean_exhaust > 0:
             if self.sean_hurt > 0:
                 return self.s_fight[3], 1.0
@@ -931,6 +1037,9 @@ class FightView(arcade.View):
             return self.j[5]
         if self.state == LOSE and self.jay_laugh > 0:
             return self.j[7]
+        if self.state == INTERMISSION:
+            # Knocked down on floor during early intermission, then rises up enraged!
+            return self.j[6] if self.state_t < 1.3 else (self.j[4] if self.state_t < 2.0 else self.j[0])
         if self.lift_qte is not None or self.jay_exhaust > 0:
             return self.j[4] if int(self.t * 5) % 2 == 0 else self.j[6]
         if self.jay_hurt > 0:
@@ -1122,34 +1231,38 @@ class FightView(arcade.View):
 
         # Jayvee Stun Gauge (symmetrical on right)
         jx = W - 232 - mw
-        arcade.draw_lbwh_rectangle_filled(jx - 3, my - 3, mw + 6, mh + 6, (10, 10, 20, 235))
-        arcade.draw_lbwh_rectangle_outline(jx - 3, my - 3, mw + 6, mh + 6, (255, 255, 255, 120), 2)
-        gap = 6
-        seg_w = (mw - 2 * gap) / 3
-        for i in range(3):
-            sx = jx + i * (seg_w + gap)
-            if i < self.jay_heavy_hits:
-                if self.jay_exhaust > 0:
-                    s_top, s_bot = ((255, 240, 160, 255), (255, 80, 40, 255)) if int(self.t * 8) % 2 == 0 \
-                        else ((255, 100, 60, 255), (200, 30, 30, 255))
+        if self.round >= 2:
+            arcade.draw_lbwh_rectangle_filled(jx - 3, my - 3, mw + 6, mh + 6, (10, 10, 20, 235))
+            arcade.draw_lbwh_rectangle_outline(jx - 3, my - 3, mw + 6, mh + 6, (255, 255, 255, 120), 2)
+            gap = 6
+            seg_w = (mw - 2 * gap) / 3
+            for i in range(3):
+                sx = jx + i * (seg_w + gap)
+                if i < self.jay_heavy_hits:
+                    if self.jay_exhaust > 0:
+                        s_top, s_bot = ((255, 240, 160, 255), (255, 80, 40, 255)) if int(self.t * 8) % 2 == 0 \
+                            else ((255, 100, 60, 255), (200, 30, 30, 255))
+                    else:
+                        s_top, s_bot = (255, 110, 80, 255), (210, 35, 30, 255)
+                    ui.draw_gradient(sx, my, seg_w, mh, s_top, s_bot)
                 else:
-                    s_top, s_bot = (255, 110, 80, 255), (210, 35, 30, 255)
-                ui.draw_gradient(sx, my, seg_w, mh, s_top, s_bot)
-            else:
-                arcade.draw_lbwh_rectangle_filled(sx, my, seg_w, mh, (32, 16, 22, 210))
-            arcade.draw_lbwh_rectangle_outline(sx, my, seg_w, mh, (255, 255, 255, 50), 1)
+                    arcade.draw_lbwh_rectangle_filled(sx, my, seg_w, mh, (32, 16, 22, 210))
+                arcade.draw_lbwh_rectangle_outline(sx, my, seg_w, mh, (255, 255, 255, 50), 1)
 
-        star_cx, star_cy = W - 196, H - 215
-        s_pts = [(star_cx, star_cy + 14), (star_cx + 4, star_cy + 4), (star_cx + 14, star_cy),
-                 (star_cx + 4, star_cy - 4), (star_cx, star_cy - 14), (star_cx - 4, star_cy - 4),
-                 (star_cx - 14, star_cy), (star_cx - 4, star_cy + 4)]
-        arcade.draw_polygon_filled(s_pts, (255, 90, 80, 255))
-        arcade.draw_polygon_outline(s_pts, (255, 220, 200, 200), 1.5)
+            star_cx, star_cy = W - 196, H - 215
+            s_pts = [(star_cx, star_cy + 14), (star_cx + 4, star_cy + 4), (star_cx + 14, star_cy),
+                     (star_cx + 4, star_cy - 4), (star_cx, star_cy - 14), (star_cx - 4, star_cy - 4),
+                     (star_cx - 14, star_cy), (star_cx - 4, star_cy + 4)]
+            arcade.draw_polygon_filled(s_pts, (255, 90, 80, 255))
+            arcade.draw_polygon_outline(s_pts, (255, 220, 200, 200), 1.5)
 
-        tx = self.stun_lbl.x - self.stun_lbl.content_width
-        ui.draw_panel(tx - 14, self.stun_lbl.y - 21, self.stun_lbl.content_width + 28, 42, radius=21,
-                      top=(10, 12, 24, 215), bottom=(10, 12, 24, 215), shadow=False, pad=2)
-        self.stun_lbl.draw()
+            tx = self.stun_lbl.x - self.stun_lbl.content_width
+            ui.draw_panel(tx - 14, self.stun_lbl.y - 21, self.stun_lbl.content_width + 28, 42, radius=21,
+                          top=(10, 12, 24, 215), bottom=(10, 12, 24, 215), shadow=False, pad=2)
+            self.stun_lbl.draw()
+        else:
+            ui.draw_retro_plate(jx + mw / 2, my + mh / 2, mw, mh + 14, (255, 214, 60), cut=8)
+            ui.draw_pixel_text("ROUND 1", jx + mw / 2, my + mh / 2, pal_name="gold", scale=2)
 
         # timer
         ui.draw_pill(W / 2, H - 100, 200, 110, (24, 28, 48, 240), (10, 12, 24, 240), border=ui.GOLD + (255,), border_w=3)
@@ -1315,6 +1428,19 @@ class FightView(arcade.View):
     def _draw_banners(self):
         if self.state == INTRO:
             self._pop(self.b_round, W / 2, H / 2 + 90, self.state_t - 0.5, 800, hold=1.7, out=0.4)
+        if self.state == INTERMISSION:
+            if self.state_t < 1.3:
+                p = min(1.0, self.state_t / 0.25)
+                sc = ease_back(p)
+                ui.draw_retro_plate(W / 2, H / 2 + 90, 600 * sc, 120 * sc, (255, 214, 60), cut=12)
+                ui.draw_pixel_text("ROUND 1 WON!", W / 2, H / 2 + 90, pal_name="gold", scale=max(1, int(4 * sc)))
+            else:
+                p = min(1.0, (self.state_t - 1.3) / 0.25)
+                sc = ease_back(p)
+                pulse = 1.0 + 0.06 * math.sin(self.state_t * 14)
+                ui.draw_retro_plate(W / 2, H / 2 + 90, 640 * sc * pulse, 130 * sc * pulse, (255, 60, 50), cut=14)
+                ui.draw_pixel_text("FINAL ROUND!", W / 2, H / 2 + 106, pal_name="red" if int(self.state_t * 8) % 2 == 0 else "fire", scale=max(1, int(4 * sc)))
+                ui.draw_pixel_text("FIGHT!", W / 2, H / 2 + 70, pal_name="white", scale=max(1, int(3 * sc)))
         if self.max_banner_t > 0:
             self._pop(self.b_max, SEAN_X + 470, GROUND_Y + 640, 1.2 - self.max_banner_t, 520, hold=0.8, out=0.4)
         if self.state == ULT:
@@ -1340,3 +1466,44 @@ class FightView(arcade.View):
             h = band * (1 - p)
             if h > 0.5:
                 arcade.draw_lbwh_rectangle_filled(0, i * band + (band - h) / 2, W, h, (8, 6, 16, 255))
+
+    def _draw_custom_cursor(self):
+        if not self.mouse_visible or self.fade > 200:
+            return
+        mx, my = self.mouse_x, self.mouse_y
+
+        # 16-bit retro arcade pointer arrow (pointing up-left)
+        sh_pts = [
+            (mx + 3, my - 3),
+            (mx + 25, my - 17),
+            (mx + 16, my - 17),
+            (mx + 22, my - 30),
+            (mx + 16, my - 33),
+            (mx + 10, my - 20),
+            (mx + 3, my - 25)
+        ]
+        arcade.draw_polygon_filled(sh_pts, (0, 0, 0, 140))
+
+        out_pts = [
+            (mx, my),
+            (mx + 22, my - 14),
+            (mx + 13, my - 14),
+            (mx + 19, my - 27),
+            (mx + 13, my - 30),
+            (mx + 7, my - 17),
+            (mx, my - 22)
+        ]
+        arcade.draw_polygon_filled(out_pts, (16, 18, 32, 255))
+        arcade.draw_polygon_outline(out_pts, (255, 255, 255, 180), 1.5)
+
+        in_pts = [
+            (mx + 2, my - 3),
+            (mx + 18, my - 14),
+            (mx + 11, my - 14),
+            (mx + 17, my - 25),
+            (mx + 13, my - 27),
+            (mx + 8, my - 16),
+            (mx + 2, my - 20)
+        ]
+        col = (255, 240, 140, 255) if self.bash_t > 0 else (255, 214, 60, 255)
+        arcade.draw_polygon_filled(in_pts, col)
