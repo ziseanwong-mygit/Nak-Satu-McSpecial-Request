@@ -182,7 +182,7 @@ class Dialogue:
             return
         if n - c.last_blip >= C.BLIP_EVERY_N_CHARS and n > 0:
             ch = c.wrapped[n - 1]
-            if ch not in " \n" and not self.silent:
+            if ch.isalnum() and not self.silent:     # letters only: "..." stays silent
                 self.audio.blip(c.speaker)          # one babble blip per couple of letters
                 self._talk(c, True)
             c.last_blip = n

@@ -139,6 +139,11 @@ class Animator:
         if clip:
             frames = clip_frames(clip)
             mirror = self._mirror_for_walk()
+            if mirror is None:                          # never-mirrored character walking against its art (Sean left):
+                left = getattr(C, "ANIM_LEFT_CLIPS", {}).get(clip)       # its own left-walk frames, if drawn
+                left_frames = clip_frames(left) if left else []
+                if len(left_frames) >= 2:
+                    frames, mirror = left_frames, False
             if len(frames) >= 2 and mirror is not None:
                 n = len(frames)
                 i = int((self.stride % 1.0) * n) % n

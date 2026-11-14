@@ -219,8 +219,10 @@ class FinaleScene(CounterScene):
     def update_scene(self, dt):
         self.state_t += dt
         for c in self.cast.values():
-            c.update(dt)
-        self.sean.update(dt)
+            if not (C.ANIM_ON and c in self.speaking_rigs.values()):   # Scene.on_update already did
+                c.update(dt)
+        if not C.ANIM_ON:
+            self.sean.update(dt)
         for it in self.meal:
             it["sq"].update(dt)
         for f in self.floaters:

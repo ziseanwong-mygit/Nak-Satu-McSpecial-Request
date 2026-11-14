@@ -125,7 +125,29 @@
         850
       ]
     },
+    "jayvee_excited_shut": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
     "jayvee_hungry": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_hungry_shut": {
       "kind": "standing",
       "size": [
         534,
@@ -268,6 +290,17 @@
         851
       ]
     },
+    "joshua_inspector_open": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
     "joshua_sip": {
       "kind": "standing",
       "size": [
@@ -291,6 +324,17 @@
       ]
     },
     "joshua_thumbs": {
+      "kind": "standing",
+      "size": [
+        372,
+        875
+      ],
+      "feet": [
+        186.0,
+        851
+      ]
+    },
+    "joshua_thumbs_shut": {
       "kind": "standing",
       "size": [
         372,
@@ -334,6 +378,28 @@
         845
       ]
     },
+    "npcauntie_walk_c": {
+      "kind": "standing",
+      "size": [
+        538,
+        869
+      ],
+      "feet": [
+        269.0,
+        845
+      ]
+    },
+    "npcauntie_walk_d": {
+      "kind": "standing",
+      "size": [
+        538,
+        869
+      ],
+      "feet": [
+        269.0,
+        845
+      ]
+    },
     "npcstudent_idle": {
       "kind": "standing",
       "size": [
@@ -367,6 +433,28 @@
         844
       ]
     },
+    "npcstudent_walk_c": {
+      "kind": "standing",
+      "size": [
+        540,
+        868
+      ],
+      "feet": [
+        270.0,
+        844
+      ]
+    },
+    "npcstudent_walk_d": {
+      "kind": "standing",
+      "size": [
+        540,
+        868
+      ],
+      "feet": [
+        270.0,
+        844
+      ]
+    },
     "sean_carry": {
       "kind": "standing",
       "size": [
@@ -378,7 +466,29 @@
         922
       ]
     },
+    "sean_carry_crouch": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
     "sean_cheer": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_cheer_shut": {
       "kind": "standing",
       "size": [
         668,
@@ -532,6 +642,28 @@
         922
       ]
     },
+    "sean_walkl_a": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkl_b": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
     "sean_whistle": {
       "kind": "standing",
       "size": [
@@ -553,6 +685,23 @@
       "pivot": [
         301.3,
         486.9
+      ],
+      "ground": [
+        354.8,
+        924.3
+      ],
+      "pivot_method": "mask centre of mass (hip stand-in)"
+    },
+    "sean_jump_carry": {
+      "kind": "airborne",
+      "size": [
+        685,
+        1027
+      ],
+      "scale": 0.668842,
+      "pivot": [
+        342.3,
+        424.5
       ],
       "ground": [
         354.8,
@@ -621,7 +770,29 @@
         875
       ]
     },
+    "xuexian_panic_shut": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
     "xuexian_point": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_point_shut": {
       "kind": "standing",
       "size": [
         1012,
@@ -699,6 +870,17 @@
       ]
     },
     "xuexian_thumbs": {
+      "kind": "standing",
+      "size": [
+        1012,
+        899
+      ],
+      "feet": [
+        506.0,
+        875
+      ]
+    },
+    "xuexian_thumbs_shut": {
       "kind": "standing",
       "size": [
         1012,

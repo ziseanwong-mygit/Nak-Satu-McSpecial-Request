@@ -23,6 +23,8 @@ from ..core.tween import Spring, Value, clamp, out_cubic, smoothstep
 from .kitchen_stations import tex, draw_tex, rot
 from .kitchen import script
 from .trayrun_tray import Tray
+from ..core.tray_spring import TraySpring
+from ..core.assets import get_assets
 
 K = arcade.key
 KEYS_LEFT, KEYS_RIGHT = (K.LEFT, K.A), (K.RIGHT, K.D)
@@ -127,9 +129,14 @@ class TrayRunScene(Scene):
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
         # revamp: the drawn tray follows Sean's hands through a damped spring (lag + bounce), see _update_tray_spring
+        self.jump_t = 0.0                   # time since take-off (crouch frame for the push-off)
+        self.land_t = 0.0                   # time left in the landing crouch
+        self.was_walking = False
+        self.shown = None                   # frame key drawn last frame: ("walk", i) or ("pose", sprite id)
+        self.fade_from, self.fade = None, 1.0   # cross-fade between two frame keys (CARRY_XFADE_S)
+        self.palm_d = [0.0, 0.0]            # palms of the frame on screen relative to sean_carry's (smoothed)
         hx, hy = self._hands_pos()
-        k, d = C.ANIM_TRAY_SPRING
-        self.tray_sx, self.tray_sy = Spring(hx, hx, k, d), Spring(hy, hy, k, d)
+        self.tray_spring = TraySpring(hx, hy, *C.ANIM_TRAY_SPRING, C.ANIM_TRAY_MAX_LAG)
         self.step_side = 1                  # which foot lands next: the tray rolls a little to that side
         self._start_intro()
 
@@ -178,6 +185,8 @@ class TrayRunScene(Scene):
         self.real_t += real
         self.banner["t"] += real
         self.squash.update(dt)
+        if C.ANIM_ON:
+            self._update_carry_anim(dt)
         self.jayvee_hop.update(dt)
         self.held = self.keys | (self._bot_keys() if self.demo else set())
         if self.state == "card" and self.demo and self.state_t > 0.9:
@@ -242,6 +251,9 @@ class TrayRunScene(Scene):
             self.vy, self.on_ground, self.jump_buf, self.jump_cut = C.S5_JUMP_V, False, 0.0, False
             self.air_t = C.S5_COYOTE + 1
             self.pose = "jump"
+            self.jump_t = 0.0
+            if C.ANIM_ON:                       # the arms push the tray up: it lags, then catches up
+                self.tray_spring.kick(-C.JUMP_TRAY_KICK)
             self.squash.kick(-7)
             self.audio.sfx("sprite_jumping_sound", 0.7)
             self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, 6)
@@ -259,6 +271,11 @@ class TrayRunScene(Scene):
         self.y, self.vy, self.on_ground = 0.0, 0.0, True
         self.pose = "carry"
         self.squash.kick(9)
+        if C.ANIM_ON:                           # knees take the landing (crouch frame), the tray keeps falling a bit
+            self.land_t = C.JUMP_LAND_S
+            self.squash.kick(C.JUMP_LAND_SQUASH)
+            self.tray_spring.kick(-C.LAND_TRAY_KICK)
+            self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, C.JUMP_LAND_DUST)
         self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, 10)
         self.audio.sfx("sprite_walking_sound", 0.7, speed=0.8)
         self.rig.shake(0.08)
@@ -267,8 +284,9 @@ class TrayRunScene(Scene):
         if not self.on_ground:
             return
         before = int(self.step_phase)
-        self.step_phase += abs(self.vx) * dt / C.S5_STEP_LEN
-        self.stride += self.vx * dt / (2 * C.S5_STEP_LEN)
+        step_len = C.CARRY_STEP_LEN if C.ANIM_ON else C.S5_STEP_LEN   # revamp: matched to the drawn stride
+        self.step_phase += abs(self.vx) * dt / step_len
+        self.stride += self.vx * dt / (2 * step_len)
         if int(self.step_phase) != before:
             self.audio.sfx("sprite_walking_sound", 0.5, speed=random.uniform(0.92, 1.1))
             if C.ANIM_ON:
@@ -279,7 +297,7 @@ class TrayRunScene(Scene):
         rolls a little towards the foot that landed (left, right, left...), and the Pymunk food gets a tiny
         upward jiggle, so the load visibly reacts in time with his steps."""
         self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, C.ANIM_DUST_N)
-        self.tray_sy.kick(-C.ANIM_TRAY_STEP_DIP)
+        self.tray_spring.kick(-C.ANIM_TRAY_STEP_DIP)
         brace = C.ANIM_TRAY_BRACE_DAMP if self.brace else 1.0      # braced hands steady the tray
         self.tilt += self.step_side * C.ANIM_TRAY_STEP_ROLL_DEG * brace   # _update_tilt eases it back
         self.step_side = -self.step_side
@@ -471,28 +489,151 @@ class TrayRunScene(Scene):
         trails the hands a little; otherwise exactly the hands (the old behaviour)."""
         if not C.ANIM_ON:
             return self._hands_pos()
-        return self.tray_sx.value, self.tray_sy.value
+        return self.tray_spring.pos
 
     def _update_tray_spring(self, dt):
-        """Damped spring: acceleration = k * (hands - tray) - d * velocity (core/tween.Spring).
-        Speeding up, jumping or a step dip leave the tray a few px behind, then it catches up and
-        overshoots slightly. The lag is clamped so the tray never visibly leaves Sean's palms."""
-        hx, hy = self._hands_pos()
-        sx, sy = self.tray_sx, self.tray_sy
-        sx.target, sy.target = hx, hy
-        sx.update(dt)
-        sy.update(dt)
-        mx, my = C.ANIM_TRAY_MAX_LAG
-        sx.value = clamp(sx.value, hx - mx, hx + mx)
-        sy.value = clamp(sy.value, hy - my, hy + my)
+        """Damped spring (core/tray_spring.py): speeding up, jumping or a step dip leave the tray a few px
+        behind, then it catches up and overshoots slightly. The lag is clamped to the palms."""
+        ax = self.ax if self.state == "play" else 0.0      # the hands' acceleration drives the lag
+        self.tray_spring.update(*self._hands_pos(), dt, ax=ax)
 
     def _hands_pos(self):
-        """World position of the tray picture's TOP EDGE centre when it rests on Sean's palms, worked out
-        like S4's SpecialRequestScene._hands: the tray's underside rests on Sean's palms."""
+        """World position of the tray picture's TOP EDGE centre when it rests on Sean's palms."""
+        if C.ANIM_ON:
+            return self._palms_on_frame()
+        return self._hands_pos_old()
+
+    def _hands_pos_old(self):
+        """Kill-switch path (ANIM_ON = False), worked out like S4's SpecialRequestScene._hands: the tray's
+        underside rests on the sean_carry palms, whatever frame is shown."""
         bob = -self.cycle.drop(self.stride) * C.S5_SEAN_SCALE if self._walking() else 0.0   # the hands follow the body
         dx, dy = C.S4_CARRY_HANDS
         top = (dy - C.S5_FEET_PAD) * C.S5_SEAN_SCALE + self.tray.h - C.S4_TRAY_SINK * self.tray.g   # Sean's shoes are drawn S5_FEET_PAD lower
         return (self.x + dx * C.S5_SEAN_SCALE, C.S5_FLOOR_Y + self.y + top + bob)
+
+    # ---------------------------------------------------------------- revamp: carry animation (ANIM_ON)
+    def _update_carry_anim(self, dt):
+        """Timers for the jump phases, the start/stop weight shifts and the frame cross-fade."""
+        if not self.on_ground:
+            self.jump_t += dt
+        self.land_t = max(0.0, self.land_t - dt)
+        self.fade = min(1.0, self.fade + dt / C.CARRY_XFADE_S)
+        walking = self._walking()
+        if self.state == "play" and walking != self.was_walking and self.on_ground:
+            if walking:                                       # anticipation: dip before the first step
+                self.squash.kick(-C.CARRY_START_SQUASH)
+            else:                                             # settle: the load keeps going down a moment
+                self.squash.kick(C.CARRY_STOP_SETTLE)
+                self.tray_spring.kick(-C.CARRY_STOP_TRAY_KICK)
+                self.tray.jiggle(C.ANIM_TRAY_STEP_KICK)
+        self.was_walking = walking
+        tx, ty = self._palm_delta(self._key_id(self._frame_key()))
+        k = min(1.0, dt * C.CARRY_PALM_SMOOTH)            # frame swaps move the palms a few px: ease, don't snap
+        self.palm_d[0] += (tx - self.palm_d[0]) * k
+        self.palm_d[1] += (ty - self.palm_d[1]) * k
+
+    def _palm_delta(self, aid):
+        """(dx, dy) sprite px: where this frame's palms are compared with sean_carry's (after body alignment)."""
+        ref = C.CARRY_ANCHORS[C.CARRY_BODY_REF]
+        a = C.CARRY_ANCHORS.get(aid, ref)
+        return a[0] + self._body_shift(aid) - ref[0], a[1] - ref[1]
+
+    def _frame_key(self):
+        """What Sean shows this frame: ("walk", frame index) or ("pose", sprite id).
+        Jump phases: push-off crouch -> sean_jump_carry in the air -> landing crouch -> run / carry.
+        Holding Down while standing still = the brace crouch. Missing art falls back to today's pose."""
+        has = get_assets().has
+        crouch = has("sean_carry_crouch")
+        if self.pose == "jump":
+            if crouch and self.jump_t < C.CARRY_TAKEOFF_S:
+                return ("pose", "sean_carry_crouch")
+            return ("pose", "sean_jump_carry" if has("sean_jump_carry") else "sean_jump")
+        if self.pose == "carry" and crouch and self.on_ground:
+            if self.land_t > 0 or (self.brace and self.state == "play" and abs(self.vx) < C.S5_WALK_MIN_SPEED):
+                return ("pose", "sean_carry_crouch")
+        if self._walking():
+            return ("walk", self.cycle.index(self.stride))
+        return ("pose", f"sean_{self.pose}")
+
+    def _key_id(self, key):
+        """Sprite id of a frame key (None for baked walk frames, which have no id)."""
+        if key[0] == "walk":
+            return self.cycle.ids[key[1]] if self.cycle.ids else None
+        return key[1]
+
+    def _body_shift(self, aid):
+        """Sprite px to move this frame so Sean's head and chest stay where they are in sean_carry
+        (the run frames were drawn with the body up to 85 px apart on the canvas)."""
+        ref = C.CARRY_ANCHORS.get(C.CARRY_BODY_REF)
+        a = C.CARRY_ANCHORS.get(aid)
+        return (ref[2] - a[2]) if (ref and a) else 0.0
+
+    def _sean_xform(self, key):
+        """How one frame is placed: (texture, feet point fx/fy, centre offset in sprite px, squash, breathe, lean).
+        Used both to draw Sean and to find his palms, so the tray always sits where the hands ARE."""
+        sc = C.S5_SEAN_SCALE
+        fx, fy = self.x, C.S5_FLOOR_Y + self.y
+        if key[0] == "walk":
+            t = self.cycle.textures[key[1]]
+            px, py = self.cycle.feet()
+            dx, dy = t.width / 2 - px, py - t.height / 2
+            if not self.cycle.baked:                      # drawn frames sink a little on contact frames
+                fy -= self.cycle.drops[key[1]] * sc
+        else:
+            t = tex(key[1])
+            dx, dy = feet_to_centre(key[1])
+            if key[1] == "sean_jump":                     # old jump art: arms out to the side, drawn higher
+                fy += C.S5_JUMP_SPRITE_LIFT
+        dx += self._body_shift(self._key_id(key))
+        speed = clamp(abs(self.vx) / C.S5_MAX_SPEED)
+        sq = self.squash.value * 0.05 + (0.06 if self.brace and self.on_ground else 0.0)
+        breathe = 1 + math.sin(self.time * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        lean = -clamp(self.ax / C.S5_SKID, -1, 1) * C.S5_LEAN_DEG
+        lean += math.sin(self.step_phase * math.pi) * 1.5 * speed
+        if not self.on_ground and self.pose == "jump":     # a little rotation with the vertical speed
+            lean += clamp(self.vy / C.S5_JUMP_V, -1, 1) * C.JUMP_AIR_TILT
+        if self.pose == "slip":
+            lean = self.spin.v
+        if self.state == "catch":
+            lean = 16 + math.sin(self.real_t * 22) * 7
+        return t, fx, fy, dx, dy, sq, breathe, lean
+
+    def _palms_on_frame(self):
+        """Tray top-edge target: the palms of the frame on screen (CARRY_ANCHORS, measured from the art by
+        tools/measure_hands.py), placed with the same scale / squash / breathing / lean as the sprite."""
+        key = self._frame_key()
+        _, fx, fy, _, _, sq, breathe, lean = self._sean_xform(key)
+        hx, hy = C.S4_CARRY_HANDS                          # tuned palm point on sean_carry
+        hx += self.palm_d[0]                               # + this frame's palms relative to sean_carry's
+        hy += self.palm_d[1]
+        sc = C.S5_SEAN_SCALE
+        if self.state != "play":                           # windmilling / slipping: keep the old upright maths
+            lean = 0.0
+        px, py = rot(hx * sc * (1 + sq), (hy - C.S5_FEET_PAD) * sc * (1 - sq) * breathe, fx, fy, lean)
+        return px, py + self.tray.h - C.S4_TRAY_SINK * self.tray.g
+
+    def _draw_sean_anim(self):
+        """Revamp draw: the frame from _frame_key(), body-aligned; a short cross-fade when the kind of
+        frame changes (run <-> stand <-> crouch <-> jump), the old one solid underneath."""
+        key = self._frame_key()
+        family = "walk" if key[0] == "walk" else key[1]
+        if self.shown is not None and family != ("walk" if self.shown[0] == "walk" else self.shown[1]):
+            self.fade_from, self.fade = self.shown, 0.0
+        self.shown = key
+        shadow = clamp(1 - self.y / 500, 0.4, 1)
+        arcade.draw_ellipse_filled(self.x, C.S5_FLOOR_Y - 2, 210 * shadow, 30 * shadow, (0, 0, 0, int(90 * shadow)))
+        if self.fade < 1.0 and self.fade_from:
+            self._draw_sean_layer(self.fade_from, 1.0 - self.fade)
+            self._draw_sean_layer(key, min(1.0, 2.0 * self.fade))
+        else:
+            self._draw_sean_layer(key, 1.0)
+
+    def _draw_sean_layer(self, key, alpha):
+        t, fx, fy, dx, dy, sq, breathe, lean = self._sean_xform(key)
+        sc = C.S5_SEAN_SCALE
+        w, h = t.width * sc * (1 + sq), t.height * sc * (1 - sq) * breathe
+        cx, cy = rot(dx * sc, (dy - C.S5_FEET_PAD) * sc * (1 - sq) * breathe, fx, fy, lean)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-lean, alpha=int(255 * clamp(alpha)))
 
     def _update_tilt(self, dt):
         """Visual only: the tray tips back when Sean speeds up and forward when he brakes."""
@@ -632,6 +773,9 @@ class TrayRunScene(Scene):
     def _draw_sean(self):
         """Sean = one texture: a walk-cycle frame while walking, otherwise the pose (carry / jump / slip).
         Never mirrored (asymmetric polo): walking left simply plays the cycle backwards."""
+        if C.ANIM_ON:
+            self._draw_sean_anim()
+            return
         sc = C.S5_SEAN_SCALE
         if self._walking():
             t = self.cycle.frame(self.stride)

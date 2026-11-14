@@ -20,6 +20,7 @@ import arcade
 from .. import config as C
 from ..state import S
 from ..core.tween import Spring, Value, clamp
+from ..core.tray_spring import TraySpring
 from .counter import CounterScene
 from .kitchen import Actor
 from .kitchen_stations import tex, draw_tex
@@ -90,6 +91,8 @@ class SpecialRequestScene(CounterScene):
         # mise-en-place objects: the prep counter waits BELOW the screen; the camera tilts down to it later
         self.tray_lift = Value(0.0)                  # 0 on the counter -> 1 at Sean's hands
         self.tray_bounce = Spring(0.0, 0.0, 300, 10)
+        self.tray_spring = TraySpring(0.0, 0.0, *C.ANIM_TRAY_SPRING, C.ANIM_TRAY_MAX_LAG)   # revamp: catch dip
+        self.caught = False
         self.plates, self.pieces = self._make_pieces()
         self.drag = None                             # the piece in the player's hand
         self.drag_off = (0.0, 0.0)
@@ -367,6 +370,8 @@ class SpecialRequestScene(CounterScene):
         hx, hy, g1 = self._hands()
         k = self.tray_lift.v
         arc = math.sin(k * math.pi) * C.S4_LIFT_ARC                    # a little hop on the way up
+        if C.ANIM_ON:                                                   # in the hands: the spring's lag (catch dip)
+            hx, hy = hx + self.tray_spring.off[0] * k, hy + self.tray_spring.off[1] * k
         return x0 + (hx - x0) * k, y0 + (hy - y0) * k + arc, 1.0 + (g1 - 1.0) * k
 
     def _hands(self):
@@ -376,6 +381,9 @@ class SpecialRequestScene(CounterScene):
         breathe = 1 + math.sin(self.sean.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
         tray = tex("tray")
         g = C.S4_CARRY_TRAY_W / (tray.width * C.S4_TRAY[1])
+        if C.ANIM_ON and self.sean.anim:            # revamp: the palms move with Sean's sway, nod and squash
+            px, py = self.sean.body_point(dx, dy)
+            return px, py + (tray.height * C.S4_TRAY[1] - C.S4_TRAY_SINK) * g, g
         top = self.sean.feet_y + dy * sc * breathe + (tray.height * C.S4_TRAY[1] - C.S4_TRAY_SINK) * g
         return self.sean.x + dx * sc, top, g
 
@@ -390,16 +398,32 @@ class SpecialRequestScene(CounterScene):
         self.window.set_mouse_visible(True)
         self.rig.pan_to(C.CX, C.CY, C.S4_LIFT_S)                 # the camera tilts back up with the tray
         self.sean.pose = "carry"                     # palms up: the tray lands on them and stays there
+        if C.ANIM_ON:
+            self.sean.squash.kick(C.S4_CATCH_REACH)   # reaches up for it
         self.tweens.to(self.tray_lift, "v", 1.0, C.S4_LIFT_S, "in_out_cubic", on_done=self._ready_pop)
         self.audio.sfx("whoosh", 0.7)
 
     def _ready_pop(self):
+        if C.ANIM_ON and not self.caught:            # revamp: first the CATCH - the weight lands in his hands
+            self._catch_tray()
+            self.tweens.after(C.S4_CATCH_POP_DELAY, self._ready_pop)
+            return
         self.audio.sfx("ding_station", 0.9)
         self.sean.squash.kick(5)
         self.floater(self.text_of("s4.ready"), C.CX, C.CY + 200, C.GOLD, 84)
         self.particles.burst("confetti", self.sean.x, 700, 60)
         self.rig.shake(0.25)
         self.tweens.after(C.S4_HOLD_END, self._finish)
+
+    def _catch_tray(self):
+        """The loaded tray lands on Sean's palms: his knees give a little (squash), the tray keeps going
+        down a few px on the spring and bounces back, the food on it squashes, a soft thump."""
+        self.caught = True
+        self.sean.squash.kick(-C.S4_CATCH_DIP)
+        self.tray_spring.kick(-C.S4_CATCH_TRAY_KICK)
+        for p in self.pieces:
+            p.squash.kick(C.S4_CATCH_FOOD_SQUASH)
+        self.audio.sfx(C.S4_CATCH_SFX, C.S4_CATCH_VOL, speed=0.8)
 
     def _finish(self):
         if self.state == "done":
@@ -413,9 +437,12 @@ class SpecialRequestScene(CounterScene):
     # ================================================================ per frame
     def update_scene(self, dt):
         self.state_t += dt
-        self.xue.update(dt)
-        self.sean.update(dt)
+        if not C.ANIM_ON:           # with ANIM_ON Scene.on_update updates the speaking rigs once per frame
+            self.xue.update(dt)     # (calling it again here ran their mouths at double speed)
+            self.sean.update(dt)
         self.tray_bounce.update(dt)
+        if C.ANIM_ON:
+            self.tray_spring.update(0.0, 0.0, dt)    # only its offset is used (see _tray_frame)
         for p in self.pieces:
             p.squash.update(dt)
         if self.state == "montage" and self.demo:
@@ -536,16 +563,31 @@ class SpecialRequestScene(CounterScene):
             bottom = fy + dy * g * (1 - sq)
             arcade.draw_texture_rect(t, arcade.XYWH(fx + dx * g, bottom + h / 2, w, h), alpha=alpha)
 
+    def _hand_art(self, name):
+        """The player's hand, seen from the BOTTOM of the screen: the (top-down) hand art turned 180 degrees so
+        the arm reaches up from below with the fingers pointing up. A thin strip of the sleeve is stretched
+        below it so the arm always runs down off the bottom edge. Cached per art id."""
+        cache = self.__dict__.setdefault("_hand_cache", {})
+        if name not in cache:
+            from PIL import Image
+            img = tex(name).image.convert("RGBA").transpose(Image.ROTATE_180)
+            strip = img.crop((0, img.height - 3, img.width, img.height - 2))     # one row of sleeve, outlines included
+            cache[name] = (arcade.Texture(img), arcade.Texture(strip.resize((img.width, 4))))
+        return cache[name]
+
     def draw_ui(self):
-        """The cartoon hand is the mouse cursor while the player fills the tray (open / gripping)."""
+        """The cartoon hand is the mouse cursor while the player fills the tray (open / gripping): it comes up
+        from the bottom of the screen, fingertips at the mouse."""
         if self.state != "montage" or self.demo:
             return
-        t = tex("hand_grip" if self.drag else "hand_open")
-        sc = C.S3_HAND_SCALE
-        hx, hy = C.S3_HAND_HOTSPOT
+        t, strip = self._hand_art("hand_grip" if self.drag else "hand_open")
+        sc = C.S4_HAND_SCALE
+        hx, hy = C.S4_HAND_HOTSPOT                    # fingertip in the TURNED image: x from left, y from top
         mx, my = self.mouse
         w, h = t.width * sc, t.height * sc
-        arcade.draw_texture_rect(t, arcade.XYWH(mx + (0.5 - hx) * w, my - (0.5 - hy) * h, w, h))
+        left, top = mx - hx * w, my + hy * h
+        arcade.draw_texture_rect(t, arcade.LBWH(left, top - h, w, h))
+        arcade.draw_texture_rect(strip, arcade.LBWH(left, -20, w, top - h + 20 + 1))   # sleeve runs off the bottom
 
     # ================================================================ input (drag & drop)
     def on_mouse_press(self, x, y, button, modifiers):

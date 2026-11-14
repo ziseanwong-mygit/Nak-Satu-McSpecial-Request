@@ -72,6 +72,11 @@ class CastActor(Actor):
 _MIRRORED: dict = {}
 
 
+def counter_bg():
+    """The kiosk-free background once it exists, else the original."""
+    return C.S12_BG_V2 if get_assets().has(C.S12_BG_V2) else C.S12_BG
+
+
 class Customer(CastActor):
     """A background customer (S1): door -> along the far floor -> forward to a counter spot -> stands a while ->
     the same way back out -> waits off screen. Faces the counter (left) on the way in; turns round (mirror) to leave.
@@ -82,6 +87,10 @@ class Customer(CastActor):
         super().__init__(name, x, y, customer_scale(y))
         if self.anim:
             self.anim.facing = C.S1_NPC_ART_FACING
+        # walk clip order + stride for this customer (frames that don't exist yet are skipped by the Animator)
+        C.ANIM_CLIPS.setdefault(f"{name}_walk", [f"{name}_{f}" for f in C.S1_NPC_WALK_ORDER])
+        C.ANIM_STRIDE_PX.setdefault(name, C.S1_NPC_STRIDE_PX)
+        self.path, self.speed = [], 0.0
         self.state, self.wait, self.spot = "away", first_wait, None
         self.visible = False
 
@@ -118,7 +127,10 @@ class CounterScene(Scene):
         self.particles.emitter("mote", C.CX, C.CY + 120, 5, spread=(900, 400))
         for name, vol in C.S12_AMB:                 # docs/03: crowd + machine beds in S1 and S2
             self.audio.loop(name, "amb", vol)
-        self.rig.push_in(C.S12_PUSH_IN[0], C.S12_PUSH_IN[1], focus=(C.CX, C.CY - 80), ease="linear")
+        if getattr(self, "static_camera", False):
+            self.rig.drift_on = False                # locked camera: the background never shows an edge
+        else:
+            self.rig.push_in(C.S12_PUSH_IN[0], C.S12_PUSH_IN[1], focus=(C.CX, C.CY - 80), ease="linear")
         if self.demo:
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
@@ -151,6 +163,8 @@ class CounterScene(Scene):
         self.npc_gap -= dt
         moving = any(c.state in ("in", "out") for c in self.customers)
         for c in self.customers:
+            if c.state in ("in", "out"):
+                self._customer_step(c, dt)
             c.scale = customer_scale(c.feet_y)
             c.update(dt)
             if c.state in ("away", "order"):
@@ -179,27 +193,48 @@ class CounterScene(Scene):
         if state == "in":
             sx, sy = C.S1_NPC_SPOTS[spot]
             c.spot = spot
-            c.x, c.feet_y = C.S1_NPC_DOOR
+            c.x, c.feet_y = self._npc_door()
             c._lastx = c.x                                   # appearing at the door is not a step
             c.mirror, c.visible, c.pose = False, True, "idle"
-            c.alpha = 0
-            self.tweens.to(c, "alpha", 255, C.S1_NPC_FADE_S, "linear")   # walks in out of the back of the restaurant
+            if not self._npc_from_right():                   # old background: walks in out of the back of the restaurant
+                c.alpha = 0
+                self.tweens.to(c, "alpha", 255, C.S1_NPC_FADE_S, "linear")
             path = [C.S1_NPC_TURN, (sx + random.uniform(-12, 12), sy)]
         else:
             c.mirror = True                                  # turn round, then walk out the way they came
-            path = [C.S1_NPC_TURN, C.S1_NPC_DOOR]
+            path = [C.S1_NPC_TURN, self._npc_door()]
         self._customer_leg(c, path)
 
     def _customer_leg(self, c, path):
-        if not path:
+        c.path, c.speed = list(path), random.uniform(*C.S1_NPC_SPEED)
+
+    def _customer_step(self, c, dt):
+        """Walk along the path. The speed swings within each step (slow while the foot is planted, quick while
+        the legs pass), the way a real walk moves the body, so the feet don't look like they slide."""
+        if not c.path:
             self._customer_arrived(c)
             return
-        tx, ty = path.pop(0)
-        dur = max(0.3, math.hypot(tx - c.x, ty - c.feet_y) / random.uniform(*C.S1_NPC_SPEED))
-        self.tweens.to(c, "feet_y", ty, dur, "linear")      # steady pace: the Animator shows walk frames all the way
-        self.tweens.to(c, "x", tx, dur, "linear", on_done=lambda: self._customer_leg(c, path))
-        if c.state == "out" and not path:                    # last leg: fade away into the back of the restaurant
-            self.tweens.to(c, "alpha", 0, C.S1_NPC_FADE_S, "linear", delay=max(0.0, dur - C.S1_NPC_FADE_S))
+        tx, ty = c.path[0]
+        ease = 1.0
+        if c.anim and c.anim.walking:
+            step = (c.anim.stride * 2.0) % 1.0               # 0 = a foot just landed, 0.5 = legs passing
+            ease = 1.0 - C.S1_NPC_STEP_EASE * math.cos(step * math.tau)
+        move = c.speed * ease * dt
+        dx, dy = tx - c.x, ty - c.feet_y
+        dist = math.hypot(dx, dy)
+        if dist <= move:
+            c.x, c.feet_y = tx, ty
+            c.path.pop(0)
+        else:
+            c.x += dx / dist * move
+            c.feet_y += dy / dist * move
+
+    @staticmethod
+    def _npc_from_right():
+        return C.S1_NPC_ENTER_RIGHT or counter_bg() == C.S12_BG_V2   # walk in from the right edge, never fade
+
+    def _npc_door(self):
+        return C.S1_NPC_DOOR_RIGHT if self._npc_from_right() else C.S1_NPC_DOOR
 
     def _customer_arrived(self, c):
         if c.state == "in":
@@ -260,7 +295,7 @@ class CounterScene(Scene):
     # ================================================================ shared drawing (world space)
     def draw_set(self):
         """Background + everything that lives in it (drawn before the cast)."""
-        arcade.draw_texture_rect(tex(C.S12_BG), arcade.XYWH(C.CX, C.CY, C.W * 1.05, C.H * 1.05))
+        arcade.draw_texture_rect(tex(counter_bg()), arcade.XYWH(C.CX, C.CY, C.W * 1.05, C.H * 1.05))
         self._draw_screens()
         if C.S12_CROWD_ON:
             self._draw_crowd()
@@ -273,7 +308,10 @@ class CounterScene(Scene):
         if flick > 0.93:
             arcade.draw_lbwh_rectangle_filled(cx - w / 2, cy - h / 2, w, h, (255, 255, 255, 60))
         # kiosk / TV screens: slow glow pulse, each on its own beat
+        skip = C.S12_KIOSK_GLOW_V2_SKIP if counter_bg() == C.S12_BG_V2 else ()
         for i, (sx, sy, sw, sh) in enumerate(C.S12_KIOSK_SCREENS):
+            if i in skip:                                    # that kiosk is not in the v2 background
+                continue
             a = int(18 + 16 * (0.5 + 0.5 * math.sin(t * 1.7 + i * 1.9)))
             arcade.draw_ellipse_filled(sx, sy, sw * 1.6, sh * 1.3, (170, 225, 255, a))
 

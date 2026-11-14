@@ -43,6 +43,13 @@ def dialogue_lines():
             for v in node:
                 walk(v)
     walk(data)
+    for key, spk in C.VO_EXTRA_KEYS.items():     # keys whose lines are plain strings (e.g. the S3 shouts)
+        node = data.get(key, [])
+        for text in ([node] if isinstance(node, str) else node):
+            k = (spk, text.strip())
+            if is_voiced(*k) and k not in seen:
+                seen.add(k)
+                out.append(k)
     return out
 
 

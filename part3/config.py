@@ -152,7 +152,7 @@ CHAR_STAND_H = 820          # px: feet to top of the IDLE pose in assets/gen; al
 CHAR_PAD = 24               # transparent padding around the shared character canvas
 FEET_BAND = 0.06            # bottom fraction of a silhouette used to find the feet anchor x
 KEY_LO, KEY_HI = 0.35, 0.90  # matte choke: opacity estimate below LO -> 0 (kills halos), above HI -> 1
-AIRBORNE_IDS = {"sean_jump", "sean_slip"}   # never baseline-aligned: original canvas position + scale, pivot in meta.json
+AIRBORNE_IDS = {"sean_jump", "sean_slip", "sean_jump_carry"}   # never baseline-aligned: original canvas position + scale, pivot in meta.json
 NO_FLIP = {"sean"}          # asymmetric polo (blue left / white / red right): never mirror
 PROP_DEFAULT_MAX = 320      # px, longest side of a prop unless listed below
 PROP_MAX = {
@@ -606,7 +606,7 @@ S12_CAST_SCALE = 0.72           # standing height ~0.56 of the screen (docs/03)
 S12_JAYVEE_X = 900              # x0.47
 S12_SEAN_X = 1420               # x0.73-0.76
 S12_XUEXIAN_X = 940             # x0.49 (S2, where Jayvee stood)
-S12_JOSHUA = (1560, 300, 0.34)  # the secret inspector sips coffee by the kiosks (x, feet y, scale)
+S12_JOSHUA = (1560, 300, 0.41)  # the secret inspector sips coffee by the kiosks (x, feet y, scale; 0.41 = same perspective as the customers, S1_NPC_SCALE)
 S12_PUSH_IN = (1.035, 22.0)     # slow camera push-in over the scene (zoom, seconds)
 S12_AMB = (("crowd_background_noise", 0.45), ("mcd_machine_sound", 0.15))   # docs/03 + docs/08 levels
 S12_MUSIC_VOL = 0.55
@@ -630,7 +630,7 @@ S1_HOTSPOT_HYPE = 2
 S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in dialogue.json s1.hot.<id>
     "menu": S12_MENU_RECT,
     "kiosk": (1850, 470, 150, 520),
-    "joshua": (1560, 440, 140, 320),
+    "joshua": (1560, 470, 160, 380),
 }
 # Background customers (S1): walk in from the right along the far floor (BEHIND Joshua), come forward to the
 # counter, stand a while, walk back out the same way. A customer only appears once its <id>_idle art exists.
@@ -642,13 +642,25 @@ S1_NPC_DOOR = (1680, 490)       # where they appear / vanish (fade): the back of
 S1_NPC_TURN = (1400, 338)       # corner of the walk (behind Sean): far floor -> forward to the counter
 S1_NPC_SPOTS = ((1105, 238), (1240, 250))   # spots in front of the counter (x, feet y), the FAR one first
 S1_NPC_SCALE = ((238, 0.47), (490, 0.22))   # perspective: (feet y, scale) pairs, linear in between
-S1_NPC_SPEED = (200, 240)       # walking speed, px/s (random per walk)
+S1_NPC_SPEED = (150, 175)       # walking speed, px/s (random per walk): an unhurried customer
+S1_NPC_STRIDE_PX = 410          # px per full walk cycle (2 steps) at ANIM_STRIDE_REF_SCALE: matches the step length drawn in their walk art
+S1_NPC_STEP_EASE = 0.45         # body speed swings +-45% within each step: slow while a foot is planted, quick on the passing frame (hides foot sliding)
+S1_NPC_WALK_ORDER = ("walk_a", "walk_c", "walk_b", "walk_d")   # contact, passing, contact, passing (missing frames are skipped)
 S1_NPC_STAND_S = (3.5, 6.0)     # how long they stand at the counter
 S1_NPC_AWAY_S = (3.0, 7.0)      # off screen this long before coming back
 S1_NPC_FIRST_S = ((0.8, 1.6), (6.0, 9.0))   # first entrance delay of each customer (arrive at different times)
 S1_NPC_GAP_S = 1.2              # pause after a customer starts walking before the next one may move
 S1_NPC_FADE_S = 0.6             # fade in at the door / fade out on the last steps back to it
 S1_NPC_ART_FACING = "left"      # which way the customer walk art faces (the Animator mirrors it to walk right)
+# Kiosk-free counter background: same picture with the front self-order kiosk (right edge) removed.
+# Used by S1 and S2 as soon as assets/gen/backgrounds/bg_counter_back_v2.png exists; then customers walk in
+# from the right edge (no fade) and the kiosk hotspot moves to the kiosk that is left.
+S12_BG_V2 = "bg_counter_back_v2"
+S1_NPC_ENTER_RIGHT = True        # True: customers always walk in from the right edge and back out (no fade). False: old back-of-room door with fade
+S1_NPC_DOOR_RIGHT = (2080, 345)   # entrance with the v2 background: just off the right edge, far floor (behind Joshua)
+S1_KIOSK_HOTSPOT_V2 = (1770, 515, 110, 260)   # the remaining kiosk (cx, cy, w, h)
+S12_KIOSK_GLOW_V2_SKIP = (0,)    # S12_KIOSK_SCREENS entries that belong to the removed kiosk
+S1_STATIC_CAMERA = True          # S1: camera never moves (no pan / push-in / drift) = no black edges; Jayvee walks out of frame
 
 # ---- S2 Recruitment ----
 S2_BELL_AT = 0.6                # seconds: kitchen bell, then the receipt printer starts
@@ -669,6 +681,63 @@ S2_CARD_DELAY = 0.4             # after B4: ID card slam, confetti, jingle
 S2_THANKS_AFTER_CARD = 1.9      # Xue Xian thanks Sean once the ID card has gone back up (no overlap)
 S2_EXIT_AFTER_CARD = 3.4        # then the iris wipe into the kitchen (TRANSITION_AFTER[2])
 S2_MUSIC = dict(calm="mcd_dining_music", panic="music_s2_panic", ponder="music_s2_ponder")
+
+# ---- S1 explore: walkable Sean + the lobby ("S1 explore area plan", 14 Nov) ----
+# After Jayvee leaves, the player walks Sean around (click to walk / click a thing to go and look at it / A D).
+# Walking out of the right edge slides the camera over to the lobby, whose background sits right next to the
+# counter's in world space (no black edge during the slide). Lobby positions below are LOBBY-LOCAL (0..1920);
+# world x = S1_LOBBY_X0 + local x. The scene ends with the kitchen bell (S2 opens with that bell).
+S1_LOBBY_BG = "bg_lobby"
+S1_LOBBY_X0 = 2016              # world x of the lobby's left edge (= right edge of the counter background, drawn 1.05x)
+S1_AREA_SLIDE_S = 0.75          # camera slide between the two areas
+S1_ROAM_SPEED = 430             # Sean's walking speed, px/s
+S1_ROAM_MIN_X = 170             # counter: Sean can't walk past the left end of the counter
+S1_EXIT_RIGHT_X = 1900          # counter: Sean past this -> slide to the lobby ...
+S1_LOBBY_ENTER_X = 300          # ... and he walks on to this lobby-local x
+S1_LOBBY_EXIT_LEFT_X = 40       # lobby: Sean left of this -> slide back to the counter ...
+S1_COUNTER_ENTER_X = 1700       # ... and he walks on to this counter x
+S1_LOBBY_MAX_X = 1480           # lobby: the archway to the dining hall is Jayvee's job (Sean stops + one line)
+S1_FINDS_TO_END = 6             # the kitchen bell rings once this many things were found ...
+S1_ROAM_S = 75.0                # ... or after this long (seconds of free roaming; paused during lines / the claw game)
+S1_BELL_DELAY = 1.2             # pause after the last find before the bell
+S1_ALL_FOUND_HYPE = 4           # bonus for finding everything
+S1_COUNTER_STAND = {"menu": 700, "kiosk": 1560, "joshua": 1400}   # where Sean stands to look at a counter thing (world x)
+# lobby hotspots: id -> (cx, cy, w, h, stand_x), lobby-local; jokes in dialogue.json s1.lobby.<id>
+S1_LOBBY_HOTSPOTS = {
+    "sauce":   (112, 548, 170, 140, 330),
+    "napkins": (232, 540, 70, 96, 420),
+    "window":  (551, 540, 390, 352, 620),
+    "board":   (952, 563, 300, 270, 900),
+    "claw":    (1215, 470, 250, 500, 1000),
+    "joshua2": (1690, 440, 250, 420, 1400),
+    "robot":   (0, 0, 190, 170, 0),          # moves: rectangle + stand point follow the robot
+}
+S1_SAUCE_NOZZLE = (70, 610)     # where the ketchup squirts from (lobby-local)
+S1_PUDDLE = (520, 185, 0.55)    # sauce puddle on the floor (x, y, scale)
+S1_NAPKIN_FROM = (232, 545)
+S1_NAPKIN_N = 30
+S1_EOTM = (952, 563, 168, 186)  # inside of the empty picture frame on the notice board: Xue Xian's photo goes here
+S1_CLAW_CAB = (1215, 235, 250, 500)   # claw machine cabinet drawn in code: centre x, base y, w, h (lobby-local)
+S1_PLANT = (1560, 232, 1.55)    # potted plant (x, base y, scale)
+S1_LOBBY_JOSHUA = (1715, 262, 0.43)   # Joshua peeking out from behind the plant (x, feet y, scale)
+S1_JOSHUA_HIDE_DX = -110        # he slides this far behind the plant when clicked, then peeks out again
+S1_ROBOT = dict(x=(420, 1020), y=150, scale=0.42, speed=70)   # cleaning robot patrol
+S1_KID = dict(every=(8.0, 13.0), y=268, scale=0.42, speed=760)  # a kid zooms past now and then
+S1_CLAW_GAME = dict(
+    panel=(960, 590, 820, 760),  # close-up panel on screen (cx, cy, w, h)
+    rail_y=900, floor_y=330,     # claw rail and the top of the prize pile (screen y)
+    sweep=300, sweep_hz=0.24,    # claw swings +-sweep px around the panel centre, this many cycles per second
+    drop_s=0.9, grab_r=48,       # drop time; how close (px) the claw must be to a prize
+    prizes=(-230, -20, 200),     # prize x offsets from the panel centre
+    chute_x=-330, tries=3,
+)
+S1_CLAW_WIN_HYPE = 6
+S1_SIGN_Y = 790                 # height of the "Lobby >" / "< Counter" signs (above the sauce shelf)
+S1_BOT_ROUTE = ("claw", "board", "window", "napkins", "sauce")   # demo bot: what it walks to after entering the lobby
+ANIM_LEFT_CLIPS = {"sean_walk": "sean_walkl"}   # Animator: clip used when a never-mirrored character walks left
+PARTICLES.update({
+    "ketchup": dict(colors=[(220, 40, 30), (240, 70, 50), (190, 25, 20)], size=(7, 14), speed=(380, 700), life=(0.5, 0.9), gravity=1500, drag=0.3, shape="circle", grow=1.0, alpha=255, angle=(-35, -5)),
+})
 
 # ---- demo bot (record.py --demo / tests/s1s2_sim.py) ----
 S1_BOT_SEAT = 0
@@ -762,6 +831,8 @@ S4_HOME_S = 0.45              # seconds a missed piece takes to slide back home
 S4_SNAP_S = 0.25              # seconds a dropped piece takes to glide into its spot
 S4_GHOST_ALPHA = 90           # faded hint pictures on the tray (0..255)
 S4_DRAG_SCALE = 1.08          # a held piece is drawn a bit bigger (lifted towards the camera)
+S4_HAND_SCALE = 0.55          # the player's hand (reaching up from the bottom of the screen)
+S4_HAND_HOTSPOT = (0.5, 0.20) # fingertip in the 180-degree-turned hand image: x from left, y from TOP
 S4_BOT_EVERY = 0.35           # demo/test bot: seconds between placements
 S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
 S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
@@ -1163,3 +1234,61 @@ ANIM_TRAY_STEP_DIP = 90.0           # downward spring kick (px/s) on every footf
 ANIM_TRAY_STEP_ROLL_DEG = 1.6       # roll towards the landing foot, eased back by _update_tilt
 ANIM_TRAY_STEP_KICK = 40.0          # upward velocity (px/s) for the Pymunk pieces on each step (about 0.5 px hop)
 ANIM_TRAY_BRACE_DAMP = 0.4          # bracing (hold Down) cuts the roll and the jiggle to this share
+# --- TRAY CARRY (anim) --- docs/TRAY_CARRY_ANIM_PLAN.md. Read by scenes/trayrun.py (S5) and scenes/special.py (S4).
+# Only used with ANIM_ON = True; with it off S4/S5 draw and place the tray exactly as before.
+CARRY_ANCHORS = {   # id: (palm x - feet x, feet y - palm top, body x - feet x), prepared px; tools/measure_hands.py
+    "sean_carry": (0, 433, 3),
+    "sean_run_a": (12, 402, 15),
+    "sean_run_b": (-58, 402, -55),
+    "sean_run_c": (-6, 402, -3),
+    "sean_run_d": (27, 402, 30),
+    "sean_carry_crouch": (0, 344, 3),
+    "sean_jump_carry": (-14, 402, -9),
+    "sean_jump": (34, 380, -36),
+}
+CARRY_BODY_REF = "sean_carry"       # every carry frame is shifted so its head + chest line up with this one
+CARRY_PALM_SMOOTH = 30.0           # 1/s: the tray eases to the next frame's palm height instead of snapping
+CARRY_XFADE_S = 0.08                # cross-fade when the kind of frame changes (run / stand / crouch / jump)
+CARRY_STEP_LEN = 180.0              # world px per footstep, matched to the drawn stride (planted shoe moves
+                                    # 305 sprite px between contact frames run_a -> run_c, x S5_SEAN_SCALE 0.6)
+CARRY_START_SQUASH = 3.0            # dip (Spring impulse) when Sean starts walking
+CARRY_STOP_SETTLE = 4.0             # squash when he stops; the load keeps going down a moment
+CARRY_STOP_TRAY_KICK = 80.0         # px/s downward kick for the tray spring on a stop
+CARRY_TAKEOFF_S = 0.07              # push-off: the crouch frame is shown this long after take-off
+JUMP_TRAY_KICK = 220.0              # px/s: the tray lags behind the arms on take-off
+JUMP_AIR_TILT = 3.0                 # degrees of body tilt from the vertical speed while in the air
+JUMP_LAND_S = 0.12                  # landing crouch time
+JUMP_LAND_SQUASH = 4.0              # extra squash on landing (on top of the old landing kick)
+LAND_TRAY_KICK = 300.0              # px/s: the tray keeps falling a bit after the feet land
+JUMP_LAND_DUST = 8                  # extra dust particles on landing
+# S4 holding / catching the tray (scenes/special.py)
+CARRY_TALK_SWAY = 0.4               # talk sway while holding the tray (people carrying a full tray hold still)
+CARRY_BALANCE_DEG = 0.3             # slow balancing sway while holding it
+CARRY_BALANCE_HZ = 0.7
+S4_CATCH_REACH = 3.0                # stretch (Spring impulse) as Sean reaches up for the tray
+S4_CATCH_DIP = 10.0                 # knees give when its weight lands
+S4_CATCH_TRAY_KICK = 280.0          # px/s: the tray keeps going down a little, then springs back
+S4_CATCH_FOOD_SQUASH = -4.0         # every piece on the tray squashes on the catch
+S4_CATCH_POP_DELAY = 0.18           # the "READY!" pop comes just after the catch
+S4_CATCH_SFX, S4_CATCH_VOL = "sprite_walking_sound", 0.6   # soft thump (same sound as S5's landing)
+# Playtest fixes (Sat 14 Nov)
+SEATED_NOD_HZ, SEATED_NOD_PX = 2.1, 3.0   # S6 / finale: gentle talking nod when a real mouth flaps (was an 8.5 Hz bounce)
+VO_EXTRA_KEYS = {"s3.shout": "Xue Xian", "s3.shout_rush": "Xue Xian"}   # plain-string lines tools/make_vo.py also voices
+S3_SHOUT_FALLBACK_VO = "vo_xuexian_shout"  # old pitched bark, only used if a shout line has no voiced clip
+S3_SHOUT_VO_VOL = 0.8
+# Talking in emotion poses (docs/TALK_POSES_AUDIT.md): (mouth shut, mouth open), same body (0.3-2.4 % of pixels differ)
+ANIM_MOUTH.update({
+    "sean_cheer": ("sean_cheer_shut", "sean_cheer"),
+    "joshua_inspector": ("joshua_inspector", "joshua_inspector_open"),
+    "joshua_thumbs": ("joshua_thumbs_shut", "joshua_thumbs"),
+    "jayvee_excited": ("jayvee_excited_shut", "jayvee_excited"),
+    "jayvee_hungry": ("jayvee_hungry_shut", "jayvee_hungry"),
+    "xuexian_panic": ("xuexian_panic_shut", "xuexian_panic"),
+    "xuexian_point": ("xuexian_point_shut", "xuexian_point"),
+    "xuexian_thumbs": ("xuexian_thumbs_shut", "xuexian_thumbs"),
+})
+# a mouth variant is drawn at the same size correction as its pose (else the head jumps while talking)
+for _pose, (_shut, _open) in ANIM_MOUTH.items():
+    for _aid in (_shut, _open):
+        if _pose in S12_POSE_SCALE and _aid not in S12_POSE_SCALE:
+            S12_POSE_SCALE[_aid] = S12_POSE_SCALE[_pose]

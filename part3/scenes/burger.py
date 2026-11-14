@@ -27,6 +27,7 @@ from .kitchen_stations import tex, draw_tex, rot
 from .kitchen import script
 from .burger_stack import Stack, Layer, item_tex
 from .burger_drink import DrinkPour
+from ..core.animator import Animator
 
 K = arcade.key
 KEYS_DROP = (K.SPACE, K.DOWN, K.S)
@@ -42,10 +43,13 @@ class Seated:
         self.talking = False
         self.t = random.random() * 6
         self.hop = Spring(0.0, 0.0, 220, 9)
+        self.anim = Animator(name, scale) if C.ANIM_ON else None   # revamp: mouth pairs, talk-hold, blinks
 
     def update(self, dt):
         self.t += dt
         self.hop.update(dt)
+        if self.anim:
+            self.anim.update(dt, 0.0, self.talking)      # seated: never walks
 
     def _tex(self):
         pose = self.pose
@@ -55,12 +59,36 @@ class Seated:
         return tex(f"{self.name}_{pose}") if get_assets().has(f"{self.name}_{pose}") else tex(f"{self.name}_idle")
 
     def draw(self):
+        if self.anim:
+            self._draw_anim()
+            return
         t = self._tex()
         breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
         w, h = t.width * self.scale, t.height * self.scale * breathe
         bob = self.hop.value * 4 + (math.sin(self.t * 8.5) * 4 if self.talking else 0)
         ang = math.sin(self.t * 1.3) * 0.8
         arcade.draw_texture_rect(t, arcade.XYWH(self.x, self.bottom + h / 2 + bob, w, h), angle=ang)
+
+    def _draw_anim(self):
+        """Revamp draw (same as Actor._draw_anim, seated): the Animator picks the image(s); a real mouth
+        replaces the old fast talking bounce with a gentle nod; frames are normalised by ANIM_FRAME_DX/SCALE."""
+        a = self.anim
+        layers = a.layers(self.pose)
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        if a.flapping:
+            talk = math.sin(self.t * C.SEATED_NOD_HZ * math.tau) * C.SEATED_NOD_PX
+        else:
+            talk = math.sin(self.t * 8.5) * 4 if self.talking else 0.0
+        bob = self.hop.value * 4 + talk
+        ang = math.sin(self.t * 1.3) * 0.8
+        for aid, _mirror, k in layers:                    # seated characters are never mirrored
+            t = tex(aid)
+            fs = self.scale * C.ANIM_FRAME_SCALE.get(aid, 1.0)
+            w, h = t.width * fs, t.height * fs * breathe
+            x = self.x + C.ANIM_FRAME_DX.get(aid, 0) * self.scale
+            alpha = int(255 * max(0.0, min(1.0, k)))
+            if alpha > 0:
+                arcade.draw_texture_rect(t, arcade.XYWH(x, self.bottom + h / 2 + bob, w, h), angle=ang, alpha=alpha)
 
     @property
     def head(self):
@@ -173,7 +201,8 @@ class BurgerScene(Scene):
         for p in self.miss_pips:
             p.update(dt)
         for c in self.cast.values():
-            c.update(dt)
+            if not (C.ANIM_ON and c in self.speaking_rigs.values()):   # Scene.on_update already did
+                c.update(dt)
         self.cast["joshua"].hop.value = math.sin(self.time * 0.9) * 0.6       # Joshua sips... and watches
         self.stack.step(dt)
         if self.state == "card" and self.demo and self.state_t > 0.9:

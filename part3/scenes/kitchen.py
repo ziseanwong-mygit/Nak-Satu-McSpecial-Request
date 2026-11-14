@@ -17,6 +17,7 @@ from ..core.draw import outlined_rounded_rect, rounded_rect, draw_star
 from ..core.scene import Scene
 from ..core.tween import Spring, Value, clamp, lerp, out_cubic, smoothstep
 from ..core.animator import Animator
+from ..core import vo as vo_lookup
 from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, rot, tex
 
 _script_cache = None
@@ -108,17 +109,8 @@ class Actor:
         """Revamp draw: the same breathing / lean / nod maths as the old draw, but the image(s) come
         from the Animator. While cross-fading there are two layers in the SAME rectangle (all poses of a
         character share one canvas after prep_assets), the new one on top."""
-        a = self.anim
-        layers = a.layers(self.pose)
-        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
-        pulse = 0.0 if a.flapping else self.talk_amt * math.sin(self.t * 8.5) * 0.035   # a real mouth carries the speech
-        sq = self.squash.value * 0.06 + pulse
-        if a.frames_used:       # the drawn frames carry the leg motion: only a small dip on contact frames
-            bob = -C.ANIM_CONTACT_DROP if a.contact else 0.0
-        else:                   # no frames for this way (Sean walking left): the old step bob ("shuffle")
-            bob = abs(math.sin(self.phase)) * 22 * self.walk
-        bob += self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
-        ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + self.talk_amt * math.sin(self.t * 3.1) * 2.0
+        layers = self.anim.layers(self.pose)
+        breathe, sq, bob, ang = self._body_params()
         for aid, mirror, k in layers:
             t = self._layer_tex(aid, mirror)
             s = self.scale * self._pose_scale(aid)
@@ -130,6 +122,41 @@ class Actor:
             alpha = int(clamp(self.alpha * k, 0, 255))
             if alpha > 0:
                 arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), alpha=alpha, angle=ang)
+
+    def _body_params(self):
+        """(breathe, squash, bob, angle) of the body this frame: breathing, squash, step bob, nod and sway.
+        Shared by the draw and by body_point(), so things held in the hands move exactly with the body."""
+        a = self.anim
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        pulse = 0.0 if a.flapping else self.talk_amt * math.sin(self.t * 8.5) * 0.035   # a real mouth carries the speech
+        sq = self.squash.value * 0.06 + pulse
+        if a.frames_used:       # the drawn frames carry the leg motion: only a small dip on contact frames
+            bob = -C.ANIM_CONTACT_DROP if a.contact else 0.0
+        else:                   # no frames for this way (Sean walking left): the old step bob ("shuffle")
+            bob = abs(math.sin(self.phase)) * 22 * self.walk
+        bob += self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
+        sway = self.talk_amt * math.sin(self.t * 3.1) * 2.0
+        balance = 0.0
+        if self.pose == "carry":       # a full tray in the hands: hold still, only a slow balancing sway
+            sway *= C.CARRY_TALK_SWAY
+            balance = math.sin(self.t * C.CARRY_BALANCE_HZ * math.tau) * C.CARRY_BALANCE_DEG
+        ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + sway + balance
+        return breathe, sq, bob, ang
+
+    def body_point(self, px, py):
+        """World position of a point of the shown image, given in sprite px from the feet point
+        (px right of the centre line, py up from the feet), placed exactly like _draw_anim places the image
+        (scale, squash, breathing, bob, rotation about the image centre)."""
+        breathe, sq, bob, ang = self._body_params()
+        aid = self.anim.shown[0] if self.anim.shown else f"{self.name}_{self.pose}"
+        t = tex(aid)
+        fs = self.scale * self._pose_scale(aid) * C.ANIM_FRAME_SCALE.get(aid, 1.0)
+        sx, sy = fs * (1 - sq) / breathe, fs * (1 + sq) * breathe
+        h = t.height * sy
+        cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+        lx = px * sx
+        ly = (py + C.S3_ACTOR_FEET_PAD) * sy - h / 2      # from the image centre (the feet pad is inside the image)
+        return rot(lx, ly, self.x, cy, -ang)              # arcade's angle turns clockwise, rot() anti-clockwise
 
     def _is_flipped(self, asset_id, mirror):
         """True if _layer_tex draws this layer mirrored (the frame offset then points the other way)."""
@@ -447,7 +474,8 @@ class KitchenScene(Scene):
         self.shout_cd = C.S3_SHOUT_COOLDOWN
         self.tweens.to(self.shout_rise, "v", 1.0, 0.35, "out_back")
         self.peek.talking = False
-        self.audio.vo("vo_xuexian_shout", 0.8)
+        clip = vo_lookup.find_clip("Xue Xian", text) or C.S3_SHOUT_FALLBACK_VO
+        self.audio.vo(clip, C.S3_SHOUT_VO_VOL)
         self.tweens.after(0.1, lambda: self.peek.squash.kick(6))
 
     # ================================================================ end of scene
@@ -493,6 +521,8 @@ class KitchenScene(Scene):
         if self.window:      # the hands replace the system cursor only while the player is cooking
             self.window.set_mouse_visible(self.state not in ("play", "countdown"))
         for a in (self.xue, self.sean, self.peek):
+            if C.ANIM_ON and a in self.speaking_rigs.values():
+                continue            # Scene.on_update already updated it this frame (twice = mouths at double speed)
             a.update(dt)
         self.banner["t"] += dt
         self._update_juice(dt)

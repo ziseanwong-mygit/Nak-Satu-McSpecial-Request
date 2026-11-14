@@ -283,6 +283,62 @@ def strip(name, frames):
     bg[0].save(OUT / f"walk_{name}.gif", save_all=True, append_images=bg[1:], duration=110, loop=0)
 
 
+def shoe_centres(aid):
+    """x centres of the blue shoes in the bottom of a frame (Sean's sneakers)."""
+    a = img(aid)
+    op = a[..., 3] > 128
+    bot = np.nonzero(op)[0].max()
+    shoe = op & (a[..., 2] > 120) & (a[..., 2] - a[..., 0] > 40)
+    shoe[:int(bot - 140)] = False
+    cols = np.nonzero(np.bincount(np.nonzero(shoe)[1], minlength=a.shape[1]) > 3)[0]
+    groups = np.split(cols, np.nonzero(np.diff(cols) > 15)[0] + 1)
+    return sorted(g.mean() for g in groups if len(g))
+
+
+def check_carry():
+    """Tray carry (S4/S5): the palm table matches the art, the body alignment holds, the stride matches."""
+    print("\n== tray carry (CARRY_ANCHORS vs tools/measure_hands.py)")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import json
+    import measure_hands as M
+    meta = json.loads((CHAR_DIR / "meta.json").read_text(encoding="utf-8"))["sprites"]
+    ref = C.CARRY_ANCHORS[C.CARRY_BODY_REF]
+    for aid, want in C.CARRY_ANCHORS.items():
+        if not get_assets().has(aid):
+            print(f"  (skip {aid}: no art)")
+            continue
+        got = M.measure(aid, meta)[-1]
+        check(all(abs(g - w) <= 3 for g, w in zip(got, want)), f"{aid}: anchors {want} = measured {got}")
+        body_after = got[2] + (ref[2] - want[2])
+        check(abs(body_after - ref[2]) <= C.ANIM_ALIGN_TOL_PX, f"{aid}: body {body_after - ref[2]:+d} px from sean_carry after alignment")
+        palm_dx = got[0] + (ref[2] - want[2]) - ref[0]
+        if aid == "sean_jump":         # old art, arms out to one side: only used if sean_jump_carry is missing
+            print(f"  NOTE sean_jump (fallback only): palms {palm_dx:+d} px sideways; the tray follows them there")
+            continue
+        check(abs(palm_dx) <= 20, f"{aid}: palms {palm_dx:+d} px sideways from sean_carry's (the tray follows them)")
+    # stride: the planted shoe travels (front shoe of run_a -> back shoe of run_c) = one world step
+    if all(get_assets().has(f"sean_run_{c}") for c in "ac"):
+        a, c = shoe_centres("sean_run_a"), shoe_centres("sean_run_c")
+        sa = C.CARRY_ANCHORS["sean_run_a"][2]
+        sc_ = C.CARRY_ANCHORS["sean_run_c"][2]
+        travel = (a[-1] - sa) - (c[0] - sc_)                  # relative to the body, sprite px
+        step = travel * C.S5_SEAN_SCALE
+        slide = step - C.CARRY_STEP_LEN
+        check(abs(slide) <= 6, f"S5 stride: planted shoe moves {step:.0f} px per step, CARRY_STEP_LEN {C.CARRY_STEP_LEN:.0f} (slide {slide:+.0f})")
+    check("sean" in C.NO_FLIP, "Sean is in NO_FLIP (the S5 code never flips him)")
+
+
+def check_mouth_pairs():
+    """Every ANIM_MOUTH pair (incl. the emotion poses) is the same body: only the mouth changes."""
+    print("\n== mouth pairs (ANIM_MOUTH)")
+    for pose, (shut, opened) in sorted(C.ANIM_MOUTH.items()):
+        if not (get_assets().has(shut) and get_assets().has(opened)):
+            print(f"  (skip {pose}: art missing, the pose keeps the nod)")
+            continue
+        d = diff_pct(shut, opened)
+        check(d < 8.0, f"{pose}: {shut} / {opened} same body ({d:.1f}% px differ)")
+
+
 def main():
     measure = "--measure" in sys.argv
     random.seed(0)
@@ -294,6 +350,8 @@ def main():
         check_fade(name)
     check_fallback()
     check_align(measure)
+    check_carry()
+    check_mouth_pairs()
     print(f"\n{len(notes)} passed, {len(fails)} failed")
     for f in fails:
         print("  " + f)
