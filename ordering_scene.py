@@ -18,7 +18,7 @@ import arcade
 from PIL import Image, ImageDraw
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
-from cutscene import INK
+from cutscene import INK #reuse text colour from scene 1
 import ui
 from ui import FONT, FONT_BOLD
 
@@ -31,7 +31,7 @@ GEN_CHARACTERS = os.path.join(ASSET_DIR, "gen", "characters")
 # bottom of the front panel. Cut out and drawn again over Xue Xian so he stands behind it.
 COUNTER = [(0, 650), (1395, 550), (1398, 600), (1368, 708), (700, 950), (347, 1080), (0, 1080)]
 
-
+#convert img from top left to bottom left coordinates
 def counter_top_y(x):
     """Screen y of the counter's back edge at x."""
     return SCREEN_HEIGHT - (650 - 100 * x / 1395)
@@ -45,6 +45,20 @@ SOUNDS = {"click": "click.wav", "register": "cash_register.wav", "step": "footst
           "alarm": "order_alarm.wav", "hiss": "order_hiss.wav", "beep": "order_beep.wav",
           "clink": "order_clink.wav", "grind": "machine_malfunction_sound.mp3",
           "coin": "coin_drop_sound.mp3", "crowd": "crowd_background_noise.mp3"}
+# Playback volume per sound, set from each file's measured loudness (loudest 0.5 s, dBFS) so it lands on a
+# chosen level: crowd as a quiet bed about 10 dB under everything; clicks and beeps soft; the alarm under the
+# grinding instead of drowning it; the coin and the steam hiss as the loudest moments.
+#   sound      measured  ->  played at
+VOLUME = {"crowd": 0.25,     # -20.4  ->  -32
+          "step": 0.55,      # -24.8  ->  -30
+          "click": 0.57,     # -20.1  ->  -25
+          "beep": 0.17,      #  -9.7  ->  -25
+          "register": 0.57,  # -17.2  ->  -22
+          "clink": 0.52,     # -18.3  ->  -24 (first bounce; each later bounce is softer)
+          "alarm": 0.11,     #  -8.0  ->  -27, under the grinding
+          "grind": 1.0,      # -23.3  ->  -23 (the recording builds up by itself)
+          "coin": 1.0,       # -21.9  ->  -22
+          "hiss": 0.72}      # -15.1  ->  -18, the breakdown's climax
 
 ORDER_NO = "067"
 
@@ -107,19 +121,19 @@ def add_item(cart, item):
     cart[item] = cart.get(item, 0) + 1
     return True
 
-
+#for final price
 def cart_total(cart):
     return sum(PRICE[item] * n for item, n in cart.items())
 
-
+#money format
 def rm(amount):
     return f"RM {amount:.2f}"
 
-
+#if the user click on the object
 def hit(rect, x, y):
     return rect.left <= x <= rect.right and rect.bottom <= y <= rect.top
 
-
+#floor position
 FLOOR_Y = 115               # coin centre height when it lies on the floor
 COIN_SIZE = 110
 GRAVITY = 2600.0            # px / s^2
@@ -183,9 +197,17 @@ PAY_ICON = (880, 520)       # centre of the spinner / tick, over the menu tiles
 STAMP_TILT = 8              # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
 
 
+def seans_scene():
+    """The next scene: Sean's part (finding a seat, then the kitchen), which later hands on to Jayvee's."""
+    from part3.entry import Part3Start      # imported here so this file still loads without part3
+    return Part3Start()
+
+
 class OrderingScene(arcade.View):
-    def __init__(self):
+    def __init__(self, next_view=seans_scene):
+        """next_view: makes the view shown when the order is done; None stays on an end card (self-check)."""
         super().__init__()
+        self.next_view = next_view
         self.camera = arcade.Camera2D(
             projection=arcade.types.LRBT(-SCREEN_WIDTH / 2, SCREEN_WIDTH / 2, -SCREEN_HEIGHT / 2, SCREEN_HEIGHT / 2),
             position=(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2),
@@ -371,24 +393,24 @@ class OrderingScene(arcade.View):
                 return
             if kiosk:
                 self.paying = self.t
-                self.play("click", 0.6)
+                self.play("click")
             else:
-                self.play("click", 0.6)
+                self.play("click")
                 self.till_total = cart_total(self.cart)
                 self.next_step()
         elif hit(self.start_over, wx, wy):
-            self.play("click", 0.6, speed=0.8)
+            self.play("click", speed=0.8)
             self.cart = {}
         elif any(hit(r, wx, wy) for r in self.tabs.values()):
             self.section = next(name for name, r in self.tabs.items() if hit(r, wx, wy))
             self.tiles = self._layout_tiles()
             self.tile_fx = None
-            self.play("click", 0.5, speed=1.2)
+            self.play("click", 0.8, speed=1.2)
         else:
             for item, rect in self.tiles.items():
                 if hit(rect, wx, wy):
                     added = add_item(self.cart, item)
-                    self.play("beep" if kiosk else "click", 0.6, speed=1.0 if added else 0.6)
+                    self.play("beep" if kiosk else "click", speed=1.0 if added else 0.6)
                     self.tile_fx = (item, self.t, added)
                     self.ripples.append((wx, wy, self.t))
                     if added:                           # a dot flies from the food into its cart line
@@ -406,15 +428,15 @@ class OrderingScene(arcade.View):
         if self.paying is None:
             return
         if self.pay_stage() == "approved" and self.once("approved"):
-            self.play("register", 0.7)
-            self.play("beep", 0.6)
+            self.play("register")
+            self.play("beep")
             self.emit("sparkle", *PAY_ICON, 40)
             self.shake = max(self.shake, 5.0)
         if self.t - self.paying >= PAY_SECS:
             self.next_step()
 
     def _start_malfunction(self):
-        self.play("grind", 0.8, loop=True)          # the recording builds from quiet to loud by itself
+        self.play("grind", loop=True)          # the recording builds from quiet to loud by itself
         self.spawn = 0.0
 
     def _update_malfunction(self, dt):
@@ -424,7 +446,7 @@ class OrderingScene(arcade.View):
         if t < 4.0:
             self.shake = max(self.shake, 3 + t * 4.5)          # builds to about 21 px
         if t >= 1.5 and self.once("alarm"):
-            self.play("alarm", 0.5, loop=True)
+            self.play("alarm", loop=True)
         if 1.5 <= t < 4.0:
             self.spawn += 20 * dt
             while self.spawn >= 1:
@@ -435,7 +457,7 @@ class OrderingScene(arcade.View):
         if t >= 4.0 and self.once("blow"):
             self.stop("grind")
             self.stop("alarm")
-            self.play("hiss", 0.8)
+            self.play("hiss")
             self.flash = 255.0
             self.shake = 26.0
             self.emit("smoke", p.x, p.y, 60)
@@ -466,7 +488,7 @@ class OrderingScene(arcade.View):
         before = self._walk_frame()
         self.cast_x["Sean"] = min(KIOSK_X, self.cast_x["Sean"] + WALK_SPEED * dt)
         if self._walk_frame() != before:
-            self.play("step", 0.18)             # a foot lands each time the frame changes
+            self.play("step")             # a foot lands each time the frame changes
         if self.cast_x["Sean"] >= KIOSK_X:
             self.walking = False
             self.next_step()
@@ -487,12 +509,12 @@ class OrderingScene(arcade.View):
         if coin_step(c, dt * slow):
             self.bounces += 1
             self.emit("sparkle", c["x"], c["y"] - COIN_SIZE / 2, 12)
-            self.play("clink", 0.6 * 0.6 ** (self.bounces - 1))
+            self.play("clink", 0.6 ** (self.bounces - 1))
             self.shake = max(self.shake, 6.0)
             if self.first_bounce is None:                   # CLANG: the restaurant goes quiet and looks
                 self.first_bounce = self.t_step
                 self.alert_t, self.clang_x = self.t, c["x"]
-                self.play("coin", 0.9)
+                self.play("coin")
                 self.stop("crowd")
         settled = self.first_bounce is not None and self.t_step - self.first_bounce >= 6.0
         if settled or c["x"] > SCREEN_WIDTH + 50:
@@ -502,12 +524,12 @@ class OrderingScene(arcade.View):
         if math.hypot(wx - self.coin["x"], wy - self.coin["y"]) <= 80:
             self.caught = True
             self.emit("sparkle", self.coin["x"], self.coin["y"], 40)
-            self.play("beep", 0.7)
+            self.play("beep")
             self._end_coin()
 
     def _end_coin(self):
         if "crowd" not in self.loops:
-            self.play("crowd", 0.25, loop=True)
+            self.play("crowd", loop=True)
         self.queue.insert(0, CAUGHT if self.caught else MISSED)
         self.next_step()
 
@@ -515,22 +537,24 @@ class OrderingScene(arcade.View):
         if self.t_step >= 0.25 and self.once("land"):
             self.shake = 14.0
             self.emit("confetti", SCREEN_WIDTH / 2, 700, 120)
-            self.play("register", 0.7)
+            self.play("register")
         if self.t_step >= 1.5:
             self.next_step()
 
     def _update_end(self, dt):
         self.fade = min(255.0, self.fade + 400 * dt)
-        if self.fade >= 255.0:
-            # handoff: replace with self.window.show_view(<next scene>()) when the scenes are joined
+        if self.fade >= 255.0 and not self.done:
             self.done = True
+            if self.next_view:
+                self.window.show_view(self.next_view())
 
     # ------------------------------------------------------------------ sound
-    def play(self, key, volume, loop=False, speed=1.0):
+    def play(self, key, gain=1.0, loop=False, speed=1.0):
+        """Plays a sound at its VOLUME level times gain; a missing file is silently skipped."""
         if key not in self.sounds:
             return
         try:
-            player = arcade.play_sound(self.sounds[key], volume=volume, loop=loop, speed=speed)
+            player = arcade.play_sound(self.sounds[key], volume=VOLUME[key] * gain, loop=loop, speed=speed)
         except Exception:
             return
         if loop and player is not None:
@@ -542,7 +566,7 @@ class OrderingScene(arcade.View):
             arcade.stop_sound(player)
 
     def on_show_view(self):
-        self.play("crowd", 0.25, loop=True)
+        self.play("crowd", loop=True)
 
     def on_hide_view(self):
         for key in list(self.loops):

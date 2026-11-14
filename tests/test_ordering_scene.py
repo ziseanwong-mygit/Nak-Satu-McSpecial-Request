@@ -6,9 +6,11 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import pyglet
 
+import arcade                                 # noqa: E402
 import main                                   # noqa: E402  (GameWindow)
-from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, PRICE, SECTIONS, OrderingScene,  # noqa: E402
-                            add_item, cart_total, coin_step, counter_bottom_y, counter_top_y, new_coin, rm)
+from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, PRICE, SECTIONS, SOUNDS, VOLUME,  # noqa: E402
+                            OrderingScene, add_item, cart_total, coin_step, counter_bottom_y, counter_top_y,
+                            new_coin, rm)
 
 pyglet.options["audio"] = ("silent",)         # after the imports: importing arcade resets this option
 
@@ -22,7 +24,7 @@ def frame(scene, n=1):
 
 
 def fresh():
-    s = OrderingScene()
+    s = OrderingScene(next_view=None)         # stay on the end card instead of starting Sean's scene
     window.show_view(s)
     frame(s)
     return s
@@ -89,6 +91,43 @@ def test_missing_sound_is_silent():
     s.play("no_such_sound", 1.0)
     s.play("no_such_sound", 1.0, loop=True)
     assert "no_such_sound" not in s.loops
+
+
+def test_hands_over_to_the_next_scene():
+    class Next(arcade.View):
+        pass
+    s = fresh()
+    s.next_view = Next
+    s.queue = []; s.next_step()                       # jump to the end
+    frame(s, 60)
+    assert isinstance(window.current_view, Next)
+
+
+def test_next_scene_is_seans_part():
+    from part3.entry import Part3Start
+    assert isinstance(OrderingScene().next_view(), Part3Start)
+
+
+def test_every_sound_has_a_volume():
+    assert set(VOLUME) == set(SOUNDS) and all(0 < v <= 1 for v in VOLUME.values())
+
+
+def test_clicks_land_on_a_16_by_10_screen():
+    """Josh's laptop is 1920x1200: the 16:9 game gets black bars, and a click must still hit what it shows."""
+    window.set_size(1920, 1200)
+    try:
+        s = fresh()
+        window.on_resize(1920, 1200)
+        assert round(s.camera.viewport.bottom) == 60                 # 60 px bars top and bottom
+        to_malfunction(s); to_kind(s, "choice")
+        target = s.choices[1]
+        px, py = s.camera.project((target.x, target.y))[:2]           # where the button is on the real screen
+        assert py != target.y                                         # (the bars really shift it)
+        s.on_mouse_press(px, py, 1, 0); frame(s)
+        assert s.kind == "say" and "Next till" in s.step[2]
+    finally:
+        window.set_size(1920, 1080)
+        window.on_resize(1920, 1080)
 
 
 def test_cart():
