@@ -200,8 +200,8 @@ class VsView(arcade.View):
         )
 
         rule_str = cfg["rule"]
-        if self.round_num == 1 and self.handicap:
-            rule_str += " (Handicap: Sean starts with half HP!)"
+        # if self.round_num == 1 and self.handicap:
+        #     rule_str += " (Handicap: Sean starts with half HP!)"
         self.txt_card_rule = arcade.Text(
             rule_str, cx, cy - h / 2 + 38, (110, 30, 30), font_size=19,
             font_name=FONT, italic=True, anchor_x="center", anchor_y="center"
