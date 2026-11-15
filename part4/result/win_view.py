@@ -189,7 +189,8 @@ class WinView(arcade.View):
             self.fade = min(255.0, self.fade + 400 * dt)
             if self.fade >= 255.0:
                 if self.target == "finish":
-                    arcade.exit()
+                    from .ending_view import EndingCutsceneView
+                    self.window.show_view(EndingCutsceneView())
                 else:
                     try:
                         from cutscene import MenuView
