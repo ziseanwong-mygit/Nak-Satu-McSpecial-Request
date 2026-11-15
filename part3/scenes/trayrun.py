@@ -1,6 +1,6 @@
 """S5 - Tray Run (alpha). Sean carries the loaded tray across the dining hall to Jayvee's table.
 
-State machine:  intro (items drop onto the tray + dialogue) -> card (how to play) -> play -> win | slip | lost
+State machine:  intro (Sean holds the tray loaded in S4 + dialogue) -> card (how to play) -> play -> win | slip | lost
 
 What is simulated where:
   Sean      hand-written platformer physics: momentum, skid, jump (coyote time, jump buffer, short hop), brace
@@ -23,6 +23,9 @@ from ..core.tween import Spring, Value, clamp, out_cubic, smoothstep
 from .kitchen_stations import tex, draw_tex, rot
 from .kitchen import script
 from .trayrun_tray import Tray
+from ..core.tray_spring import TraySpring
+from ..core.animator import Animator
+from ..core.assets import get_assets
 
 K = arcade.key
 KEYS_LEFT, KEYS_RIGHT = (K.LEFT, K.A), (K.RIGHT, K.D)
@@ -51,11 +54,23 @@ def mirrored(asset_id):
     return _mirrored[asset_id]
 
 
+class _Talker:
+    """Jayvee at the S5 goal: just enough of an actor for the dialogue (talking flag) and the Animator."""
+
+    def __init__(self, name, scale):
+        self.name, self.talking = name, False
+        self.anim = Animator(name, scale)
+
+    def update(self, dt):
+        self.anim.update(dt, 0.0, self.talking)
+
+
 class Hazard:
     def __init__(self, index, kind, x):
         self.index, self.kind, self.x = index, kind, float(x)
         self.spec = C.S5_HAZARD_SPEC[kind]
         self.awake = False          # moving hazards start rolling when Sean gets close
+        self.harmless = False       # set after a last-chance save: this one cannot trip Sean again
         self.spin = 0.0
         self.t = random.random() * 6
 
@@ -100,6 +115,9 @@ class TrayRunScene(Scene):
         self.tilt = 0.0
         self.hazards = [Hazard(i, k, x) for i, (k, x) in enumerate(C.S5_HAZARDS)]
         self.slip_at, self.spill_origin = 0.0, (0.0, 0.0)
+        self.catch_used = False             # the last-chance catch works once per run
+        self.catch_t, self.catch_hz, self.catch_tick = 0.0, None, 0.0
+        self.safe_t = 0.0                   # seconds of slip immunity after a save
         self.fallen = []                    # items that left the tray: simple falling sprites
         self.floaters = []
         self.lost = 0
@@ -111,6 +129,9 @@ class TrayRunScene(Scene):
         self.hint_t = 0.0
         self.jayvee_pose = "idle"
         self.jayvee_hop = Spring(0.0, 0.0, 200, 8)
+        self.jayvee_talk = _Talker("jayvee", C.S5_JAYVEE_SCALE) if C.ANIM_ON else None
+        if self.jayvee_talk:
+            self.speaking_rigs = {"Jayvee": self.jayvee_talk}   # the dialogue flaps his mouth during his lines
         self.bot_slips = (self.demo and C.S5_BOT_SLIPS_FIRST and S.retries.get(5, 0) == 0)
 
         full = tex("bg_dining1")
@@ -122,14 +143,25 @@ class TrayRunScene(Scene):
         if self.demo:
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
+        # revamp: the drawn tray follows Sean's hands through a damped spring (lag + bounce), see _update_tray_spring
+        self.jump_t = 0.0                   # time since take-off (crouch frame for the push-off)
+        self.land_t = 0.0                   # time left in the landing crouch
+        self.was_walking = False
+        self.shown = None                   # frame key drawn last frame: ("walk", i) or ("pose", sprite id)
+        self.fade_from, self.fade = None, 1.0   # cross-fade between two frame keys (CARRY_XFADE_S)
+        self.palm_d = [0.0, 0.0]            # palms of the frame on screen relative to sean_carry's (smoothed)
+        hx, hy = self._hands_pos()
+        self.tray_spring = TraySpring(hx, hy, *C.ANIM_TRAY_SPRING, C.ANIM_TRAY_MAX_LAG)
+        self.step_side = 1                  # which foot lands next: the tray rolls a little to that side
         self._start_intro()
 
     # ================================================================ intro: the food drops onto the tray
     def _start_intro(self):
-        for i, it in enumerate(self.tray.items):
-            it.fly = 900.0
-            self.tweens.to(it, "fly", 0.0, 0.55, "out_bounce", delay=0.5 + i * 0.45,
-                           on_done=lambda *_: self._thunk())
+        if C.S5_INTRO_DROP:                 # optional: the food drops in again (off: the tray arrives loaded from S4)
+            for i, it in enumerate(self.tray.items):
+                it.fly = 900.0
+                self.tweens.to(it, "fly", 0.0, 0.55, "out_bounce", delay=0.5 + i * 0.12,
+                               on_done=lambda *_: self._thunk())
         self.tweens.after(0.4, lambda: self.dialogue.play_key(
             "s5.intro", {"Xue Xian": C.S5_XUEXIAN_BUBBLE}, on_done=self._show_card))
 
@@ -168,6 +200,8 @@ class TrayRunScene(Scene):
         self.real_t += real
         self.banner["t"] += real
         self.squash.update(dt)
+        if C.ANIM_ON:
+            self._update_carry_anim(dt)
         self.jayvee_hop.update(dt)
         self.held = self.keys | (self._bot_keys() if self.demo else set())
         if self.state == "card" and self.demo and self.state_t > 0.9:
@@ -178,9 +212,12 @@ class TrayRunScene(Scene):
             self._check_tray()
             self._check_goal()
             self.hint_t += dt
+        elif self.state == "catch":
+            self._update_catch(real)
         elif self.state in ("slip", "win", "lost"):
             self._coast(dt)
         self.tray.step(dt, self.ax if self.state == "play" else 0.0, not self.on_ground, self.brace)
+        self._update_tray_spring(dt)
         self._update_tilt(dt)
         self._update_fallen(dt)
         self._update_camera(dt)
@@ -229,6 +266,9 @@ class TrayRunScene(Scene):
             self.vy, self.on_ground, self.jump_buf, self.jump_cut = C.S5_JUMP_V, False, 0.0, False
             self.air_t = C.S5_COYOTE + 1
             self.pose = "jump"
+            self.jump_t = 0.0
+            if C.ANIM_ON:                       # the arms push the tray up: it lags, then catches up
+                self.tray_spring.kick(-C.JUMP_TRAY_KICK)
             self.squash.kick(-7)
             self.audio.sfx("sprite_jumping_sound", 0.7)
             self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, 6)
@@ -246,6 +286,11 @@ class TrayRunScene(Scene):
         self.y, self.vy, self.on_ground = 0.0, 0.0, True
         self.pose = "carry"
         self.squash.kick(9)
+        if C.ANIM_ON:                           # knees take the landing (crouch frame), the tray keeps falling a bit
+            self.land_t = C.JUMP_LAND_S
+            self.squash.kick(C.JUMP_LAND_SQUASH)
+            self.tray_spring.kick(-C.LAND_TRAY_KICK)
+            self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, C.JUMP_LAND_DUST)
         self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, 10)
         self.audio.sfx("sprite_walking_sound", 0.7, speed=0.8)
         self.rig.shake(0.08)
@@ -254,10 +299,24 @@ class TrayRunScene(Scene):
         if not self.on_ground:
             return
         before = int(self.step_phase)
-        self.step_phase += abs(self.vx) * dt / C.S5_STEP_LEN
-        self.stride += self.vx * dt / (2 * C.S5_STEP_LEN)
+        step_len = C.CARRY_STEP_LEN if C.ANIM_ON else C.S5_STEP_LEN   # revamp: matched to the drawn stride
+        self.step_phase += abs(self.vx) * dt / step_len
+        self.stride += self.vx * dt / (2 * step_len)
         if int(self.step_phase) != before:
             self.audio.sfx("sprite_walking_sound", 0.5, speed=random.uniform(0.92, 1.1))
+            if C.ANIM_ON:
+                self._step_on_tray()
+
+    def _step_on_tray(self):
+        """Revamp: one footfall carrying a full tray. Dust at the shoe, the tray dips (spring kick) and
+        rolls a little towards the foot that landed (left, right, left...), and the Pymunk food gets a tiny
+        upward jiggle, so the load visibly reacts in time with his steps."""
+        self.particles.burst("dust", self.x, C.S5_FLOOR_Y + 6, C.ANIM_DUST_N)
+        self.tray_spring.kick(-C.ANIM_TRAY_STEP_DIP)
+        brace = C.ANIM_TRAY_BRACE_DAMP if self.brace else 1.0      # braced hands steady the tray
+        self.tilt += self.step_side * C.ANIM_TRAY_STEP_ROLL_DEG * brace   # _update_tilt eases it back
+        self.step_side = -self.step_side
+        self.tray.jiggle(C.ANIM_TRAY_STEP_KICK * brace)
 
     def _coast(self, dt):
         """After the run ended (win / slip): Sean slides to a stop, gravity still applies."""
@@ -285,20 +344,76 @@ class TrayRunScene(Scene):
             sp = hz.spec
             if sp["speed"] and not hz.awake and hz.x - self.x < sp["wake"]:
                 hz.awake = True
-                self.audio.sfx("whoosh", 0.4, speed=0.8)
+                self.audio.sfx(C.S5_HAZARD_CUE.get(hz.kind, "whoosh"), 0.5)   # each moving hazard announces itself
             if hz.awake:
                 hz.x -= sp["speed"] * dt
                 hz.spin += sp["speed"] * dt * 1.6
             # Sean's hit box is only his shoes: |dx| small AND his feet lower than the hazard's top
-            if abs(hz.x - self.x) < sp["w"] / 2 + C.S5_FEET_HALF_W and self.y < sp["h"]:
-                self._slip(hz)
+            if abs(hz.x - self.x) < sp["w"] / 2 + C.S5_FEET_HALF_W and self.y < sp["h"] and not hz.harmless and self.safe_t <= 0:
+                if C.S5_CATCH_ENABLED and not self.catch_used and not self.bot_slips:
+                    self._catch_start(hz)
+                else:
+                    self._slip(hz)
                 return
+        self.safe_t = max(0.0, self.safe_t - dt)
         self.hazards = [hz for hz in self.hazards if hz.x > self.cam_x - 400]
+
+    # ---------------------------------------------------------------- last-chance catch (Wow 2)
+    def _catch_start(self, hz):
+        """First slip of the run: time almost stops and a ring shrinks around the tray.
+        Click (or SPACE) before it closes = Sean catches his balance; too late = the normal slip."""
+        self.state, self.state_t = "catch", 0.0
+        self.catch_used, self.catch_hz, self.catch_t, self.catch_tick = True, hz, 0.0, 0.0
+        self.time_scale = C.S5_CATCH_SLOWMO
+        self.audio.muffled = True
+        self.flash.v = 0.6
+        self.tweens.to(self.flash, "v", 0.0, 0.1)
+        self.rig.shake(0.35)
+        self.audio.sfx("sprite_slipping_sound", 0.5, speed=0.7)
+
+    def _update_catch(self, real):
+        self.catch_t += real
+        u = clamp(self.catch_t / C.S5_CATCH_WINDOW)
+        if self.catch_t >= self.catch_tick:              # ticks speed up as the ring closes
+            self.audio.sfx("catch_tick", 0.8, speed=1.0 + 0.6 * u)
+            self.catch_tick = self.catch_t + 0.16 - 0.10 * u
+        if self.demo and u >= C.S5_CATCH_BOT_AT:
+            self._catch_save()
+        elif u >= 1.0:                                   # too late: the slip happens after all
+            self._catch_end()
+            self._slip(self.catch_hz)
+
+    def _catch_end(self):
+        self.time_scale = 1.0
+        self.audio.muffled = False
+
+    def _catch_save(self):
+        if self.state != "catch":
+            return
+        self._catch_end()
+        self.state, self.state_t = "play", 0.0
+        self.catch_hz.harmless = True                    # this obstacle is behind him now
+        self.safe_t = C.S5_CATCH_SAFE_S
+        self.vx *= 0.45                                  # the stumble costs speed...
+        if self.lost < C.S5_MAX_LOST - 1:                # ...and one item (never the one that would end the run)
+            self.tray.toss_one(*C.S5_CATCH_TOSS)
+        else:
+            self.tray.kick(500, False)
+        self.squash.kick(12)
+        self.hit_stop(0.08)
+        self.rig.shake(0.4)
+        self.audio.sfx("sting_success", 0.9)
+        ox, oy = self._tray_pos()
+        self.particles.burst("star", ox, oy + 60, 30)
+        self.floater(script()["s5.saved"], self.x, C.S5_FLOOR_Y + 620, C.GOLD, 64)
+        self.postfx.pulse((255, 215, 90), 0.6, 0.6)      # gold flash round the screen edge: saved!
+        S.add_hype(C.S5_CATCH_HYPE)
 
     def _slip(self, hz):
         """Proposal rule: touching an obstacle = slip = Game Over. Slow-mo, food flies (Pymunk), clatter."""
         self.state, self.state_t = "slip", 0.0
         self.slip_at = self.real_t
+        self.postfx.pulse((255, 60, 50), 0.7, 0.9)       # red flash round the screen edge
         self.pose = "slip"
         self.on_ground = False
         self.vy = 620.0
@@ -315,6 +430,8 @@ class TrayRunScene(Scene):
         self.flash.v = 1.0
         self.tweens.to(self.flash, "v", 0.0, 0.5)
         self.audio.sfx("sprite_slipping_sound", 0.9)
+        if hz.kind == "puddle":
+            self.audio.sfx("splash", 0.9)
         self.tweens.after(0.35, lambda: self._jingle("fail"))
         self.particles.burst("star", self.x, C.S5_FLOOR_Y + 330, 26)
         self.particles.burst("water" if hz.kind in ("puddle", "ice_pile") else "spark", hz.x, C.S5_FLOOR_Y + 20, 22)
@@ -328,10 +445,13 @@ class TrayRunScene(Scene):
             wx, wy = rot(it.body.position.x, it.body.position.y, ox, oy, self.tilt)
             self.fallen.append(dict(item=it, x=wx, y=wy, vx=self.vx + it.body.velocity.x, vy=it.body.velocity.y,
                                     ang=math.degrees(it.body.angle), spin=random.uniform(-500, 500), landed=False, t=0.0))
+            if not it.counted:                          # a plate: it clatters but is not an ingredient
+                self.audio.sfx("tray_clatter", 0.6)
+                continue
             self.lost += 1
             self.rig.shake(0.3)
             self.audio.sfx("fail_soft", 0.8)
-            self.floater(script()["s5.lost"].format(item=it.spec["label"]), wx, wy + 120, C.RED, 40)
+            self.floater(script()["s5.lost"].format(item=it.label), wx, wy + 120, C.RED, 40)
             S.add_hype(-2)
         if self.lost >= C.S5_MAX_LOST and self.state == "play":
             self.state, self.state_t = "lost", 0.0
@@ -350,7 +470,9 @@ class TrayRunScene(Scene):
             f["ang"] += f["spin"] * dt
             if f["y"] <= floor:
                 f["y"], f["landed"] = floor, True
-                self.particles.burst("grease" if f["item"].spec["id"] != "coke" else "drop", f["x"], floor, 16)
+                f["ang"] = round(f["ang"] / 90) * 90            # it comes to rest flat or on its side
+                wet = f["item"].id in C.S5_WET_ITEMS
+                self.particles.burst("drop" if wet else "grease", f["x"], floor, 16)
                 self.audio.sfx("thunk_patty", 0.8)
 
     def _check_goal(self):
@@ -360,6 +482,9 @@ class TrayRunScene(Scene):
         self.win = True
         self.stars = C.S5_STARS_BY_LOST.get(self.lost, 1)
         self.banner = dict(text=script()["s5.win_banner"], t=0.0)
+        n = len(self.tray.counted)                      # end check: how many ingredients made it
+        self.floater(script()["s5.delivered"].format(left=self.tray.left, total=n), self.x - C.S5_DELIVERED_DX, C.S5_FLOOR_Y + C.S5_DELIVERED_DY,
+                     C.GOLD if self.tray.left == n else (255, 160, 90), 48)
         self.jayvee_pose = "excited"
         self.jayvee_hop.kick(10)
         self._jingle("win")
@@ -375,8 +500,155 @@ class TrayRunScene(Scene):
         return self.pose == "carry" and self.on_ground and abs(self.vx) > C.S5_WALK_MIN_SPEED
 
     def _tray_pos(self):
+        """Where the tray is drawn (its top-edge centre). With ANIM_ON it is the spring's position, which
+        trails the hands a little; otherwise exactly the hands (the old behaviour)."""
+        if not C.ANIM_ON:
+            return self._hands_pos()
+        return self.tray_spring.pos
+
+    def _update_tray_spring(self, dt):
+        """Damped spring (core/tray_spring.py): speeding up, jumping or a step dip leave the tray a few px
+        behind, then it catches up and overshoots slightly. The lag is clamped to the palms."""
+        ax = self.ax if self.state == "play" else 0.0      # the hands' acceleration drives the lag
+        self.tray_spring.update(*self._hands_pos(), dt, ax=ax)
+
+    def _hands_pos(self):
+        """World position of the tray picture's TOP EDGE centre when it rests on Sean's palms."""
+        if C.ANIM_ON:
+            return self._palms_on_frame()
+        return self._hands_pos_old()
+
+    def _hands_pos_old(self):
+        """Kill-switch path (ANIM_ON = False), worked out like S4's SpecialRequestScene._hands: the tray's
+        underside rests on the sean_carry palms, whatever frame is shown."""
         bob = -self.cycle.drop(self.stride) * C.S5_SEAN_SCALE if self._walking() else 0.0   # the hands follow the body
-        return (self.x + C.S5_TRAY_OFFSET[0], C.S5_FLOOR_Y + self.y + C.S5_TRAY_OFFSET[1] + bob)
+        dx, dy = C.S4_CARRY_HANDS
+        top = (dy - C.S5_FEET_PAD) * C.S5_SEAN_SCALE + self.tray.h - C.S4_TRAY_SINK * self.tray.g   # Sean's shoes are drawn S5_FEET_PAD lower
+        return (self.x + dx * C.S5_SEAN_SCALE, C.S5_FLOOR_Y + self.y + top + bob)
+
+    # ---------------------------------------------------------------- revamp: carry animation (ANIM_ON)
+    def _update_carry_anim(self, dt):
+        """Timers for the jump phases, the start/stop weight shifts and the frame cross-fade."""
+        if not self.on_ground:
+            self.jump_t += dt
+        self.land_t = max(0.0, self.land_t - dt)
+        self.fade = min(1.0, self.fade + dt / C.CARRY_XFADE_S)
+        walking = self._walking()
+        if self.state == "play" and walking != self.was_walking and self.on_ground:
+            if walking:                                       # anticipation: dip before the first step
+                self.squash.kick(-C.CARRY_START_SQUASH)
+            else:                                             # settle: the load keeps going down a moment
+                self.squash.kick(C.CARRY_STOP_SETTLE)
+                self.tray_spring.kick(-C.CARRY_STOP_TRAY_KICK)
+                self.tray.jiggle(C.ANIM_TRAY_STEP_KICK)
+        self.was_walking = walking
+        tx, ty = self._palm_delta(self._key_id(self._frame_key()))
+        k = min(1.0, dt * C.CARRY_PALM_SMOOTH)            # frame swaps move the palms a few px: ease, don't snap
+        self.palm_d[0] += (tx - self.palm_d[0]) * k
+        self.palm_d[1] += (ty - self.palm_d[1]) * k
+
+    def _palm_delta(self, aid):
+        """(dx, dy) sprite px: where this frame's palms are compared with sean_carry's (after body alignment)."""
+        ref = C.CARRY_ANCHORS[C.CARRY_BODY_REF]
+        a = C.CARRY_ANCHORS.get(aid, ref)
+        return a[0] + self._body_shift(aid) - ref[0], a[1] - ref[1]
+
+    def _frame_key(self):
+        """What Sean shows this frame: ("walk", frame index) or ("pose", sprite id).
+        Jump phases: push-off crouch -> sean_jump_carry in the air -> landing crouch -> run / carry.
+        Holding Down while standing still = the brace crouch. Missing art falls back to today's pose."""
+        has = get_assets().has
+        crouch = has("sean_carry_crouch")
+        if self.pose == "jump":
+            if crouch and self.jump_t < C.CARRY_TAKEOFF_S:
+                return ("pose", "sean_carry_crouch")
+            return ("pose", "sean_jump_carry" if has("sean_jump_carry") else "sean_jump")
+        if self.pose == "carry" and crouch and self.on_ground:
+            if self.land_t > 0 or (self.brace and self.state == "play" and abs(self.vx) < C.S5_WALK_MIN_SPEED):
+                return ("pose", "sean_carry_crouch")
+        if self._walking():
+            return ("walk", self.cycle.index(self.stride))
+        return ("pose", f"sean_{self.pose}")
+
+    def _key_id(self, key):
+        """Sprite id of a frame key (None for baked walk frames, which have no id)."""
+        if key[0] == "walk":
+            return self.cycle.ids[key[1]] if self.cycle.ids else None
+        return key[1]
+
+    def _body_shift(self, aid):
+        """Sprite px to move this frame so Sean's head and chest stay where they are in sean_carry
+        (the run frames were drawn with the body up to 85 px apart on the canvas)."""
+        ref = C.CARRY_ANCHORS.get(C.CARRY_BODY_REF)
+        a = C.CARRY_ANCHORS.get(aid)
+        return (ref[2] - a[2]) if (ref and a) else 0.0
+
+    def _sean_xform(self, key):
+        """How one frame is placed: (texture, feet point fx/fy, centre offset in sprite px, squash, breathe, lean).
+        Used both to draw Sean and to find his palms, so the tray always sits where the hands ARE."""
+        sc = C.S5_SEAN_SCALE
+        fx, fy = self.x, C.S5_FLOOR_Y + self.y
+        if key[0] == "walk":
+            t = self.cycle.textures[key[1]]
+            px, py = self.cycle.feet()
+            dx, dy = t.width / 2 - px, py - t.height / 2
+            if not self.cycle.baked:                      # drawn frames sink a little on contact frames
+                fy -= self.cycle.drops[key[1]] * sc
+        else:
+            t = tex(key[1])
+            dx, dy = feet_to_centre(key[1])
+            if key[1] == "sean_jump":                     # old jump art: arms out to the side, drawn higher
+                fy += C.S5_JUMP_SPRITE_LIFT
+        dx += self._body_shift(self._key_id(key))
+        speed = clamp(abs(self.vx) / C.S5_MAX_SPEED)
+        sq = self.squash.value * 0.05 + (0.06 if self.brace and self.on_ground else 0.0)
+        breathe = 1 + math.sin(self.time * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        lean = -clamp(self.ax / C.S5_SKID, -1, 1) * C.S5_LEAN_DEG
+        lean += math.sin(self.step_phase * math.pi) * 1.5 * speed
+        if not self.on_ground and self.pose == "jump":     # a little rotation with the vertical speed
+            lean += clamp(self.vy / C.S5_JUMP_V, -1, 1) * C.JUMP_AIR_TILT
+        if self.pose == "slip":
+            lean = self.spin.v
+        if self.state == "catch":
+            lean = 16 + math.sin(self.real_t * 22) * 7
+        return t, fx, fy, dx, dy, sq, breathe, lean
+
+    def _palms_on_frame(self):
+        """Tray top-edge target: the palms of the frame on screen (CARRY_ANCHORS, measured from the art by
+        tools/measure_hands.py), placed with the same scale / squash / breathing / lean as the sprite."""
+        key = self._frame_key()
+        _, fx, fy, _, _, sq, breathe, lean = self._sean_xform(key)
+        hx, hy = C.S4_CARRY_HANDS                          # tuned palm point on sean_carry
+        hx += self.palm_d[0]                               # + this frame's palms relative to sean_carry's
+        hy += self.palm_d[1]
+        sc = C.S5_SEAN_SCALE
+        if self.state != "play":                           # windmilling / slipping: keep the old upright maths
+            lean = 0.0
+        px, py = rot(hx * sc * (1 + sq), (hy - C.S5_FEET_PAD) * sc * (1 - sq) * breathe, fx, fy, lean)
+        return px, py + self.tray.h - C.S4_TRAY_SINK * self.tray.g
+
+    def _draw_sean_anim(self):
+        """Revamp draw: the frame from _frame_key(), body-aligned; a short cross-fade when the kind of
+        frame changes (run <-> stand <-> crouch <-> jump), the old one solid underneath."""
+        key = self._frame_key()
+        family = "walk" if key[0] == "walk" else key[1]
+        if self.shown is not None and family != ("walk" if self.shown[0] == "walk" else self.shown[1]):
+            self.fade_from, self.fade = self.shown, 0.0
+        self.shown = key
+        shadow = clamp(1 - self.y / 500, 0.4, 1)
+        arcade.draw_ellipse_filled(self.x, C.S5_FLOOR_Y - 2, 210 * shadow, 30 * shadow, (0, 0, 0, int(90 * shadow)))
+        if self.fade < 1.0 and self.fade_from:
+            self._draw_sean_layer(self.fade_from, 1.0 - self.fade)
+            self._draw_sean_layer(key, min(1.0, 2.0 * self.fade))
+        else:
+            self._draw_sean_layer(key, 1.0)
+
+    def _draw_sean_layer(self, key, alpha):
+        t, fx, fy, dx, dy, sq, breathe, lean = self._sean_xform(key)
+        sc = C.S5_SEAN_SCALE
+        w, h = t.width * sc * (1 + sq), t.height * sc * (1 - sq) * breathe
+        cx, cy = rot(dx * sc, (dy - C.S5_FEET_PAD) * sc * (1 - sq) * breathe, fx, fy, lean)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-lean, alpha=int(255 * clamp(alpha)))
 
     def _update_tilt(self, dt):
         """Visual only: the tray tips back when Sean speeds up and forward when he brakes."""
@@ -418,12 +690,14 @@ class TrayRunScene(Scene):
     # ================================================================ drawing (world space: scrolls with the camera)
     def draw_world(self):
         self._draw_background()
+        self._draw_floor()
         self._draw_goal()
         for hz in self.hazards:
             self._draw_hazard(hz)
         self._draw_fallen()
         self._draw_sean()
         self._draw_tray()
+        self._draw_catch_ring()
         self._draw_lamps()
         self._draw_speed_lines()
         self._draw_floaters()
@@ -432,12 +706,40 @@ class TrayRunScene(Scene):
         first = int(self.cam_x // C.W) - 1
         for i in range(first, first + 4):               # only the tiles near the camera
             t = self.bg if i % 2 == 0 else self.bg_flip
-            arcade.draw_texture_rect(t, arcade.LBWH(i * C.W, -40, C.W + 2, C.H + 80))
+            arcade.draw_texture_rect(t, arcade.LBWH(i * C.W, C.S5_BG_Y, C.W + 2, C.H + 80))
         # the secret inspector is in every scene: Joshua watches from a table in the back
         jt = tex("joshua_idle")
         sc = C.S5_JOSHUA_SCALE
-        arcade.draw_texture_rect(jt, arcade.XYWH(C.S5_JOSHUA_X, 330 + jt.height * sc / 2 + math.sin(self.time * 1.7) * 3,
+        jy = C.S5_JOSHUA_Y + C.S5_BG_Y + 40              # his table is part of the background, so he moves with it
+        arcade.draw_texture_rect(jt, arcade.XYWH(C.S5_JOSHUA_X, jy + jt.height * sc / 2 + math.sin(self.time * 1.7) * 3,
                                                  jt.width * sc, jt.height * sc), alpha=235)
+
+    def _draw_floor(self):
+        """The walkway Sean runs on, drawn in code below the (raised) background picture.
+        It continues the picture's own floor: same colour, and tile lines in perspective whose vanishing
+        point is the screen centre, so they fan out towards the viewer and slide past as the camera moves."""
+        top, blend = C.S5_BG_Y, C.S5_FLOOR_BLEND
+        x0, x1 = self.cam_x - 400, self.cam_x + C.W + 400
+        r, g, b = C.S5_FLOOR_COLOR
+        bands = C.S5_FLOOR_BANDS                        # a soft gradient: slightly darker towards the viewer
+        for i in range(bands):
+            y0, y1 = top * i / bands, top * (i + 1) / bands + 1
+            k = 1.0 - C.S5_FLOOR_SHADE * (1 - (i + 0.5) / bands)
+            arcade.draw_lrbt_rectangle_filled(x0, x1, y0, y1, (int(r * k), int(g * k), int(b * k)))
+        for i in range(bands):                          # fade the floor colour over the picture's bottom edge (no seam)
+            a = int(255 * (1 - (i + 1) / bands))
+            arcade.draw_lrbt_rectangle_filled(x0, x1, top + blend * i / bands, top + blend * (i + 1) / bands + 1, (r, g, b, a))
+        line = C.S5_FLOOR_LINE
+        vx = self.cam_x + C.CX                          # vanishing point = middle of the screen
+        n = C.S5_FLOOR_ROWS
+        for j in range(1, n + 1):                       # rows: closer together near the back
+            y = top - top * (j / n) ** C.S5_FLOOR_ROW_POW
+            arcade.draw_line(x0, y, x1, y, line, 2)
+        step, spread = C.S5_FLOOR_TILE, C.S5_FLOOR_SPREAD
+        for m in range(int(x0 // step), int(x1 // step) + 2):   # columns fixed in the world, fanning out towards the viewer
+            xt = m * step
+            arcade.draw_line(xt, top + blend * 0.4, vx + (xt - vx) * spread, 0, line, 2)
+        arcade.draw_lrbt_rectangle_filled(x0, x1, top - 3, top + 1, (*line[:3], 90))
 
     def _draw_goal(self):
         gx = C.S5_GOAL_X
@@ -446,6 +748,8 @@ class TrayRunScene(Scene):
             arcade.draw_lbwh_rectangle_filled(gx - 16, C.S5_FLOOR_Y - 60 + i * 22, 32, 22, col)
         # a simple table (code-drawn placeholder shape) with Jayvee waiting behind it
         jid = f"jayvee_{self.jayvee_pose}"
+        if self.jayvee_talk:                             # revamp: mouth pair / blink / fade picked by the Animator
+            jid = self.jayvee_talk.anim.layers(self.jayvee_pose)[-1][0]
         jt = tex(jid)
         sc = C.S5_JAYVEE_SCALE
         dx, dy = feet_to_centre(jid)
@@ -458,7 +762,7 @@ class TrayRunScene(Scene):
         outlined_rounded_rect(tx, C.S5_FLOOR_Y + 190, 250, 26, 10, (236, 178, 96), C.BLACK, 5)
         bob = math.sin(self.time * 4) * 8
         outlined_rounded_rect(tx, C.S5_FLOOR_Y + 620 + bob, 300, 70, 26, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("goal", "JAYVEE'S TABLE", tx, C.S5_FLOOR_Y + 606 + bob, 26, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("goal", "JAYVEE'S TABLE", tx, C.S5_FLOOR_Y + 606 + bob, 26, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         arcade.draw_triangle_filled(tx - 22, C.S5_FLOOR_Y + 580 + bob, tx + 22, C.S5_FLOOR_Y + 580 + bob, tx, C.S5_FLOOR_Y + 548 + bob, C.BLACK)
 
     def _draw_hazard(self, hz):
@@ -486,6 +790,9 @@ class TrayRunScene(Scene):
     def _draw_sean(self):
         """Sean = one texture: a walk-cycle frame while walking, otherwise the pose (carry / jump / slip).
         Never mirrored (asymmetric polo): walking left simply plays the cycle backwards."""
+        if C.ANIM_ON:
+            self._draw_sean_anim()
+            return
         sc = C.S5_SEAN_SCALE
         if self._walking():
             t = self.cycle.frame(self.stride)
@@ -503,6 +810,8 @@ class TrayRunScene(Scene):
         lean += math.sin(self.step_phase * math.pi) * 1.5 * speed       # small waddle
         if self.pose == "slip":
             lean = self.spin.v
+        if self.state == "catch":                        # arms-windmilling wobble while time is slow
+            lean = 16 + math.sin(self.real_t * 22) * 7
         fx, fy = self.x, C.S5_FLOOR_Y + self.y + (C.S5_JUMP_SPRITE_LIFT if self.pose == "jump" else 0)
         if self._walking():
             fy -= self.cycle.body_offset(self.stride) * sc
@@ -512,23 +821,23 @@ class TrayRunScene(Scene):
         arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-lean)
 
     def _draw_tray(self):
-        tt = tex("sean_carry_tray")
-        sc = C.S5_TRAY_SCALE
+        """The orange tray from S4 + every piece still on it (back row first, like S4's _draw_tray)."""
+        tt, tw, th = tex(C.S5_TRAY_TEX), self.tray.w, self.tray.h
         if self.tray.spilled:                           # the food flies from where the tray was; the tray itself tumbles away
             ox, oy = self.spill_origin
             u = self.real_t - self.slip_at
             arcade.draw_texture_rect(tt, arcade.XYWH(ox + 260 * u, max(C.S5_FLOOR_Y + 20, oy + 520 * u - 900 * u * u),
-                                                     tt.width * sc, tt.height * sc), angle=min(u, 1.2) * 300)
-            for it in self.tray.items:
+                                                     tw, th), angle=min(u, 1.2) * 300)
+            for it in self.tray.draw_order():
                 if it.on_tray:
                     it.draw(ox, oy, 0.0)
             return
         ox, oy = self._tray_pos()
         if self.brace and self.state == "play":         # bracing glow
-            arcade.draw_ellipse_filled(ox, oy + 30, tt.width * sc * 1.15, 150, (120, 220, 255, 46))
-        cx, cy = rot(0, -tt.height * sc / 2, ox, oy, self.tilt)
-        arcade.draw_texture_rect(tt, arcade.XYWH(cx, cy, tt.width * sc, tt.height * sc), angle=-self.tilt)
-        for it in self.tray.items:
+            arcade.draw_ellipse_filled(ox, oy + 30, tw * 1.15, 190, (120, 220, 255, 46))
+        cx, cy = rot(0, -th / 2, ox, oy, self.tilt)     # the origin is the picture's top edge
+        arcade.draw_texture_rect(tt, arcade.XYWH(cx, cy, tw, th), angle=-self.tilt)
+        for it in self.tray.draw_order():
             if it.on_tray:
                 it.draw(ox, oy, self.tilt)
 
@@ -538,10 +847,7 @@ class TrayRunScene(Scene):
             a = 255 if not f["landed"] else int(255 * clamp(1 - (f["t"] - 2.0)))
             if a <= 0:
                 continue
-            for tid in it.spec["tex"]:
-                t = tex(tid)
-                arcade.draw_texture_rect(t, arcade.XYWH(f["x"], f["y"], t.width * it.spec["scale"], t.height * it.spec["scale"]),
-                                         angle=f["ang"] if not f["landed"] else 80, alpha=a)
+            it.draw_at(f["x"], f["y"], f["ang"], a)
 
     def _draw_lamps(self):
         """Foreground hanging lamps scroll faster than the world (parallax = depth)."""
@@ -564,13 +870,28 @@ class TrayRunScene(Scene):
             x = self.cam_x + rnd.uniform(0, C.W)
             arcade.draw_line(x, y, x - rnd.uniform(90, 240), y, (255, 255, 255, int(70 * k)), 3)
 
+    def _draw_catch_ring(self):
+        """Shrinking gold ring around the tray + a fixed target ring: click before they meet."""
+        if self.state != "catch":
+            return
+        u = clamp(self.catch_t / C.S5_CATCH_WINDOW)
+        r0, r1 = C.S5_CATCH_RING
+        ox, oy = self._tray_pos()
+        oy += 50
+        arcade.draw_circle_outline(ox, oy, r1, (255, 255, 255, 230), 6, num_segments=48)
+        arcade.draw_circle_outline(ox, oy, r0 + (r1 - r0) * u, (*C.GOLD[:3], 255), 12, num_segments=64)
+        ty = oy + r0 * 0.75 + math.sin(self.real_t * 30) * 6
+        for key, dx, col in (("catch_s", 4, C.BLACK), ("catch", 0, C.WHITE)):       # drop shadow, then the text
+            self.text.draw(key, script()["s5.catch_prompt"], ox + dx, ty - dx, 52, col,
+                           anchor_x="center", font_name=C.FONT_BOLD)
+
     def _draw_floaters(self):
         for f in self.floaters:
             u = f["t"] / C.S5_FLOATER_SECONDS
             a = int(255 * clamp(2 - u * 2))
             y = f["y"] + out_cubic(u) * 90
             for dx, dy, col in ((4, -4, (20, 16, 24, a)), (0, 0, (*f["color"][:3], a))):
-                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, bold=True, anchor_x="center", font_name=C.FONT)
+                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, anchor_x="center", font_name=C.FONT_BOLD)
                 t.color = col
                 t.x, t.y = f["x"] + dx, y + dy
                 t.draw()
@@ -579,7 +900,7 @@ class TrayRunScene(Scene):
     def draw_ui(self):
         if self.flash.v > 0.01:
             arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, (255, 255, 255, int(150 * self.flash.v)))
-        if self.state in ("play", "win", "slip", "lost"):
+        if self.state in ("play", "catch", "win", "slip", "lost"):
             self._draw_progress()
             self._draw_hints()
             self._draw_banner()
@@ -587,7 +908,7 @@ class TrayRunScene(Scene):
             self._draw_card()
 
     def _draw_progress(self):
-        """Distance bar: Sean's head marker travels to the flag; below it the three tray items."""
+        """Distance bar: Sean's head marker travels to the flag; below it one icon per ingredient on the tray."""
         x0, x1, y = 640, 1280, C.H - 64
         frac = clamp((self.x - C.S5_START_X) / (C.S5_GOAL_X - C.S5_START_X))
         outlined_rounded_rect((x0 + x1) / 2, y, x1 - x0, 20, 10, (70, 50, 46), C.BLACK, 5)
@@ -598,25 +919,28 @@ class TrayRunScene(Scene):
         arcade.draw_circle_filled(mx, y, 15, (60, 110, 220))
         arcade.draw_lbwh_rectangle_filled(x1 + 14, y - 22, 5, 52, C.BLACK)
         arcade.draw_triangle_filled(x1 + 19, y + 30, x1 + 19, y + 4, x1 + 56, y + 17, C.RED)
-        for i, it in enumerate(self.tray.items):
-            ix = (x0 + x1) / 2 + (i - 1) * 96
+        items = self.tray.counted                       # one icon per ingredient (plates are not counted)
+        bw, gap = C.S5_HUD_ICON
+        for i, it in enumerate(items):
+            ix = (x0 + x1) / 2 + (i - (len(items) - 1) / 2) * gap
             ok = it.on_tray and self.state != "slip"
-            outlined_rounded_rect(ix, y - 62, 78, 60, 14, (255, 250, 232) if ok else (120, 90, 90), C.BLACK, 4)
-            t = tex(it.spec["tex"][-1])
-            s = 46 / max(t.width, t.height)
+            outlined_rounded_rect(ix, y - 62, bw, 56, 12, (255, 250, 232) if ok else (120, 90, 90), C.BLACK, 4)
+            t = tex(it.icon)
+            s = (bw - 14) / max(t.width, t.height)
             arcade.draw_texture_rect(t, arcade.XYWH(ix, y - 62, t.width * s, t.height * s), alpha=255 if ok else 90)
             if not ok:
-                arcade.draw_line(ix - 26, y - 84, ix + 26, y - 40, C.RED, 7)
-                arcade.draw_line(ix - 26, y - 40, ix + 26, y - 84, C.RED, 7)
+                q = bw / 2 - 8
+                arcade.draw_line(ix - q, y - 62 - q, ix + q, y - 62 + q, C.RED, 6)
+                arcade.draw_line(ix - q, y - 62 + q, ix + q, y - 62 - q, C.RED, 6)
 
     def _draw_hints(self):
-        if self.state != "play" or self.hint_t > 7.0:
+        if C.DIALOGUE_BAR or self.state != "play" or self.hint_t > 7.0:   # team look: the bottom hint pill (Scene.controls)
             return
         a = clamp(7.0 - self.hint_t)
         for i, line in enumerate(script()["s5.hints"]):
             y = 330 - i * 70 + math.sin(self.time * 4 + i) * 4
             outlined_rounded_rect(C.CX + 520, y, 520, 54, 24, (255, 250, 232, int(235 * a)), (20, 16, 24, int(255 * a)), 5)
-            self.text.draw(f"hint{i}", line, C.CX + 520, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"hint{i}", line, C.CX + 520, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_banner(self):
         b = self.banner
@@ -625,7 +949,7 @@ class TrayRunScene(Scene):
             u = b["t"] / dur
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1300 + smoothstep((u - 0.75) / 0.25) * 1300
             outlined_rounded_rect(C.CX + slide, 640, 900, 130, 30, (255, 214, 60), C.BLACK, 7)
-            self.text.draw("banner", b["text"], C.CX + slide, 614, 64, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("banner", b["text"], C.CX + slide, 614, 64, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         if self.win and b["t"] > 0.5:                    # stars earned in this run
             for i in range(3):
                 pop = out_cubic(clamp((b["t"] - 0.5 - i * 0.18) * 4))
@@ -640,13 +964,13 @@ class TrayRunScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         for i, (line, icon) in enumerate(zip(sc["controls"], ("toy_car", "wet_sign", "fries_box"))):
             y = cy + 110 - i * 96
             t = tex(icon)
             draw_tex(icon, cx - w / 2 + 110, y, 84 / max(t.width, t.height))
-            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
+            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
             tx.x, tx.y, tx.anchor_y = cx - w / 2 + 200, y + 34, "top"
             tx.draw()
         tx = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
@@ -654,17 +978,23 @@ class TrayRunScene(Scene):
         tx.draw()
         by = cy - h / 2 - 62 + math.sin(self.time * 5) * 5
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def on_press(self, x, y):
-        self._go()
+        if self.state == "catch":
+            self._catch_save()
+        else:
+            self._go()
 
     def on_key_scene(self, sym):
         if self.state == "card" and sym in (K.SPACE, K.ENTER, K.RETURN):
             self._go()
             return
         self.keys.add(sym)
+        if self.state == "catch" and sym in KEYS_JUMP:   # a fresh press, a held key does not count
+            self._catch_save()
+            return
         if sym in KEYS_JUMP and self.state == "play":
             self.jump_buf = C.S5_JUMP_BUFFER            # remembered for a moment (jump buffer)
 

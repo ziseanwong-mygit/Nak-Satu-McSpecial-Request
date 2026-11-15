@@ -1,13 +1,14 @@
 """FINALE - The Inspector's Verdict (alpha). Runs after S6, before the hand-off to the group's DiningView.
 
 Beats (docs/12 section 4 + docs/16 Wow item 3):
-  the finished Big Mac glows on the mat -> Jayvee: "I'm eating now!" -> drumroll ->
-  GIANT CARTOON BITE: the burger flies to Jayvee's mouth, CHOMP x3 (hit-stop, shake, crumbs; the burger
-  shrinks each bite) -> Jayvee laughs -> lights down, spotlight on Joshua: he is the SECRET FOOD INSPECTOR
-  -> rating card slams in: stars per mini-game pop in one by one, Hype + burger quality, a grade,
-  the APPROVED stamp -> confetti -> Space -> hand-off (flow.complete(7) -> DiningView).
+  the complete meal set (Big Mac, fries, Coke) glows in the middle of the table -> Jayvee asks to eat ->
+  lights down, drumroll, spotlight on Joshua: he is the SECRET FOOD INSPECTOR -> his inspection lens glides
+  over the Big Mac, the fries and the Coke, each gets a PASSED tick -> rating card slams in: stars per
+  mini-game pop in one by one, Hype + burger quality, a grade, the APPROVED stamp -> confetti -> Space ->
+  hand-off (flow.complete(7) -> DiningView).
+  Nobody eats here (Sean, 14 Nov): the teammates' next scene has Jayvee and Sean enjoy the meal together.
 
-State machine:  intro -> bite -> yum -> reveal -> card -> done
+State machine:  intro -> reveal -> inspect -> card -> done
 """
 import math
 import arcade
@@ -42,11 +43,12 @@ class FinaleScene(CounterScene):
         self.sean = Actor("sean", sx, sy, ss)
         self.speaking_rigs = {"Xue Xian": self.cast["xuexian"], "Jayvee": self.cast["jayvee"],
                               "Joshua": self.cast["joshua"], "Sean": self.sean}
-        # the burger: k = 0 on the mat -> 1 at Jayvee's mouth; size shrinks with every bite
-        self.burger_k = Value(0.0)
-        self.burger_size = Value(1.0)
-        self.burger_sq = Spring(0.0, 0.0, 300, 9)
-        self.bites = 0
+        # the meal set: one squash spring + one "passed" tick per item (tick 0 hidden -> 1 shown)
+        self.meal = [dict(id=aid, x=x, y=y, s=s, sq=Spring(0.0, 0.0, 300, 9), tick=Value(0.0))
+                     for aid, x, y, s in C.FIN_MEAL]
+        self.lens_x, self.lens_y = Value(C.CX), Value(C.FIN_MEAL_GLOW[1])
+        self.lens_a = Value(0.0)                     # inspection lens visibility 0..1
+        self.roll = None                             # drumroll loop voice during the reveal
         self.dark = Value(0.0)                       # spotlight on Joshua
         # rating card
         self.card_y = Value(C.H + 600)
@@ -62,9 +64,9 @@ class FinaleScene(CounterScene):
         if self.demo:
             self.dialogue.auto = C.DEMO_AUTO_ADVANCE
             self.dialogue.cps_mult = C.DEMO_CPS_MULT
-        self.cast["jayvee"].pose = "hungry"
+        self.cast["jayvee"].pose = "excited"
         self.sean.pose = "cheer"
-        self.tweens.after(0.6, lambda: self.say_key("fin.intro", on_done=self._bite_start))
+        self.tweens.after(0.6, lambda: self.say_key("fin.intro", on_done=self._reveal))
 
     def anchors(self):
         out = {}
@@ -73,48 +75,13 @@ class FinaleScene(CounterScene):
             out[name] = (hx, min(hy, C.H - 330))
         return out
 
-    # ================================================================ Jayvee's giant bite
-    def _bite_start(self):
-        self.state, self.state_t = "bite", 0.0
-        self.sean.pose = "idle"
-        self.audio.stop_track()
-        self.audio.sfx("drumroll", 0.7)
-        self.rig.push_in(1.18, 0.9, focus=(C.FIN_MOUTH[0] + 120, C.FIN_MOUTH[1] - 60))
-        self.tweens.to(self.burger_k, "v", 1.0, 0.9, "in_out_cubic", on_done=self._chomp)
-
-    def _chomp(self):
-        """One bite: Jayvee's eat pose, CHOMP word, hit-stop + shake, crumbs; the burger gets smaller."""
-        self.bites += 1
-        self.cast["jayvee"].pose = "eat"
-        self.cast["jayvee"].hop.kick(18)
-        self.burger_sq.kick(-10)
-        self.tweens.to(self.burger_size, "v", 1.0 - self.bites / C.FIN_BITES, 0.15, "out_back")
-        self.audio.sfx("food_squish_sound", 0.9)
-        self.audio.sfx("bonk", 0.4)
-        self.hit_stop(0.09)
-        self.rig.shake(0.5)
-        mx, my = C.FIN_MOUTH
-        self.particles.burst("crumb", mx + 60, my - 20, 26)
-        self.floater(self.text_of("fin.chomp"), mx + 180 + self.bites * 40, my + 140 + self.bites * 30, C.GOLD, 70 + self.bites * 12)
-        S.add_hype(4)
-        if self.bites < C.FIN_BITES:
-            self.tweens.after(C.FIN_BITE_GAP * 0.5, lambda: setattr(self.cast["jayvee"], "pose", "hungry"))
-            self.tweens.after(C.FIN_BITE_GAP, self._chomp)
-        else:
-            self.tweens.after(0.6, self._yum)
-
-    def _yum(self):
-        self.state, self.state_t = "yum", 0.0
-        self.cast["jayvee"].pose = "laugh"
-        self.particles.burst("confetti", self.cast["jayvee"].x, 900, 50)
-        self.audio.sfx("jingle_win", 0.6)
-        self.rig.push_in(1.03, 0.8, focus=(C.CX, C.CY - 60))
-        self.say_key("fin.yum", on_done=self._reveal)
-
     # ================================================================ Joshua: the secret inspector
     def _reveal(self):
         self.state, self.state_t = "reveal", 0.0
-        self.audio.sfx("drumroll", 0.8)
+        self.sean.pose = "idle"
+        self.cast["jayvee"].pose = "idle"
+        self.audio.stop_track()
+        self.roll = self.audio.loop("drumroll_loop", "sfx", C.FIN_ROLL_VOL)   # suspense: rolls until the reveal
         self.tweens.to(self.dark, "v", 1.0, 0.8)
         j = self.cast["joshua"]
         self.rig.push_in(1.15, 1.0, focus=(j.x, 560))
@@ -125,12 +92,55 @@ class FinaleScene(CounterScene):
         j.pose = "inspector"
         j.hop.kick(20)
         self.cast["xuexian"].pose = "panic"
+        self.audio.stop(self.roll, 0.05)
         self.audio.sfx("thunk", 1.0)
+        self.audio.sfx("sting_reveal", 0.9)
+        self.audio.sfx("crowd_ooh", 0.7)
         self.rig.shake(0.6)
         self.hit_stop(0.08)
         self.particles.burst("spark", j.x, 650, 40)
         self.floater(self.text_of("fin.reveal_word"), j.x, 900, C.GOLD, 64)
-        self.say_key("fin.reveal", on_done=self._card)
+        self.say_key("fin.reveal", on_done=self._inspect)
+
+    # ================================================================ the inspection: lens over each item
+    def _inspect(self):
+        """Camera pushes in on the meal; a light lens glides item to item (chained tweens), each gets a tick."""
+        self.state, self.state_t = "inspect", 0.0
+        self.rig.push_in(C.FIN_INSPECT_ZOOM, 0.8, focus=(C.FIN_MEAL_GLOW[0], C.FIN_MEAL_GLOW[1] + 120))
+        self.tweens.to(self.lens_a, "v", 1.0, 0.4)
+        self.audio.sfx("whoosh", 0.5)
+        self._lens_to(0)
+
+    def _item_centre(self, it):
+        return it["x"], it["y"] + tex(it["id"]).height * it["s"] / 2
+
+    def _lens_to(self, i):
+        order = self._inspect_order()
+        if i >= len(order):                          # all passed: lens fades, Joshua gives his verdict
+            self.tweens.to(self.lens_a, "v", 0.0, 0.3)
+            self.rig.push_in(1.0, 0.6, focus=(C.CX, C.CY))
+            self.tweens.after(0.4, lambda: self.say_key("fin.verdict", on_done=self._card))
+            return
+        x, y = self._item_centre(order[i])
+        self.tweens.to(self.lens_x, "v", x, C.FIN_LENS_MOVE, "in_out_cubic")
+        self.tweens.to(self.lens_y, "v", y, C.FIN_LENS_MOVE, "in_out_cubic")
+        self.tweens.after(C.FIN_LENS_MOVE + C.FIN_LENS_HOLD, lambda: self._pass_item(order[i], i))
+
+    def _inspect_order(self):
+        """Left to right across the table (fries, Big Mac, Coke), whatever order they are drawn in."""
+        return sorted(self.meal, key=lambda it: it["x"])
+
+    def _pass_item(self, it, i):
+        """One item passes: squash, tick badge pops (out_back), ding rising in pitch, sparkles, its name floats up."""
+        it["sq"].kick(-10)
+        self.tweens.to(it["tick"], "v", 1.0, 0.3, "out_back")
+        self.audio.sfx("ding_station", 0.7, speed=1.0 + 0.1 * i)
+        x, y = self._item_centre(it)
+        self.particles.burst("spark", x, y, 18)
+        name = self.text_of("fin.meal").get(it["id"], "")
+        self.floater(f"{name} {self.text_of('fin.passed')}", x, y + 200, C.GOLD, 36)
+        S.add_hype(2)
+        self.tweens.after(0.35, lambda: self._lens_to(i + 1))
 
     # ================================================================ rating card
     def _card(self):
@@ -163,6 +173,8 @@ class FinaleScene(CounterScene):
     def _stamp_hit(self):
         self.audio.sfx("thunk", 1.0)
         self.audio.sfx("jingle_win", 0.9)
+        self.audio.sfx("crowd_cheer", 0.8)
+        self._confetti_cannons()
         self.rig.shake(0.7)
         self.hit_stop(0.1)
         self.cast["joshua"].pose = "thumbs"
@@ -173,6 +185,24 @@ class FinaleScene(CounterScene):
         self.particles.emitter("confetti", C.CX, C.H + 20, 25, spread=(900, 10), angle=(260, 280), speed=(50, 120))
         self.audio.play_track(C.FIN_MUSIC, C.FIN_MUSIC_VOL)
         self.dialogue.play_key("fin.outro", {"Joshua": C.FIN_OUTRO_BUBBLE}, on_done=self._allow_continue)
+
+    def _confetti_cannons(self):
+        """Two cannons in the bottom corners fire confetti up and inwards (three volleys)."""
+        for i in range(C.FIN_CANNON_VOLLEYS):
+            self.tweens.after(i * 0.35, self._cannon_volley)
+
+    def _cannon_volley(self):
+        n, speed = C.FIN_CANNON_N, C.FIN_CANNON_SPEED
+        self.particles.burst("confetti", 40, 120, n, angle=(50, 80), speed=speed)
+        self.particles.burst("confetti", C.W - 40, 120, n, angle=(100, 130), speed=speed)
+        self.audio.sfx("pop", 0.6, speed=0.7)
+
+    def _recap(self):
+        """One line on the card that remembers the player's story choices (S1 seat, S2 answer, S4 tone)."""
+        lab = C.FIN_RECAP_LABELS
+        bits = [lab[k].get(S.choices[k]) for k in ("seat", "recruit", "request_tone") if k in S.choices and k in lab]
+        bits = [b for b in bits if b]
+        return self.text_of("fin.recap") + "  " + "  +  ".join(bits) if bits else ""
 
     def _allow_continue(self):
         self.can_continue = True
@@ -189,9 +219,12 @@ class FinaleScene(CounterScene):
     def update_scene(self, dt):
         self.state_t += dt
         for c in self.cast.values():
-            c.update(dt)
-        self.sean.update(dt)
-        self.burger_sq.update(dt)
+            if not (C.ANIM_ON and c in self.speaking_rigs.values()):   # Scene.on_update already did
+                c.update(dt)
+        if not C.ANIM_ON:
+            self.sean.update(dt)
+        for it in self.meal:
+            it["sq"].update(dt)
         for f in self.floaters:
             f["t"] += dt
         self.floaters = [f for f in self.floaters if f["t"] < 1.4]
@@ -210,7 +243,9 @@ class FinaleScene(CounterScene):
         self._draw_table_dark()
         mx, my, ms = C.FIN_MAT
         draw_tex("burger_mat", mx, my, ms)
-        self._draw_burger()
+        self._draw_meal()
+        self._draw_lens()
+        self._draw_ticks()
         self._draw_spot_cone()
         draw_pop_floaters(self)
 
@@ -232,19 +267,46 @@ class FinaleScene(CounterScene):
         a = int(60 * self.dark.v)
         arcade.draw_triangle_filled(x, C.H + 120, x - 300, C.FIN_TABLE_TOP, x + 300, C.FIN_TABLE_TOP, (255, 240, 180, a))
 
-    def _draw_burger(self):
-        if self.burger_size.v <= 0.02:
+    def _draw_meal(self):
+        """Big Mac, fries and Coke side by side on the mat. A soft golden glow pulses behind the set, and each
+        item breathes a little (phase-shifted sine), so the table is never still."""
+        gx, gy, gw, gh = C.FIN_MEAL_GLOW
+        pulse = 1 + 0.05 * math.sin(self.time * 3)
+        arcade.draw_ellipse_filled(gx, gy, gw * 2 * pulse, gh * 2 * pulse, (255, 230, 120, 55))
+        for i, it in enumerate(self.meal):
+            t = tex(it["id"])
+            breathe = 0.012 * math.sin(self.time * 2.2 + i * 1.7)
+            sq = it["sq"].value * 0.05
+            w = t.width * it["s"] * (1 + breathe - sq)
+            h = t.height * it["s"] * (1 - breathe + sq)
+            arcade.draw_texture_rect(t, arcade.XYWH(it["x"], it["y"] + h / 2, w, h))   # bottom stays on the mat
+
+    def _draw_lens(self):
+        """Joshua's inspection lens: a light pool with a gold rim and a handle (all shapes, no art)."""
+        a = self.lens_a.v
+        if a <= 0.01:
             return
-        bx, by, bs = C.FIN_BURGER
-        mx, my = C.FIN_MOUTH
-        k = self.burger_k.v
-        x = bx + (mx - bx) * k
-        y = by + (my - by) * k + math.sin(k * math.pi) * 180          # hop up on the way
-        s = bs * (1 + 0.4 * k) * self.burger_size.v                    # GIANT on the way to the mouth
-        sq = self.burger_sq.value * 0.05
-        if self.state == "intro":                                      # golden glow while it waits
-            arcade.draw_circle_filled(x, y, 230 + 15 * math.sin(self.time * 3), (255, 230, 120, 60))
-        draw_tex("big_mac", x, y, s, angle=math.sin(self.time * 2) * 2 * (1 - k), sx=1 - sq, sy=1 + sq)
+        x, y, r = self.lens_x.v, self.lens_y.v, C.FIN_LENS_R * (1 + 0.03 * math.sin(self.time * 6))
+        arcade.draw_circle_filled(x, y, r, (255, 250, 220, int(70 * a)))
+        arcade.draw_circle_outline(x, y, r, (40, 30, 20, int(255 * a)), 16)
+        arcade.draw_circle_outline(x, y, r, (255, 199, 44, int(255 * a)), 9)
+        hx, hy = x + r * 0.72, y - r * 0.72                             # handle at 45 degrees down-right
+        arcade.draw_line(hx, hy, hx + r * 0.75, hy - r * 0.75, (40, 30, 20, int(255 * a)), 26)
+        arcade.draw_line(hx, hy, hx + r * 0.75, hy - r * 0.75, (150, 90, 40, int(255 * a)), 16)
+
+    def _draw_ticks(self):
+        """Green PASSED badge above each inspected item; it pops in with an overshoot (out_back tween)."""
+        for it in self.meal:
+            k = it["tick"].v
+            if k <= 0.01:
+                continue
+            x, y = self._item_centre(it)
+            y += tex(it["id"]).height * it["s"] / 2 + 40
+            r = C.FIN_TICK_R * k
+            arcade.draw_circle_filled(x, y, r + 4, (20, 40, 20))
+            arcade.draw_circle_filled(x, y, r, (70, 190, 80))
+            arcade.draw_line_strip([(x - r * 0.45, y), (x - r * 0.1, y - r * 0.4), (x + r * 0.5, y + r * 0.4)],
+                                   C.WHITE, max(2, 6 * k))
 
     # ================================================================ draw (screen): the rating card
     def draw_ui(self):
@@ -256,12 +318,12 @@ class FinaleScene(CounterScene):
         outlined_rounded_rect(cx, cy, w, h, 36, (255, 248, 226), C.BLACK, 8)
         arcade.draw_lbwh_rectangle_filled(cx - w / 2, cy + h / 2 - 120, w, 100, C.RED)
         self.text.draw("fin_t", self.text_of("fin.card_title"), cx, cy + h / 2 - 92 + wob, 52, C.WHITE,
-                       anchor_x="center", bold=True, font_name=C.FONT)
+                       anchor_x="center", font_name=C.FONT_BOLD)
         # one row per mini-game; stars pop in one at a time (card_stars_shown counts them)
         shown = self.card_stars_shown
         y = cy + h / 2 - 190
         for i, (name, n) in enumerate(self._rated()):
-            self.text.draw(f"fin_r{i}", name, cx - w / 2 + 60, y - 14, 34, C.BLACK, bold=True, font_name=C.FONT)
+            self.text.draw(f"fin_r{i}", name, cx - w / 2 + 60, y - 14, 34, C.BLACK, font_name=C.FONT_BOLD)
             for k in range(C.MAX_STARS_PER_SCENE):
                 lit = k < n and shown > 0
                 if k < n:
@@ -274,13 +336,16 @@ class FinaleScene(CounterScene):
             info = (f"{self.text_of('fin.total')}: {total}/9   -   {grade}",
                     f"{self.text_of('fin.hype')}: {S.hype:.0f}/100     {self.text_of('fin.burger')}: {S.burger_quality * 100:.0f}%"
                     f"     {self.text_of('fin.retries')}: {sum(S.retries.values())}")
-            self.text.draw("fin_i0", info[0], cx, y - 20, 36, C.RED, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("fin_i0", info[0], cx, y - 20, 36, C.RED, anchor_x="center", font_name=C.FONT_BOLD)
             self.text.draw("fin_i1", info[1], cx, y - 80, 24, (60, 40, 30), anchor_x="center", font_name=C.FONT)
+            recap = self._recap()
+            if recap:
+                self.text.draw("fin_i2", recap, cx - 30, y - 124, 19, (110, 80, 60), anchor_x="center", italic=True, font_name=C.FONT)
         if self.stamp.v > 0:
             self._draw_stamp(cx + C.FIN_STAMP[0], cy - h / 2 + C.FIN_STAMP[1])
         if self.can_continue and int(self.time * 2) % 2 == 0:
             self.text.draw("fin_c", self.text_of("fin.continue"), cx, cy - h / 2 - 60, 30, C.WHITE,
-                           anchor_x="center", bold=True, font_name=C.FONT)
+                           anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_stamp(self, x, y):
         """APPROVED stamp: falls from huge to normal size (scale 3 -> 1), tilted, red ink."""
@@ -289,7 +354,7 @@ class FinaleScene(CounterScene):
         size = max(12, int(48 * s / 4) * 4)          # never 0 (DirectWrite), snapped to 4 px steps
         col = (200, 30, 30, 255)            # full ink (TextCache keeps the first alpha); the scale does the slam
         t = self.text.get("fin_st", self.text_of("fin.stamp"), size, col, anchor_x="center", anchor_y="center",
-                          bold=True, font_name=C.FONT)
+                          font_name=C.FONT_BOLD)
         t.font_size = size
         t.x, t.y, t.rotation = x, y, -14
         t.draw()

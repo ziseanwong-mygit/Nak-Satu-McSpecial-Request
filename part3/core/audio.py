@@ -18,19 +18,21 @@ from .tween import clamp, smoothstep
 
 
 class _Voice:
-    __slots__ = ("player", "bus", "base", "scoped", "loop", "fade_out", "level", "name", "owner")
+    __slots__ = ("player", "bus", "base", "scoped", "loop", "fade_out", "level", "name", "owner", "fade_time")
 
     def __init__(self, player, bus, base, scoped, loop, name):
         self.player, self.bus, self.base, self.scoped, self.loop, self.name = player, bus, base, scoped, loop, name
         self.fade_out = False
         self.level = 1.0        # 0..1 multiplier used for fades
         self.owner = None       # the scene that started this loop
+        self.fade_time = 0.25   # seconds to fade out when stopped
 
 
 class AudioManager:
     def __init__(self, debug=False):
         self.debug = debug
         self.master = C.VOL_MASTER
+        self.muted = False
         self.voices: list[_Voice] = []
         self.assets = get_assets()
         self._synth_cache: dict[str, arcade.Sound] = {}
@@ -116,6 +118,18 @@ class AudioManager:
     def stop(self, voice: _Voice | None, fade=0.25):
         if voice:
             voice.fade_out = True
+            voice.fade_time = max(0.01, fade)
+
+    def length(self, name) -> float:
+        """Duration of a sound in seconds (0 if unknown); used to pace the typewriter to a VO clip."""
+        snd = self.assets.sound(name)
+        try:
+            return float(snd.get_length()) if snd else 0.0
+        except Exception:
+            return 0.0
+
+    def is_playing(self, voice: _Voice | None) -> bool:
+        return voice is not None and voice in self.voices and not voice.fade_out and self._alive(voice)
 
     def stop_scene_loops(self, owner=None):
         """Fade out scene-scoped loops. With `owner`, only that scene's loops: the NEXT scene is
@@ -126,6 +140,14 @@ class AudioManager:
                 v.fade_out = True
                 if v is self.track:
                     self.track = None
+        self.speaking = 0
+
+    def cut_lines(self, owner=None):
+        """Stop voice-over and talk blips NOW (no fade). With `owner`, only the lines that scene started."""
+        for v in list(self.voices):
+            if v.bus in ("vo", "blip") and (owner is None or v.owner is owner):
+                self._kill(v)
+                self.voices.remove(v)
         self.speaking = 0
 
     # ---------- adaptive music ----------
@@ -173,12 +195,20 @@ class AudioManager:
     def _track_on(self):
         return self.track is not None and not self.track.fade_out and self.track in self.voices
 
+    # ---------- master volume / mute ----------
+    def set_master(self, v):
+        self.master = max(0.0, min(1.0, v))
+        self.muted = False
+
+    def toggle_mute(self):
+        self.muted = not self.muted
+
     # ---------- ducking + mixing ----------
     def begin_speaking(self): self.speaking += 1
     def end_speaking(self): self.speaking = max(0, self.speaking - 1)
 
     def _bus_gain(self, v: _Voice):
-        g = C.VOL_BUS[v.bus] * self.master
+        g = C.VOL_BUS[v.bus] * (0.0 if self.muted else self.master)
         if v.bus in ("music", "amb"):
             g *= self.duck * (0.5 if self.muffled else 1.0)
         return g
@@ -210,7 +240,7 @@ class AudioManager:
         keep = []
         for v in self.voices:
             if v.fade_out:
-                v.level -= dt / 0.25
+                v.level -= dt / v.fade_time
                 if v.level <= 0:
                     self._kill(v)
                     continue

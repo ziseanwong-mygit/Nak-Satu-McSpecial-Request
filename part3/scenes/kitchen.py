@@ -16,9 +16,12 @@ from ..core.assets import get_assets
 from ..core.draw import outlined_rounded_rect, rounded_rect, draw_star
 from ..core.scene import Scene
 from ..core.tween import Spring, Value, clamp, lerp, out_cubic, smoothstep
-from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, tex
+from ..core.animator import Animator
+from ..core import vo as vo_lookup
+from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, rot, tex
 
 _script_cache = None
+_ANIM_MIRRORED: dict = {}               # flipped copies of mirror-able characters' frames (never Sean)
 
 
 def script():
@@ -51,6 +54,7 @@ class Actor:
         self.phase = 0.0
         self._lastx = x
         self.lean = 0.0
+        self.anim = Animator(name, scale) if C.ANIM_ON else None   # revamp: picks walk frames / mouth / fades
 
     def update(self, dt):
         self.t += dt
@@ -62,9 +66,107 @@ class Actor:
         self.phase += abs(dx) * 0.045                     # one bob per ~70 px travelled
         self.lean = clamp(dx / max(dt, 1e-3) / 900.0, -1, 1) * 4.0
         self.talk_amt += ((1.0 if self.talking else 0.0) - self.talk_amt) * min(1.0, dt * 8)
+        if self.anim:
+            self.anim.scale = self.scale
+            self.anim.update(dt, dx, self.talking)
+            self._step_weight()
+
+    # ---------------------------------------------------------------- revamp: weight on every step
+    def _step_weight(self):
+        """Classic animation principles on the Animator's events: anticipation (squash when a walk
+        starts), a tiny squash on every footfall, a settle when it stops. Footfalls also kick up
+        dust and play a quiet step, using the sound + particle systems of the scene on screen."""
+        a = self.anim
+        if a.started:
+            self.squash.kick(-C.ANIM_START_SQUASH)
+        if a.stopped:
+            self.squash.kick(-C.ANIM_STOP_SETTLE)
+        if not a.stepped or not self.visible or self.alpha <= 0:
+            return
+        self.squash.kick(-C.ANIM_STEP_SQUASH)
+        try:
+            view = arcade.get_window().current_view
+        except Exception:                                  # no window (pure unit test): no fx
+            return
+        if C.ANIM_STEP_DUST and getattr(view, "particles", None):
+            view.particles.burst("dust", self.x, self.feet_y + C.ANIM_DUST_DY, C.ANIM_DUST_N)
+        if C.ANIM_STEP_SFX and getattr(view, "audio", None):
+            view.audio.sfx(C.ANIM_STEP_SFX, C.ANIM_STEP_VOL, speed=random.uniform(*C.ANIM_STEP_PITCH))
+
+    def _pose_scale(self, asset_id):
+        """Some poses were drawn bigger/smaller by ChatGPT; CastActor corrects them (S12_POSE_SCALE)."""
+        return 1.0
+
+    def _layer_tex(self, asset_id, mirror):
+        if not mirror or self.name in C.NO_FLIP:          # second guard: Sean is NEVER mirrored
+            return tex(asset_id)
+        key = asset_id + ":mirror"
+        if key not in _ANIM_MIRRORED:
+            _ANIM_MIRRORED[key] = tex(asset_id).flip_left_right()
+        return _ANIM_MIRRORED[key]
+
+    def _draw_anim(self):
+        """Revamp draw: the same breathing / lean / nod maths as the old draw, but the image(s) come
+        from the Animator. While cross-fading there are two layers in the SAME rectangle (all poses of a
+        character share one canvas after prep_assets), the new one on top."""
+        layers = self.anim.layers(self.pose)
+        breathe, sq, bob, ang = self._body_params()
+        for aid, mirror, k in layers:
+            t = self._layer_tex(aid, mirror)
+            s = self.scale * self._pose_scale(aid)
+            fs = s * C.ANIM_FRAME_SCALE.get(aid, 1.0)            # frame normalising (edited art drawn smaller)
+            w, h = t.width * fs * (1 - sq) / breathe, t.height * fs * (1 + sq) * breathe
+            cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+            flipped = self._is_flipped(aid, mirror)
+            cx = self.x + C.ANIM_FRAME_DX.get(aid, 0) * s * (-1 if flipped else 1)   # body lines up with idle
+            alpha = int(clamp(self.alpha * k, 0, 255))
+            if alpha > 0:
+                arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), alpha=alpha, angle=ang)
+
+    def _body_params(self):
+        """(breathe, squash, bob, angle) of the body this frame: breathing, squash, step bob, nod and sway.
+        Shared by the draw and by body_point(), so things held in the hands move exactly with the body."""
+        a = self.anim
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        pulse = 0.0 if a.flapping else self.talk_amt * math.sin(self.t * 8.5) * 0.035   # a real mouth carries the speech
+        sq = self.squash.value * 0.06 + pulse
+        if a.frames_used:       # the drawn frames carry the leg motion: only a small dip on contact frames
+            bob = -C.ANIM_CONTACT_DROP if a.contact else 0.0
+        else:                   # no frames for this way (Sean walking left): the old step bob ("shuffle")
+            bob = abs(math.sin(self.phase)) * 22 * self.walk
+        bob += self.talk_amt * math.sin(self.t * 8.5 * 0.5) * 5
+        sway = self.talk_amt * math.sin(self.t * 3.1) * 2.0
+        balance = 0.0
+        if self.pose == "carry":       # a full tray in the hands: hold still, only a slow balancing sway
+            sway *= C.CARRY_TALK_SWAY
+            balance = math.sin(self.t * C.CARRY_BALANCE_HZ * math.tau) * C.CARRY_BALANCE_DEG
+        ang = math.sin(self.t * 1.3) * 0.7 + self.lean * self.walk + sway + balance
+        return breathe, sq, bob, ang
+
+    def body_point(self, px, py):
+        """World position of a point of the shown image, given in sprite px from the feet point
+        (px right of the centre line, py up from the feet), placed exactly like _draw_anim places the image
+        (scale, squash, breathing, bob, rotation about the image centre)."""
+        breathe, sq, bob, ang = self._body_params()
+        aid = self.anim.shown[0] if self.anim.shown else f"{self.name}_{self.pose}"
+        t = tex(aid)
+        fs = self.scale * self._pose_scale(aid) * C.ANIM_FRAME_SCALE.get(aid, 1.0)
+        sx, sy = fs * (1 - sq) / breathe, fs * (1 + sq) * breathe
+        h = t.height * sy
+        cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+        lx = px * sx
+        ly = (py + C.S3_ACTOR_FEET_PAD) * sy - h / 2      # from the image centre (the feet pad is inside the image)
+        return rot(lx, ly, self.x, cy, -ang)              # arcade's angle turns clockwise, rot() anti-clockwise
+
+    def _is_flipped(self, asset_id, mirror):
+        """True if _layer_tex draws this layer mirrored (the frame offset then points the other way)."""
+        return bool(mirror) and self.name not in C.NO_FLIP
 
     def draw(self):
         if not self.visible:
+            return
+        if self.anim:
+            self._draw_anim()
             return
         pose = self.pose
         if self.talking and pose == "idle" and math.sin(self.t * 8.5) > 0.1:
@@ -372,7 +474,8 @@ class KitchenScene(Scene):
         self.shout_cd = C.S3_SHOUT_COOLDOWN
         self.tweens.to(self.shout_rise, "v", 1.0, 0.35, "out_back")
         self.peek.talking = False
-        self.audio.vo("vo_xuexian_shout", 0.8)
+        clip = vo_lookup.find_clip("Xue Xian", text) or C.S3_SHOUT_FALLBACK_VO
+        self.audio.vo(clip, C.S3_SHOUT_VO_VOL)
         self.tweens.after(0.1, lambda: self.peek.squash.kick(6))
 
     # ================================================================ end of scene
@@ -418,6 +521,8 @@ class KitchenScene(Scene):
         if self.window:      # the hands replace the system cursor only while the player is cooking
             self.window.set_mouse_visible(self.state not in ("play", "countdown"))
         for a in (self.xue, self.sean, self.peek):
+            if C.ANIM_ON and a in self.speaking_rigs.values():
+                continue            # Scene.on_update already updated it this frame (twice = mouths at double speed)
             a.update(dt)
         self.banner["t"] += dt
         self._update_juice(dt)
@@ -475,8 +580,7 @@ class KitchenScene(Scene):
                 continue
             t.left -= dt
             if not t.panic and t.left < t.total * C.S3_TICKET_PANIC_FRAC:
-                t.panic = True
-                self.shout("Ticket " + str(t.id) + " is about to expire!")
+                t.panic = True          # the ticket shakes and its bar goes red; no shout / VO (Sean, 14 Nov)
             if t.left <= 0:
                 t.state, t.gone_t = "expired", 0.0
                 self.mistake("ORDER EXPIRED!", t.x, t.y - 150)
@@ -607,7 +711,7 @@ class KitchenScene(Scene):
             a = int(255 * (1 - smoothstep((u - 0.6) / 0.4)))
             col = (*f["color"][:3], a)
             y = f["y"] + 70 * out_cubic(u)
-            t = self.sized(f"fl{f['k']}", f["text"], f["size"] * pop, col, bold=True, anchor_x="center", font_name=C.FONT)
+            t = self.sized(f"fl{f['k']}", f["text"], f["size"] * pop, col, anchor_x="center", font_name=C.FONT_BOLD)
             t.text = f["text"]
             t.x, t.y = f["x"] + 2, y - 2
             t.color = (20, 16, 24, a)          # dark drop shadow, then the coloured text on top
@@ -632,14 +736,16 @@ class KitchenScene(Scene):
         arcade.draw_triangle_filled(bx + 150, by - 50 * s, bx + 250, by - 50 * s, C.S3_PEEK_X - 20, 400, spec["edge"])
         outlined_rounded_rect(bx, by, w * s, 110 * s, 28, spec["fill"], spec["edge"], 6)
         if s > 0.8:
-            self.text.draw("shout_n", "XUE XIAN", bx - w / 2 + 20, by + 38, 16, spec["name"], bold=True, font_name=C.FONT)
-            t = self.text.get("shout_t", self.shout_text, 24, C.BLACK, width=w - 40, multiline=True, bold=True, font_name=C.FONT)
+            self.text.draw("shout_n", "XUE XIAN", bx - w / 2 + 20, by + 38, 16, spec["name"], font_name=C.FONT_BOLD)
+            t = self.text.get("shout_t", self.shout_text, 24, C.BLACK, width=w - 40, multiline=True, font_name=C.FONT_BOLD)
             t.x, t.y = bx - w / 2 + 22, by + 30
             t.anchor_y = "top"
             t.draw()
 
     def _draw_cursor(self):
-        """The hands are the player's cursor: open = idle, grip = basket / patty / spatula, bottle = pouring."""
+        """The hands are the player's cursor: open = idle, grip = basket / patty / spatula, bottle = pouring.
+        The arm comes UP from below the screen (first-person view), aimed from a 'shoulder' under the
+        bottom edge, so only a short forearm + sleeve is visible over the stations."""
         if self.state not in ("play", "countdown"):
             return
         m = self.mouse
@@ -648,24 +754,47 @@ class KitchenScene(Scene):
             pid = "hand_grip"
         elif self.soda.pouring:
             pid = "hand_bottle"
+        px, py = m.x, m.y + math.sin(self.time * 5) * 1.0          # where the fingers are
+        if self.griddle.has_spatula:
+            px, py = self._draw_held_spatula(m.x, m.y)               # the hand grips the handle instead
+        self._draw_arm(pid, px, py)
+
+    def _draw_held_spatula(self, bx, by):
+        """Spatula in hand: its BLADE sits exactly on the pointer (that is what hits the patties).
+        Returns the handle point the hand holds."""
+        t = tex("spatula")
+        sc = C.S3_HELD_SPATULA_SCALE
+        w, h = t.width * sc, t.height * sc
+        (fx, fy), (gx, gy) = C.S3_SPATULA_BLADE, C.S3_SPATULA_GRIP
+        cx, cy = bx + (0.5 - fx) * w, by - (0.5 - fy) * h          # sprite centre from the blade point (y up)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h))
+        return cx + (gx - 0.5) * w, cy + (0.5 - gy) * h
+
+    def _draw_arm(self, pid, px, py):
+        """Hand sprite turned upside down (fingers up) and tilted along the shoulder -> hand line,
+        plus the sleeve continued down to the shoulder. Rotating is moving, not editing the art."""
         t = tex(pid)
         sc = C.S3_HAND_SCALE
         w, h = t.width * sc, t.height * sc
         hx, hy = C.S3_HAND_HOTSPOT
-        wob = math.sin(self.time * 5) * 1.0
-        cx, cy = m.x + (0.5 - hx) * w, m.y + (hy - 0.5) * h + wob
-        if self.griddle.has_spatula and not self.soda.pouring:
-            # holding the spatula: the blade is at the pointer, the hand grips the handle further down-right
-            draw_tex("spatula", m.x + 62, m.y - 52, C.S3_SPATULA_SCALE * 1.15, 0)
-            cx, cy = cx + 105, cy - 95
-        # the hand sprite is cut off at the sleeve: continue the sleeve up past the top of the screen
+        shx = lerp(C.CX, px, C.S3_SHOULDER_FOLLOW) + C.S3_SHOULDER_DX
+        shy = C.S3_SHOULDER_Y
+        dx, dy = px - shx, py - shy
+        dist = max(1.0, math.hypot(dx, dy))
+        theta = math.degrees(math.atan2(dy, dx)) - 90 + 180       # CCW maths angle: sprite fingers point along the arm
+        # sprite centre: start from the fingertip point and rotate the (hotspot -> centre) offset
+        cx, cy = rot((0.5 - hx) * w, (hy - 0.5) * h, px, py, theta)
+        # sleeve: continue the cut-off sleeve from the sprite's top edge to past the shoulder
         col, x0, x1 = self._sleeve(pid)
-        sx0, sx1 = cx - w / 2 + x0 * sc, cx - w / 2 + x1 * sc
-        top = cy + h / 2 - 2
-        arcade.draw_lbwh_rectangle_filled(sx0, top, sx1 - sx0, C.H + 300 - top, col)
-        arcade.draw_line(sx0, top, sx0, C.H + 300, (20, 16, 24), 4)
-        arcade.draw_line(sx1, top, sx1, C.H + 300, (20, 16, 24), 4)
-        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h))
+        ux, uy = -dx / dist, -dy / dist                             # towards the shoulder
+        a = rot(x0 * sc - w / 2, h / 2 - 2, cx, cy, theta)
+        b = rot(x1 * sc - w / 2, h / 2 - 2, cx, cy, theta)
+        far = dist + 400
+        a2, b2 = (a[0] + ux * far, a[1] + uy * far), (b[0] + ux * far, b[1] + uy * far)
+        arcade.draw_polygon_filled([a, b, b2, a2], col)
+        arcade.draw_line(a[0], a[1], a2[0], a2[1], (20, 16, 24), 4)
+        arcade.draw_line(b[0], b[1], b2[0], b2[1], (20, 16, 24), 4)
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), angle=-theta)     # arcade angles are clockwise
 
     _sleeve_cache = {}
 
@@ -710,13 +839,13 @@ class KitchenScene(Scene):
             arcade.draw_texture_rect(tex("ticket_blank"), arcade.XYWH(t_x, t.y, tw * ps, th * ps), angle=sway, color=arcade.types.Color(*col, 255))
             top = t.y + th / 2
             self.text.draw(f"tk_n{t.id}", f"#{t.id}", t_x, top - 40 * sc, 20, (200, 30, 40), anchor_x="center",
-                           bold=True, font_name=C.FONT)
+                           font_name=C.FONT_BOLD)
             for i, l in enumerate(t.lines):
                 ly = top - C.S3_TICKET_LINE_Y[i] * sc + 7
                 lx = t_x - tw / 2 + 20
                 label = C.S3_ITEM_LABEL[l.kind]
                 c = (40, 150, 70) if l.done else ((200, 140, 20) if l.reserved else (30, 26, 36))
-                tt = self.sized(f"tk{t.id}_{i}", label, C.S3_TICKET_FONT * (1 + 0.12 * l.pop.value), c, bold=True, font_name=C.FONT)
+                tt = self.sized(f"tk{t.id}_{i}", label, C.S3_TICKET_FONT * (1 + 0.12 * l.pop.value), c, font_name=C.FONT_BOLD)
                 tt.color = c
                 tt.x, tt.y = lx, ly
                 tt.draw()
@@ -739,7 +868,7 @@ class KitchenScene(Scene):
         m, s = int(left // 60), int(left % 60)
         urgent = left <= C.S3_LAST_SECONDS and self.state == "play"
         pulse = 1 + (0.12 * abs(math.sin(self.time * 6)) if urgent else 0)
-        x, y = C.W - 150, C.H - 190
+        x, y = C.W - 150, C.H - 190 - C.HUD_TOP_OFFSET * C.HEADER     # sits under the team header + stars
         outlined_rounded_rect(x, y, 200, 74, 18, (255, 250, 235), (20, 16, 24), 5)
         t = self.sized("clock", f"{m}:{s:02d}", 46 * pulse, C.S3_COL_BURNT if urgent else C.BLACK, bold=True,
                        anchor_x="center", font_name=C.FONT)
@@ -747,7 +876,7 @@ class KitchenScene(Scene):
         t.color = C.S3_COL_BURNT if urgent else C.BLACK
         t.x, t.y = x, y - 18
         t.draw()
-        self.text.draw("clock_l", "SHIFT", x, y + 46, 16, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("clock_l", "SHIFT", x, y + 46, 16, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
         # mistake pips: three burnt burgers' worth of strikes
         for i in range(C.S3_MAX_MISTAKES):
             px = x - 60 + i * 60
@@ -760,7 +889,7 @@ class KitchenScene(Scene):
                 arcade.draw_line(px - 9, py - 9, px + 9, py + 9, (255, 255, 255), 5)
                 arcade.draw_line(px - 9, py + 9, px + 9, py - 9, (255, 255, 255), 5)
         if self.combo >= 2:
-            self.text.draw("combo", f"COMBO x{self.combo}", C.HUD_MARGIN + 6, C.H - 150, 28, C.S3_COL_GOOD, bold=True, font_name=C.FONT)
+            self.text.draw("combo", f"COMBO x{self.combo}", C.HUD_MARGIN + 6, C.H - 150 - C.HUD_TOP_OFFSET * C.HEADER, 28, C.S3_COL_GOOD, font_name=C.FONT_BOLD)
 
     def _draw_flash(self):
         if self.flash.v > 0.01:
@@ -782,7 +911,7 @@ class KitchenScene(Scene):
             label = str(self.count_i) if self.count_i > 0 else "GO!"
             u = clamp(self.count_t / C.S3_COUNTDOWN_STEP)
             k = 1.6 - 0.6 * out_cubic(min(1.0, u * 3))
-            t = self.sized("count", label, C.S3_COUNT_SIZE * k, C.GOLD, bold=True, anchor_x="center", font_name=C.FONT)
+            t = self.sized("count", label, C.S3_COUNT_SIZE * k, C.GOLD, anchor_x="center", font_name=C.FONT_BOLD)
             t.text = label
             for dx, dy in ((6, -6), (0, 0)):
                 t.color = (20, 16, 24, 255) if dx else (*C.GOLD, 255)
@@ -793,7 +922,7 @@ class KitchenScene(Scene):
             u = b["t"] / C.S3_WAVE_BANNER_S
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1200 + smoothstep((u - 0.75) / 0.25) * 1200
             outlined_rounded_rect(C.CX + slide, 600, 1000, 130, 30, (255, 214, 60), (20, 16, 24), 7)
-            self.text.draw("banner", b["text"], C.CX + slide, 600 - 26, 64, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw("banner", b["text"], C.CX + slide, 600 - 26, 64, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_card(self):
         sc = script()["s3.card"]
@@ -803,22 +932,22 @@ class KitchenScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         icons = ("fry_basket_raw", "patty_cooked", "cup_cola")
         for i, line in enumerate(sc["controls"]):
-            y = cy + 110 - i * 96
+            y = cy + 118 - i * 104                       # 104 px per row: room for a 2-line entry (no overlap)
             draw_tex(icons[i], cx - w / 2 + 110, y, 0.28 if i != 2 else 0.3)
-            t = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
-            t.x, t.y, t.anchor_y = cx - w / 2 + 200, y + 34, "top"
+            t = self.text.get(f"c_l{i}", line, 23, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
+            t.x, t.y, t.anchor_y = cx - w / 2 + 200, y + 36, "top"
             t.draw()
         t = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
-        t.x, t.y, t.anchor_y = cx - w / 2 + 50, cy - 175, "top"
+        t.x, t.y, t.anchor_y = cx - w / 2 + 50, cy - 200, "top"
         t.draw()
         bob = math.sin(self.time * 5) * 5
         by = cy - h / 2 - 62 + bob                       # prompt sits BELOW the box on its own pill
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), (20, 16, 24), 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def _world(self, x, y):
@@ -859,9 +988,11 @@ class KitchenScene(Scene):
             return
         self.mouse.down = True
         for st in self.stations:
+            # spatula rule: hands must be free (spatula back on its hook) before using another station
+            if self.griddle.has_spatula and st is not self.griddle and st.hit_test(self.mouse):
+                self.griddle.nag_hang_back()
+                return
             if st.press(self.mouse):
-                if st is not self.griddle:
-                    self.griddle.drop_spatula()
                 return
 
     def release(self):

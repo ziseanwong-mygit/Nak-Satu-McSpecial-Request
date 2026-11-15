@@ -364,7 +364,10 @@ def bark_with_tts():
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--no-voice", action="store_true"); a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    from make_music import OWNED            # newer, longer versions live in make_music.py
     for name, fn in SOUNDS.items():
+        if name in OWNED:
+            continue
         synth.write_wav(OUT / f"{name}.wav", fn())
         print("wrote", name)
     if a.no_voice or not bark_with_tts():

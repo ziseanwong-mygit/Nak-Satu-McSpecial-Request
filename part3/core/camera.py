@@ -17,6 +17,8 @@ class CameraRig:
         self.pan = _XY()                # extra offset from `base` (world units)
         self.zoom = Value(1.0)
         self.focus = (C.CX, C.CY)       # point that stays fixed while zooming
+        self.drama_zoom = Value(1.0)    # a second zoom layer for dramatic lines: multiplies on top of `zoom`,
+        self.drama_focus = (C.CX, C.CY)  # so it never cancels a scene's own slow push-in
         self.trauma = 0.0               # 0..1, shake strength = trauma^2
         self.drift_on = True
         self.drift_scale = 1.0
@@ -35,6 +37,15 @@ class CameraRig:
 
     def pull_out(self, dur=0.6): self.push_in(1.0, dur)
 
+    def drama(self, zoom=1.1, focus=None, dur=0.5):
+        """Extra push-in for a dramatic line (stacks with push_in). drama_end() eases it back."""
+        if focus:
+            self.drama_focus = focus
+        self.tw.to(self.drama_zoom, "v", zoom, dur, "in_out_cubic")
+
+    def drama_end(self, dur=0.45):
+        self.tw.to(self.drama_zoom, "v", 1.0, dur, "in_out_cubic")
+
     def pan_to(self, x, y, dur=1.0, ease="in_out_cubic"):
         """Pan so that world point (x, y) is screen centre."""
         self.tw.to(self.pan, "x", x - self.base[0], dur, ease)
@@ -43,6 +54,7 @@ class CameraRig:
     def snap_reset(self):
         self.pan.x = self.pan.y = 0.0
         self.zoom.v = 1.0
+        self.drama_zoom.v = 1.0
         self.trauma = 0.0
 
     # ---- per frame ----
@@ -72,6 +84,13 @@ class CameraRig:
             fx, fy = self.focus
             x = fx + (x - fx) / z
             y = fy + (y - fy) / z
+
+        dz = self.drama_zoom.v
+        if dz != 1.0:  # same idea, second layer: the speaker's face stays put
+            fx, fy = self.drama_focus
+            x = fx + (x - fx) / dz
+            y = fy + (y - fy) / dz
+            z *= dz
 
         self.camera.position = (x, y)
         self.camera.zoom = z

@@ -1,6 +1,7 @@
 """S6 - Burger Architect (alpha). Sean builds the Big Mac at Jayvee's table.
 
 State machine:  intro (food lands on the table + dialogue) -> card (how to play) -> play -> win | topple | lost
+                win -> drink (pour the Coke, burger_drink.py) -> served | spill
 Inside "play" the hand has a small cycle of its own:
     hold   the hand swings like a pendulum carrying the next ingredient; SPACE lets go
     fall   the ingredient falls (Pymunk) until it has settled, then it is judged (perfect / good / miss)
@@ -25,6 +26,8 @@ from ..core.tween import Spring, Value, clamp, out_cubic, smoothstep
 from .kitchen_stations import tex, draw_tex, rot
 from .kitchen import script
 from .burger_stack import Stack, Layer, item_tex
+from .burger_drink import DrinkPour
+from ..core.animator import Animator
 
 K = arcade.key
 KEYS_DROP = (K.SPACE, K.DOWN, K.S)
@@ -40,10 +43,13 @@ class Seated:
         self.talking = False
         self.t = random.random() * 6
         self.hop = Spring(0.0, 0.0, 220, 9)
+        self.anim = Animator(name, scale) if C.ANIM_ON else None   # revamp: mouth pairs, talk-hold, blinks
 
     def update(self, dt):
         self.t += dt
         self.hop.update(dt)
+        if self.anim:
+            self.anim.update(dt, 0.0, self.talking)      # seated: never walks
 
     def _tex(self):
         pose = self.pose
@@ -53,12 +59,36 @@ class Seated:
         return tex(f"{self.name}_{pose}") if get_assets().has(f"{self.name}_{pose}") else tex(f"{self.name}_idle")
 
     def draw(self):
+        if self.anim:
+            self._draw_anim()
+            return
         t = self._tex()
         breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
         w, h = t.width * self.scale, t.height * self.scale * breathe
         bob = self.hop.value * 4 + (math.sin(self.t * 8.5) * 4 if self.talking else 0)
         ang = math.sin(self.t * 1.3) * 0.8
         arcade.draw_texture_rect(t, arcade.XYWH(self.x, self.bottom + h / 2 + bob, w, h), angle=ang)
+
+    def _draw_anim(self):
+        """Revamp draw (same as Actor._draw_anim, seated): the Animator picks the image(s); a real mouth
+        replaces the old fast talking bounce with a gentle nod; frames are normalised by ANIM_FRAME_DX/SCALE."""
+        a = self.anim
+        layers = a.layers(self.pose)
+        breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
+        if a.flapping:
+            talk = math.sin(self.t * C.SEATED_NOD_HZ * math.tau) * C.SEATED_NOD_PX
+        else:
+            talk = math.sin(self.t * 8.5) * 4 if self.talking else 0.0
+        bob = self.hop.value * 4 + talk
+        ang = math.sin(self.t * 1.3) * 0.8
+        for aid, _mirror, k in layers:                    # seated characters are never mirrored
+            t = tex(aid)
+            fs = self.scale * C.ANIM_FRAME_SCALE.get(aid, 1.0)
+            w, h = t.width * fs, t.height * fs * breathe
+            x = self.x + C.ANIM_FRAME_DX.get(aid, 0) * self.scale
+            alpha = int(255 * max(0.0, min(1.0, k)))
+            if alpha > 0:
+                arcade.draw_texture_rect(t, arcade.XYWH(x, self.bottom + h / 2 + bob, w, h), angle=ang, alpha=alpha)
 
     @property
     def head(self):
@@ -92,6 +122,8 @@ class BurgerScene(Scene):
         self.hand_ang = 0.0
         self.hand_in = Value(1.0)           # 1 = hand pulled up off-screen (fetching), 0 = swinging in place
         self.wobble = Spring(0.0, 0.0, *C.S6_WOBBLE_K)
+        self.danger = 0.0                   # smoothed 0..1: how close the tower is to toppling
+        self.creak_t = 0.0                  # countdown to the next creak
         self.misses, self.perfects, self.goods = 0, 0, 0
         self.miss_pips = [Spring(0, 0, 300, 9) for _ in range(C.S6_MAX_MISSES)]
         self.sauce_pts, self.sauce_hit, self.sauce_cov = [], [], 0.0
@@ -108,6 +140,8 @@ class BurgerScene(Scene):
         self.stars, self.quality, self.win = 0, 0.0, False
         self.bot_miss = self.demo and C.S6_BOT_MISS_FIRST and S.retries.get(6, 0) == 0
         self.intro_drop = {k: Value(0.0) for k in ("plate", "sauce")}   # 0..1: things land on the table
+        self.drink: DrinkPour | None = None   # part 2: pouring the Coke (after the burger is built)
+        self.low_t = 0.0                      # how long the bottle has been upright with the cup not full yet
 
         full = tex("fg_table")
         self.fg = full.crop(0, 0, full.width, C.S6_FG_CROP)      # the table edge only (docs/16)
@@ -167,7 +201,8 @@ class BurgerScene(Scene):
         for p in self.miss_pips:
             p.update(dt)
         for c in self.cast.values():
-            c.update(dt)
+            if not (C.ANIM_ON and c in self.speaking_rigs.values()):   # Scene.on_update already did
+                c.update(dt)
         self.cast["joshua"].hop.value = math.sin(self.time * 0.9) * 0.6       # Joshua sips... and watches
         self.stack.step(dt)
         if self.state == "card" and self.demo and self.state_t > 0.9:
@@ -177,6 +212,7 @@ class BurgerScene(Scene):
             self._update_phase(dt)
             self._update_drums(dt)
             self._check_topple()
+            self._update_danger(dt)
             self.hint_t += dt
             if self.demo:
                 self._bot(dt)
@@ -188,6 +224,12 @@ class BurgerScene(Scene):
             self.flow.fail(6, script()["s6.fail_topple"])
         if self.state == "lost" and self.state_t > 1.6 and not self.flow.transitions.active:
             self.flow.fail(6, script()["s6.fail_miss"])
+        if self.state == "drink":
+            self._update_drink(dt)
+        elif self.state in ("spill", "served"):
+            self.drink.update(dt, self.mouse[0])       # the bottle rights itself, the stream stops
+        if self.state == "spill" and self.state_t > 2.4 and not self.flow.transitions.active:
+            self.flow.fail(6, script()["s6.fail_spill"])
 
     # ---------------------------------------------------------------- the pendulum hand
     def _update_hand(self, dt):
@@ -203,10 +245,11 @@ class BurgerScene(Scene):
         self.hand_xy, self.hand_ang = (x, y), math.degrees(a)
 
     def _held_pos(self):
-        """Centre of the held ingredient: hangs below the fist along the arm's direction."""
+        """Centre of the held ingredient: it hangs straight DOWN from the fingertips (gravity), not along
+        the arm, and its top edge tucks S6_GRIP_OVERLAP px into the fingers so the hand visibly grips it."""
         _, h = self.held.size()
         x, y = self.hand_xy
-        return rot(0, -(h / 2 - C.S6_GRIP_OVERLAP), x, y, self.hand_ang)
+        return x, y - h / 2 + C.S6_GRIP_OVERLAP
 
     # ---------------------------------------------------------------- play phases
     def _update_phase(self, dt):
@@ -243,10 +286,31 @@ class BurgerScene(Scene):
         if self.state != "play" or self.phase != "hold" or not self.held:
             return
         x, y = self._held_pos()
-        self.falling = self.stack.drop(self.held.kind, x, y, self.hand_v * C.S6_INHERIT, self.hand_ang * 0.25)
+        self.falling = self.stack.drop(self.held.kind, x, y, self.hand_v * C.S6_INHERIT, self.hand_ang * C.S6_HELD_TILT)
         self.held = None
         self._set_phase("fall")
-        self.audio.sfx("whoosh_flick", 0.5)
+        self.audio.sfx("whoosh_flick", 0.5, speed=1.0 + C.S6_DROP_PITCH_STEP * self.step_i)
+
+    def _update_danger(self, dt):
+        """Warn before the fall: a leaning tower creaks, and the screen edges glow red (draw_ui)."""
+        raw = min(1.0, self.stack.danger() + abs(self.wobble.value) * C.S6_DANGER_WOBBLE)
+        self.danger += (raw - self.danger) * min(1.0, dt * 6)
+        self.creak_t -= dt
+        if self.danger > C.S6_DANGER_WARN and self.creak_t <= 0:
+            self.audio.sfx("creak", 0.4 + 0.5 * self.danger, speed=random.uniform(0.85, 1.2))
+            self.creak_t = C.S6_CREAK_EVERY * (1.3 - self.danger)
+
+    def _draw_danger(self):
+        k = clamp((self.danger - C.S6_DANGER_WARN) / (1 - C.S6_DANGER_WARN)) if self.state == "play" else 0.0
+        if k <= 0:
+            return
+        a = int(C.S6_DANGER_GLOW * k * (0.7 + 0.3 * math.sin(self.real_t * 12)))
+        for i in range(6):                              # soft red frame: stacked strips fading inwards
+            w, col = 26 * (i + 1), (255, 40, 40, a // (i + 2))
+            arcade.draw_lbwh_rectangle_filled(0, 0, w, C.H, col)
+            arcade.draw_lbwh_rectangle_filled(C.W - w, 0, w, C.H, col)
+            arcade.draw_lbwh_rectangle_filled(0, 0, C.W, w, col)
+            arcade.draw_lbwh_rectangle_filled(0, C.H - w, C.W, w, col)
 
     def _judge(self, layer):
         verdict, dx = self.stack.judge(layer)
@@ -302,8 +366,11 @@ class BurgerScene(Scene):
         self.slow_mo(0.35, 1.2)
         self.rig.shake(0.8)
         self.audio.sfx("tray_clatter", 0.9)
+        self.audio.sfx("topple_crash", 1.0)
+        self.particles.burst("dust", C.S6_STACK_X, C.S6_TABLE_TOP + 20, 30)
         self.tweens.after(0.4, lambda: self._jingle("fail"))
         self.floater(script()["s6.topple"], C.S6_STACK_X, 760, C.RED, 70)
+        self.postfx.pulse((255, 60, 50), 0.7, 0.9)       # red flash round the screen edge
         self.cast["xuexian"].pose = "panic"
         S.add_hype(-3)
 
@@ -421,7 +488,70 @@ class BurgerScene(Scene):
         self.cast["jayvee"].pose = "excited"
         self.cast["jayvee"].hop.kick(25)
         self.cast["xuexian"].hop.kick(15)
-        self.tweens.after(1.4, lambda: self.dialogue.play_key("s6.win", {"Jayvee": C.S6_JAYVEE_BUBBLE}, on_done=self._leave))
+        self.tweens.after(1.4, lambda: self.dialogue.play_key("s6.win", {"Jayvee": C.S6_JAYVEE_BUBBLE}, on_done=self._start_drink))
+
+    # ---------------------------------------------------------------- part 2: pour the Coke
+    def _start_drink(self):
+        """The cup and the Coke bottle come in next to the burger; Jayvee asks for his drink."""
+        self.state, self.state_t = "drink", 0.0
+        self.drink = DrinkPour(self)
+        self.rig.pull_out(0.7)                          # back to the full table after the burger close-up
+        if self.hud.header:                             # the HUD objective changes to the drink
+            self.hud.header = (*self.hud.header[:2], script()["s6.drink_objective"])
+        self.banner = dict(text=script()["s6.drink_banner"], t=0.0)
+        self.audio.sfx("whoosh", 0.6)
+        self._music("play")
+        self.cast["jayvee"].pose = "idle"
+        self.dialogue.play_key("s6.drink_intro", {"Jayvee": C.S6_JAYVEE_BUBBLE})
+
+    def _update_drink(self, dt):
+        d = self.drink
+        if self.demo and not self.dialogue.busy:
+            d.bot(dt, self.mouse)
+        d.update(dt, self.mouse[0])
+        if d.state == "spilled":
+            self._drink_spilled()
+        elif d.state == "done":
+            self._drink_done()
+        elif d.state == "pour" and d.flow == 0 and not d.holding and 0.05 < d.total < C.S6_DRINK_OK[0]:
+            self.low_t += dt                            # stopped too early: nudge the player
+            if self.low_t > 1.5:
+                self.low_t = -2.0
+                self.floater(script()["s6.drink_low"], d.cup_x, d.cup_bottom + 330, (140, 190, 255), 40)
+        else:
+            self.low_t = 0.0
+
+    def _drink_done(self):
+        d = self.drink
+        self.state, self.state_t = "served", 0.0
+        d.stop()
+        perfect = d.perfect
+        self.floater(script()["s6.drink_perfect" if perfect else "s6.drink_ok"], d.cup_x, d.cup_bottom + 340,
+                     C.GOLD if perfect else (255, 255, 255), 54)
+        self.particles.burst("ring", d.cup_x, d.cup_bottom + 260, 30)
+        self.particles.burst("confetti", d.cup_x, d.cup_bottom + 300, 60)
+        self.audio.sfx("chime", 0.8, speed=1.2)
+        S.add_hype(C.S6_DRINK_HYPE["perfect" if perfect else "ok"])
+        self.cast["jayvee"].pose = "excited"
+        self.cast["jayvee"].hop.kick(25)
+        self.tweens.after(1.0, lambda: self.dialogue.play_key("s6.drink_win", {"Jayvee": C.S6_JAYVEE_BUBBLE}, on_done=self._leave))
+
+    def _drink_spilled(self):
+        """Coke all over the table: game over (Sean asked for it to be strict)."""
+        self.state, self.state_t = "spill", 0.0
+        self.drink.stop()
+        self.audio.stop_track()
+        self.audio.sfx("splash", 1.0)
+        self.audio.sfx("fail_soft", 0.9)
+        self.rig.shake(0.5)
+        self.slow_mo(0.4, 1.0)
+        self.flash.v = 0.6
+        self.tweens.to(self.flash, "v", 0.0, 0.5)
+        self.floater(script()["s6.drink_spill"], self.drink.cup_x, 760, C.RED, 70)
+        self.postfx.pulse((255, 60, 50), 0.7, 0.9)
+        self.cast["xuexian"].pose = "panic"
+        S.add_hype(-3)
+        self.tweens.after(0.5, lambda: self._jingle("fail"))
 
     def _leave(self):
         self.flow.complete(6, stars=self.stars, hype=C.S6_HYPE_PER_STAR * self.stars)
@@ -465,17 +595,22 @@ class BurgerScene(Scene):
         arcade.draw_texture_rect(self.fg, arcade.LBWH(-20, C.S6_TABLE_TOP - C.S6_FG_CROP, C.W + 40, C.S6_FG_CROP))
         self._draw_mat_and_ghost()
         self._draw_plate()
+        if self.drink:
+            self.drink.draw_back()                      # puddles go under everything on the table
         self._draw_stack()
         self._draw_hand()
+        if self.drink:
+            self.drink.draw()
         self._draw_floaters()
 
     def _draw_easel(self):
         x, y, s = C.S6_EASEL
-        draw_tex("easel_board", x, y + math.sin(self.time * 0.8) * 2, s)
+        y += math.sin(self.time * 0.8) * 2                  # board and picture bob together
+        draw_tex("easel_board", x, y, s)
         ox, oy, bs = C.S6_EASEL_BURGER
         glow = 0.5 + 0.5 * math.sin(self.time * 3)
         if self.win:
-            arcade.draw_circle_filled(x + ox, y + oy, 200 + glow * 20, (255, 230, 120, 70))
+            arcade.draw_circle_filled(x + ox, y + oy, C.S6_EASEL_GLOW_R + glow * 15, (255, 230, 120, 70))
         draw_tex("big_mac", x + ox, y + oy, bs)
 
     def _draw_mat_and_ghost(self):
@@ -484,27 +619,40 @@ class BurgerScene(Scene):
         # target: a faint Big Mac standing where the burger should be built (docs/16: ghost outline)
         if self.state not in ("win",):
             t = tex("big_mac")
-            s = C.S6_GHOST_SCALE
+            sx, sy = C.S6_GHOST_SCALE                    # sized to the real ingredients, not the poster
             pulse = 1 + 0.4 * math.sin(self.time * 3)
-            arcade.draw_texture_rect(t, arcade.XYWH(C.S6_STACK_X, C.S6_SURFACE_Y + t.height * s / 2 - 8, t.width * s, t.height * s),
+            arcade.draw_texture_rect(t, arcade.XYWH(C.S6_STACK_X, C.S6_SURFACE_Y + t.height * sy / 2 - 8, t.width * sx, t.height * sy),
                                      alpha=int(C.S6_GHOST_ALPHA * pulse))
 
     def _draw_plate(self):
-        """The plate on the left holds what is still to come; items leave it as they are used."""
-        px, py, ps = C.S6_PLATE
+        """One small plate per ingredient kind on the table; each holds what is still to come of that kind
+        (side-view art, the same picture the hand drops) and empties as the hand takes them."""
         k = self.intro_drop["plate"].v
-        drop = (1 - k) * 700
-        draw_tex("plate", px, py + drop, ps)
-        waiting = [o for o in self.order[self.step_i + (0 if self.state in ("intro", "card") else 1):] if o != "sauce"]
-        for i, kind in enumerate(waiting):
-            icon = self._icon(kind)
-            t = tex(icon)
-            s = 110 / t.width
-            draw_tex(icon, px - 120 + (i % 3) * 120, py + 34 + (i // 3) * 46 + drop, s,
-                     angle=math.sin(self.time * 2 + i) * 3)
+        drop = (1 - k) * 700                            # the plates land on the table in the intro
+        left = self._waiting_counts()
+        sw, sh, sa = C.S6_PLATE_SHADOW
+        for kind, x, y in C.S6_PLATES:
+            arcade.draw_ellipse_filled(x, y - 14, sw * k, sh * k, (0, 0, 0, int(sa * k)))
+            draw_tex("plate", x, y + drop, C.S6_PLATE_SCALE)
+            t = item_tex(C.S6_ITEMS[kind])
+            s = C.S6_PLATE_ITEM_W / t.width
+            h = t.height * s
+            for j in range(left.get(kind, 0)):         # sits ON the plate; a second one sits on the first
+                cy = y + C.S6_PLATE_SEAT + h / 2 + j * h * C.S6_PLATE_STACK + drop
+                arcade.draw_texture_rect(t, arcade.XYWH(x, cy, t.width * s, h))
         if self.phase != "sauce" and "sauce" in self.order[self.step_i:]:
             sx, sy, ss = C.S6_SAUCE_STAND
             draw_tex("sauce_bottle", sx, sy + (1 - self.intro_drop["sauce"].v) * 700, ss)
+
+    def _waiting_counts(self):
+        """How many of each ingredient are still on the plates (the one in the hand has left already)."""
+        start = self.step_i + (0 if self.state in ("intro", "card") else 1)
+        if self.state == "play" and self.phase == "fetch" and self.held is None:
+            start = self.step_i                         # the hand has not picked it up yet
+        counts = {}
+        for kind in self.order[start:]:
+            counts[kind] = counts.get(kind, 0) + 1
+        return counts
 
     @staticmethod
     def _icon(kind):
@@ -540,7 +688,7 @@ class BurgerScene(Scene):
         if self.held:
             hx, hy = self._held_pos()
             self._draw_held(hx, hy)
-        t = tex("hand_grip" if self.held else "hand_open")
+        t = tex(self._hold_tex() if self.held else "hand_open")
         s = C.S6_HAND_SCALE
         w, h = t.width * s, t.height * s
         cx, cy = rot(0, h / 2, x, y, self.hand_ang)     # (x, y) = bottom of the fist
@@ -551,8 +699,14 @@ class BurgerScene(Scene):
         t = item_tex(sp)
         w = t.width * sp["scale"]
         h = sp["draw_h"] or t.height * sp["scale"]
-        sway = math.sin(self.time * 6) * 2
-        arcade.draw_texture_rect(t, arcade.XYWH(x, y, w, h), angle=-(self.hand_ang + sway))
+        sway = math.sin(self.time * 6) * 2                  # a little dangle while it swings
+        arcade.draw_texture_rect(t, arcade.XYWH(x, y, w, h), angle=-(self.hand_ang * C.S6_HELD_TILT + sway))
+
+    @staticmethod
+    def _hold_tex():
+        """Hand art while holding: the pinching hand once it is delivered, the closed fist until then."""
+        from ..core.assets import get_assets
+        return next((t for t in C.S6_HAND_HOLD_TEX if get_assets().has(t)), C.S6_HAND_HOLD_TEX[-1])
 
     def _draw_sauce_hand(self):
         """Sauce step: the guide zigzag, the bottle upside down in the hand, following the mouse."""
@@ -584,7 +738,7 @@ class BurgerScene(Scene):
             a = int(255 * clamp(2 - u * 2))
             y = f["y"] + out_cubic(u) * 90
             for dx, dy, col in ((4, -4, (20, 16, 24, a)), (0, 0, (*f["color"][:3], a))):
-                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, bold=True, anchor_x="center", font_name=C.FONT)
+                t = self.text.get(f"fl{f['k']}_{f['size']}", f["text"], f["size"], col, anchor_x="center", font_name=C.FONT_BOLD)
                 t.color = col
                 t.x, t.y = f["x"] + dx, y + dy
                 t.draw()
@@ -593,6 +747,10 @@ class BurgerScene(Scene):
     def draw_ui(self):
         if self.flash.v > 0.01:
             arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, (255, 60, 60, int(110 * self.flash.v)))
+        self._draw_danger()
+        if self.state == "drink":
+            self._draw_drink_hint()
+            self._draw_banner()
         if self.state in ("play", "win", "topple", "lost"):
             self._draw_order()
             self._draw_misses()
@@ -600,6 +758,21 @@ class BurgerScene(Scene):
             self._draw_banner()
         if self.state == "card":
             self._draw_card()
+
+    def _draw_drink_hint(self):
+        d = self.drink
+        if d.state != "pour" or d.total >= C.S6_DRINK_OK[0] or self.dialogue.busy:
+            return
+        hx, hy = C.S6_DRINK_HINT
+        y = hy + math.sin(self.time * 4) * 4
+        outlined_rounded_rect(hx, y, 720, 64, 26, (255, 214, 60), C.BLACK, 5)
+        self.text.draw("drink_hint", script()["s6.drink_hint"], hx, y - 12, 24, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
+
+    def controls(self):
+        """Bottom pill: the drink step has its own controls."""
+        if self.state == "drink" and not self.dialogue.busy:
+            return script()["s6.drink_controls"]
+        return super().controls()
 
     def _draw_order(self):
         """Order queue (docs/03): the Big Mac recipe, current item highlighted, done items ticked."""
@@ -638,15 +811,15 @@ class BurgerScene(Scene):
             left = max(0.0, C.S6_SAUCE_TIME - self.phase_t)
             outlined_rounded_rect(hx, y, 600, 64, 26, (255, 214, 60), C.BLACK, 5)
             self.text.draw("sauce_hint", f"{script()['s6.sauce_prompt']}  {left:0.0f}", hx, y - 12, 24, C.BLACK,
-                           anchor_x="center", bold=True, font_name=C.FONT)
+                           anchor_x="center", font_name=C.FONT_BOLD)
             return
-        if self.state != "play" or self.hint_t > 6.0:
+        if C.DIALOGUE_BAR or self.state != "play" or self.hint_t > 6.0:   # team look: the bottom hint pill (Scene.controls)
             return
         a = clamp(6.0 - self.hint_t)
         for i, line in enumerate(script()["s6.hints"]):
             y = 560 - i * 70 + math.sin(self.time * 4 + i) * 4
             outlined_rounded_rect(C.CX + 560, y, 440, 54, 24, (255, 250, 232, int(235 * a)), (20, 16, 24, int(255 * a)), 5)
-            self.text.draw(f"hint{i}", line, C.CX + 560, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", bold=True, font_name=C.FONT)
+            self.text.draw(f"hint{i}", line, C.CX + 560, y - 12, 24, (20, 16, 24, int(255 * a)), anchor_x="center", font_name=C.FONT_BOLD)
 
     def _draw_banner(self):
         b = self.banner
@@ -656,8 +829,8 @@ class BurgerScene(Scene):
             slide = (1 - out_cubic(min(1.0, u * 3))) * -1300 + smoothstep((u - 0.75) / 0.25) * 1300
             size = b.get("size", 64)
             outlined_rounded_rect(C.CX + slide, 840, 1000, 120, 30, (255, 214, 60), C.BLACK, 7)
-            self.text.draw(f"banner{size}", b["text"], C.CX + slide, 840 - size * 0.4, size, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
-        if self.win and b["t"] > 0.5:
+            self.text.draw(f"banner{size}", b["text"], C.CX + slide, 840 - size * 0.4, size, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
+        if self.win and self.state == "win" and b["t"] > 0.5:
             for i in range(3):
                 pop = out_cubic(clamp((b["t"] - 0.5 - i * 0.18) * 4))
                 if pop > 0:
@@ -671,13 +844,13 @@ class BurgerScene(Scene):
         if k < 0.95:
             return
         arcade.draw_lbwh_rectangle_filled(cx - w / 2 + 8, cy + h / 2 - 96, w - 16, 90, C.RED)
-        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_title", sc["title"], cx, cy + h / 2 - 76, 48, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        self.text.draw("c_intro", sc["intro"], cx, cy + h / 2 - 150, 32, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
         for i, (line, icon) in enumerate(zip(sc["controls"], ("hand_grip", "patty_side", "sauce_bottle"))):
             y = cy + 110 - i * 96
             t = tex(icon)
             draw_tex(icon, cx - w / 2 + 110, y, 84 / max(t.width, t.height))
-            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, bold=True, font_name=C.FONT)
+            tx = self.text.get(f"c_l{i}", line, 25, C.BLACK, width=int(w - 280), multiline=True, font_name=C.FONT_BOLD)
             tx.x, tx.y, tx.anchor_y = cx - w / 2 + 200, y + 34, "top"
             tx.draw()
         tx = self.text.get("c_rule", sc["rule"], 23, (90, 30, 30), width=int(w - 100), multiline=True, italic=True, font_name=C.FONT)
@@ -685,7 +858,7 @@ class BurgerScene(Scene):
         tx.draw()
         by = cy - h / 2 - 62 + math.sin(self.time * 5) * 5
         outlined_rounded_rect(cx, by + 10, 620, 66, 30, (255, 214, 60), C.BLACK, 6)
-        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", bold=True, font_name=C.FONT)
+        self.text.draw("c_go", sc["go"], cx, by - 4, 30, C.BLACK, anchor_x="center", font_name=C.FONT_BOLD)
 
     # ================================================================ input
     def _world_mouse(self, x, y):
@@ -701,9 +874,17 @@ class BurgerScene(Scene):
         self._world_mouse(x, y)
         if self.state == "play" and self.phase == "sauce":
             self.mouse[2] = True
+        if self.state == "drink" and not self.dialogue.busy:
+            self.drink.press()
 
     def on_mouse_release(self, x, y, button, modifiers):
         self.mouse[2] = False
+        if self.drink:
+            self.drink.release()
+
+    def on_key_release(self, symbol, modifiers):
+        if self.drink and symbol in KEYS_DROP:
+            self.drink.release()
 
     def on_mouse_motion(self, x, y, dx, dy):
         super().on_mouse_motion(x, y, dx, dy)
@@ -717,4 +898,7 @@ class BurgerScene(Scene):
             self._go()
             return
         if sym in KEYS_DROP:
-            self.drop()
+            if self.state == "drink":                   # SPACE also tips the bottle (hold)
+                self.drink.press()
+            else:
+                self.drop()

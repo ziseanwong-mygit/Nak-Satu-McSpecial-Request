@@ -80,7 +80,7 @@ def draw_gauge(text, cx, cy, w, h, value, zones, active=True, label=None, label_
     arcade.draw_triangle_filled(mx - 9, cy - h / 2 - 14, mx + 9, cy - h / 2 - 14, mx, cy - h / 2 - 1, (255, 255, 255))
     arcade.draw_line(mx, cy - h / 2, mx, cy + h / 2, (255, 255, 255), 3)
     if label:
-        text.draw("g_" + label, label, left, cy + h / 2 + 18, label_size, (255, 255, 255), bold=True, font_name=C.FONT)
+        text.draw("g_" + label, label, left, cy + h / 2 + 18, label_size, (255, 255, 255), font_name=C.FONT_BOLD)
 
 
 def hint(text, label, x, y, scene, size=22, color=(255, 255, 255)):
@@ -89,7 +89,7 @@ def hint(text, label, x, y, scene, size=22, color=(255, 255, 255)):
     w = len(label) * size * 0.56 + 30
     x = clamp(x, w / 2 + 16, C.W - w / 2 - 16)
     rounded_rect(x, y + bob, w, size + 18, 14, (20, 14, 26, 215))
-    text.draw("h_" + label, label, x, y + bob - size * 0.38, size, color, anchor_x="center", bold=True, font_name=C.FONT)
+    text.draw("h_" + label, label, x, y + bob - size * 0.38, size, color, anchor_x="center", font_name=C.FONT_BOLD)
 
 
 # ================================================================ FRYER
@@ -116,7 +116,7 @@ def raw_fries_texture():
 
 class Fryer:
     """Front-view basket that really sits in the left vat.
-    CLICK the basket: it drops into the oil / lifts out. HOLD + WIGGLE it: shakes the fries loose.
+    CLICK the basket HANDLE: it drops into the oil / lifts out. HOLD + WIGGLE it: shakes the fries loose.
     Lift while the gauge is golden = done."""
     name = "fryer"
 
@@ -149,17 +149,49 @@ class Fryer:
         self.used_once = False
         self.drops = []                 # falling raw fries while the basket loads: [x, y, vy, rot]
         self.ripple = 0.0
-        self.bubbles = scene.particles.emitter("bubble", self.vat_x, self.oil_y - 14, 2.5, spread=(self.bw * 0.5, 6))
+        self.bubbles = scene.particles.emitter("bubble", self.vat_x, self.oil_y - 14, 2.5, spread=(self.bw * 0.5, 6),
+                                               colors=[(255, 225, 140), (255, 240, 190)])     # hot-oil bubbles, not water
         self.smoke = scene.particles.emitter("smoke", self.vat_x, self.oil_y + 40, 0.0, spread=(50, 5), colors=[(215, 215, 220)])
         self.sizzle = scene.particles.emitter("spark", self.vat_x, self.oil_y, 0.0, spread=(self.bw * 0.5, 3), speed=(60, 160), life=(0.15, 0.35))
         self.voice = scene.audio.loop("food_frying_sound", "sfx", 0.0)
+        self.crackle = scene.audio.loop("oil_crackle", "sfx", 0.0)        # popping bubbles, louder as it cooks
+        # the left vat's oil area (from the fryer_empty image), used to keep oil effects inside the vat
+        x0, x1, yt, yb = C.S3_FRYER_VAT_BOX
+        self.vat_l, self.vat_r = self.cx - self.w / 2 + x0 * self.w, self.cx - self.w / 2 + x1 * self.w
+        self.vat_top, self.vat_bot = self.base + self.h * (1 - yt), self.base + self.h * (1 - yb)
+        self.surf = []                  # bubbles growing + popping on the oil surface: [x, y, t, life, r]
+        self.surf_acc = 0.0
+        self.drips = []                 # oil drops falling from a lifted basket: [x, y, vy, land_y]
+        self.rings = []                 # little ripples where a drop lands: [x, y, t]
+        self.drip_t = 0.0
+        self.drip_acc = 0.0
+        self.zone = "raw"               # raw | golden | burnt, to beep once when the zone changes
+        self.steam = scene.particles.emitter("steam", self.vat_x, self.oil_y + 20, 0.0, spread=(self.bw * 0.45, 6))
 
     @property
     def in_oil(self):
         return self.by < self.oil_y + 24
 
+    def handle_pts(self, x, y, bw, bh, tilt=0.0):
+        """Front-view handle: a chrome rod rises from the right front corner of the rim and ends in a black
+        rubber grip, like a real fryer basket held from the side. Returns (root, elbow, grip_end) in world px."""
+        top = y + bh / 2
+        a = math.radians(C.S3_HANDLE_ANGLE)
+        r0 = (bw / 2 - 10, top - 10)
+        r1 = (r0[0] + math.cos(a) * C.S3_HANDLE_ROD, r0[1] + math.sin(a) * C.S3_HANDLE_ROD)
+        r2 = (r1[0] + math.cos(a) * C.S3_HANDLE_GRIP, r1[1] + math.sin(a) * C.S3_HANDLE_GRIP)
+        return tuple(rot(px, py - y, x, y, tilt) for px, py in (r0, r1, r2))
+
     def basket_hit(self, x, y):
-        return abs(x - self.bx) <= self.bw / 2 + 26 and self.by - self.bh / 2 - 12 <= y <= self.by + self.bh / 2 + C.S3_HANDLE_H + 10
+        # only the HANDLE can be grabbed, not the mesh body (Sean, 14 Nov): distance to the handle segment
+        _, a, b = self.handle_pts(self.bx, self.by, self.bw, self.bh)     # the handle: distance to the grip segment
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        u = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / max(1.0, dx * dx + dy * dy))
+        return math.hypot(x - (a[0] + u * dx), y - (a[1] + u * dy)) <= C.S3_HANDLE_GRAB
+
+    def hit_test(self, m):
+        """Would a click here use the fryer? (used by the spatula rule, has no side effects)"""
+        return self.basket_hit(m.x, m.y)
 
     # ---- input ----
     def press(self, m):
@@ -184,6 +216,7 @@ class Fryer:
         if latch:
             if self.state != "oil":
                 self.s.audio.sfx("splash_oil", 0.8)
+                self.s.audio.sfx("fry_drop_sizzle", 0.9)          # the hot oil hisses when the cold fries go in
                 self.s.particles.burst("grease", self.bx, self.oil_y, 12)
                 self.s.rig.shake(0.18)
                 self.pop.kick(-5)
@@ -193,6 +226,7 @@ class Fryer:
         else:
             self.state = "rest"
             if self.was_in_oil:
+                self.start_drips()
                 self.lifted()
 
     # ---- cooking result ----
@@ -217,7 +251,16 @@ class Fryer:
         self.loaded, self.done, self.stick, self.reload_t = False, 0.0, 0.0, 0.0
         self.fill.v = 0.0
 
+    def start_drips(self):
+        """Basket out of the oil: the hiss dies away and oil drips back into the vat for a moment."""
+        self.drip_t, self.drip_acc = C.S3_DRIP_SECONDS, 0.0
+        self.s.audio.sfx("fry_lift", 0.7)
+        self.s.audio.sfx("oil_drip", 0.6)
+
     def burn(self, reason):
+        if self.state == "oil":
+            self.start_drips()
+        self.s.audio.sfx("fryer_alarm", 0.6)
         self.s.particles.burst("smoke", self.bx, self.oil_y + 60, 22, colors=[(30, 30, 34)])
         self.s.particles.burst("flame", self.bx, self.oil_y + 30, 12)
         self.s.mistake(reason, self.bx, self.y_rest + 130)
@@ -281,7 +324,14 @@ class Fryer:
                 self.burn("Burnt fries!")
         self.prev_mx = m.x
 
+        self._update_oil_fx(dt, cooking)
+        self._update_zone(cooking and play)
+
         d = self.done if cooking else 0.0
+        self.steam.x = self.bx
+        self.steam.rate = (5 + 14 * d) if cooking else 0.0        # frying throws up white steam
+        if self.crackle:
+            self.crackle.base = (0.15 + 0.55 * d) if cooking else 0.0
         self.bubbles.rate = 2.5 + 38.0 * d if cooking else 2.5
         self.bubbles.x = self.bx
         self.sizzle.x = self.bx
@@ -297,6 +347,59 @@ class Fryer:
         if self.voice:
             self.voice.base = (0.2 + 0.6 * d) if cooking else 0.0
 
+    def _update_zone(self, active):
+        """Fryer timer sounds: beep-beep-beep when the fries turn golden, an alarm when they start to burn."""
+        lo, hi = C.S3_FRY_GOLD
+        z = "raw" if self.done < lo else ("golden" if self.done <= hi else "burnt")
+        if active and z != self.zone:
+            if z == "golden":
+                self.s.audio.sfx("fryer_beep", 0.6)
+            elif z == "burnt":
+                self.s.audio.sfx("fryer_alarm", 0.6)
+        self.zone = z if active else "raw"
+
+    def _update_oil_fx(self, dt, cooking):
+        """Surface bubbles (more and bigger as the fries cook) and oil dripping off a lifted basket."""
+        rd = self.s.dt_real
+        lo_rate, hi_rate = C.S3_SURFACE_BUBBLES
+        rate = lo_rate + (hi_rate - lo_rate) * self.done if cooking else lo_rate * 0.5
+        self.surf_acc += rate * rd
+        while self.surf_acc >= 1.0:
+            self.surf_acc -= 1.0
+            near = cooking and random.random() < 0.75            # most bubbles hug the basket while frying
+            if near:
+                x = self.bx + random.uniform(-self.bw * 0.55, self.bw * 0.55)
+            else:
+                x = random.uniform(self.vat_l + 10, self.vat_r - 10)
+            y = random.uniform(self.vat_bot + 10, self.oil_y + 4)
+            r = random.uniform(3, 6 + 7 * (self.done if cooking else 0))
+            self.surf.append([clamp(x, self.vat_l + 8, self.vat_r - 8), y, 0.0, random.uniform(0.25, 0.6), r])
+        for b in self.surf:
+            b[2] += rd
+        for b in [b for b in self.surf if b[2] >= b[3]]:          # pop: a tiny spit of oil
+            if cooking and random.random() < 0.25:
+                self.s.particles.burst("grease", b[0], b[1] + 4, 1)
+        self.surf = [b for b in self.surf if b[2] < b[3]]
+        # drips: many right after the lift, fewer as the basket drains
+        if self.drip_t > 0:
+            self.drip_t -= rd
+            k = max(0.0, self.drip_t / C.S3_DRIP_SECONDS)
+            self.drip_acc += C.S3_DRIP_RATE * k * rd
+            while self.drip_acc >= 1.0:
+                self.drip_acc -= 1.0
+                x = self.bx + random.uniform(-self.bw * 0.4, self.bw * 0.4)
+                self.drips.append([x, self.by - self.bh / 2 - 2, -random.uniform(0, 60),
+                                   random.uniform(self.vat_bot + 12, self.oil_y - 4)])
+        for d in self.drips:
+            d[2] -= 1400 * rd
+            d[1] += d[2] * rd
+        for d in [d for d in self.drips if d[1] <= d[3]]:
+            self.rings.append([d[0], d[3], 0.0])
+        self.drips = [d for d in self.drips if d[1] > d[3]]
+        for r in self.rings:
+            r[2] += rd
+        self.rings = [r for r in self.rings if r[2] < 0.45]
+
     # ---- draw ----
     def draw(self):
         s = self.s
@@ -307,15 +410,64 @@ class Fryer:
                 arcade.draw_ellipse_filled(vx - 30 + k * 30 + math.sin(ph) * 8, self.oil_y - 40 - k * 12, 26, 6,
                                            (255, 235, 150, int(55 + 40 * math.sin(ph * 1.4))))
         self._draw_basket()
-        zones = [(0, C.S3_FRY_GOLD[0], C.S3_COL_RAW), (*C.S3_FRY_GOLD, C.S3_COL_GOOD), (C.S3_FRY_GOLD[1], 1.0, C.S3_COL_BURNT)]
-        draw_gauge(s.text, self.cx, C.S3_GAUGE_Y, C.S3_GAUGE_W, C.S3_GAUGE_H, self.done, zones,
-                   active=self.loaded and self.in_oil, label="FRYER")
-        for lab, f in (("RAW", 0.3), ("GOLDEN", sum(C.S3_FRY_GOLD) / 2), ("BURNT", 0.93)):
-            s.text.draw("fz_" + lab, lab, self.cx - C.S3_GAUGE_W / 2 + C.S3_GAUGE_W * f, C.S3_GAUGE_Y - 8, 11, (20, 16, 24),
-                        anchor_x="center", bold=True, font_name=C.FONT)
-        s.text.draw("fr_stock", f"ready x{s.stock['fries']}", self.cx + C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 36, 16,
-                    (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+        self._draw_drips()
+        self._draw_meter()
         self._draw_hints()
+
+    def _draw_drips(self):
+        for x, y, t in self.rings:                                  # ripples where drops hit the oil
+            u = t / 0.45
+            arcade.draw_ellipse_outline(x, y, 8 + 26 * u, 3 + 7 * u, (255, 236, 160, int(200 * (1 - u))), 2)
+        for x, y, vy, _ in self.drips:                              # golden teardrops, stretched by speed
+            stretch = min(14.0, 4 + abs(vy) * 0.012)
+            arcade.draw_ellipse_filled(x, y, 6, stretch, (236, 168, 40, 235))
+            arcade.draw_circle_filled(x - 1, y + 1, 1.5, (255, 245, 200, 230))
+        if self.drip_t > 0 and not self.in_oil:                     # beads hanging under the basket
+            k = self.drip_t / C.S3_DRIP_SECONDS
+            for i in range(6):
+                bx = self.bx - self.bw * 0.36 + i * self.bw * 0.144
+                grow = (self.s.time * 3 + i * 0.37) % 1.0
+                arcade.draw_ellipse_filled(bx, self.by - self.bh / 2 - 3 - 4 * grow, 5 + 2 * grow, 6 + 8 * grow * k,
+                                           (236, 168, 40, int(230 * k)))
+
+    def _draw_meter(self):
+        """Big vertical doneness meter next to the fryer: RAW (blue) -> GOLDEN (yellow) -> BURNT (red).
+        The fill rises while the fries cook; it glows when it is time to lift and shakes when burning."""
+        s = self.s
+        lo, hi = C.S3_FRY_GOLD
+        active = self.loaded and self.in_oil
+        w, hgt = C.S3_FRY_METER_W, C.S3_FRY_METER_H
+        x = self.cx + self.w / 2 + C.S3_FRY_METER_DX
+        y0 = C.S3_FRY_METER_Y0
+        d = clamp(self.done) if self.loaded else 0.0
+        burning = active and d > hi
+        if burning:
+            x += math.sin(s.time * 45) * 3
+        golden = active and lo <= d <= hi
+        if golden:                                                  # pulsing halo: LIFT NOW
+            g = 0.5 + 0.5 * math.sin(s.time * 9)
+            outlined_rounded_rect(x, y0 + hgt / 2, w + 22 + 8 * g, hgt + 22 + 8 * g, 18, (120, 255, 150, int(70 + 80 * g)),
+                                  (120, 255, 150, int(150 + 100 * g)), 4)
+        outlined_rounded_rect(x, y0 + hgt / 2, w + 10, hgt + 10, 14, (40, 36, 48), (20, 16, 24), 5)
+        zones = ((0, lo, C.S3_COL_RAW), (lo, hi, C.S3_COL_GOOD), (hi, 1.0, C.S3_COL_BURNT))
+        for zlo, zhi, col in zones:                                 # zone bands, dim behind the fill
+            c = col if active else tuple(int(v * 0.5) for v in col)
+            arcade.draw_lbwh_rectangle_filled(x - w / 2, y0 + hgt * zlo, w, hgt * (zhi - zlo), (*c, 110))
+        if d > 0:                                                   # the fill, coloured by the zone it is in
+            col = C.S3_COL_RAW if d < lo else (C.S3_COL_GOOD if d <= hi else C.S3_COL_BURNT)
+            arcade.draw_lbwh_rectangle_filled(x - w / 2 + 5, y0, w - 10, hgt * d, col)
+            arcade.draw_lbwh_rectangle_filled(x - w / 2 + 7, y0, 5, hgt * d, (255, 255, 255, 90))     # shine
+        for z in (lo, hi):                                          # zone borders
+            arcade.draw_line(x - w / 2 - 6, y0 + hgt * z, x + w / 2 + 6, y0 + hgt * z, (20, 16, 24), 3)
+        my = y0 + hgt * d                                           # marker arrow on the left
+        arcade.draw_triangle_filled(x - w / 2 - 20, my + 10, x - w / 2 - 20, my - 10, x - w / 2 - 4, my, (255, 255, 255))
+        for lab, f, col in (("RAW", lo / 2, C.S3_COL_RAW), ("GOLDEN", (lo + hi) / 2, C.S3_COL_GOOD), ("BURNT", (hi + 1) / 2, C.S3_COL_BURNT)):
+            big = (lab == "GOLDEN" and golden) or (lab == "BURNT" and burning)
+            s.text.draw("fm_" + lab + ("b" if big else ""), lab, x + w / 2 + 12, y0 + hgt * f - 7, 17 if big else 14,
+                        col if active else (200, 200, 210), font_name=C.FONT_BOLD)
+        s.text.draw("fm_title", "FRIES", x, y0 + hgt + 18, 18, (255, 255, 255), anchor_x="center", font_name=C.FONT_BOLD)
+        s.text.draw("fr_stock", f"ready x{s.stock['fries']}", x, y0 - 34, 15, (255, 255, 255), anchor_x="center",
+                    font_name=C.FONT_BOLD)
 
     def _draw_hints(self):
         s = self.s
@@ -325,15 +477,16 @@ class Fryer:
         lo, hi = C.S3_FRY_GOLD
         if self.state == "rest":
             if not self.used_once or True:
-                hint(s.text, "CLICK the basket to lower it into the oil", hx + 70, hy, s, 20)
+                hint(s.text, "CLICK the HANDLE to lower the basket into the oil", hx + 70, hy, s, 20)
         elif self.done < lo:
-            txt = "SHAKE it: HOLD the basket + wiggle the mouse" if self.stick > 0.45 else "frying...  wait for GOLDEN"
+            txt = "SHAKE it: HOLD the handle + wiggle the mouse" if self.stick > 0.45 else "frying...  wait for GOLDEN"
             hint(s.text, txt, hx + 70, hy, s, 20, (255, 220, 120) if self.stick > 0.45 else (255, 255, 255))
         elif self.done <= hi:
             ax = self.bx
-            ay = self.by + self.bh / 2 + C.S3_HANDLE_H + 36 + 10 * math.sin(s.time * 9)
+            _, _e, _t = self.handle_pts(self.bx, self.by, self.bw, self.bh)
+            ax, ay = (_e[0] + _t[0]) / 2, _t[1] + 30 + 10 * math.sin(s.time * 9)
             arcade.draw_triangle_filled(ax - 18, ay, ax + 18, ay, ax, ay + 28, (120, 255, 150))      # bouncing up arrow
-            hint(s.text, "GOLDEN!  CLICK the basket to LIFT it out", hx + 70, hy, s, 22, (140, 255, 150))
+            hint(s.text, "GOLDEN!  CLICK the HANDLE to LIFT it out", hx + 70, hy, s, 22, (140, 255, 150))
         else:
             hint(s.text, "TOO LONG!  LIFT it now!", hx + 70, hy, s, 22, (255, 120, 110))
 
@@ -358,12 +511,16 @@ class Fryer:
             pw = bw * 1.08
             gold = smoothstep((d - 0.25) / 0.40)
             burnt = smoothstep((d - C.S3_FRY_GOLD[1] + 0.02) / 0.14)
-            px, py = P(0, bh * 0.28 * fill)
             sc = pw / tex("fries_golden").width * (0.35 + 0.65 * fill)
             raw_t = raw_fries_texture()
-            arcade.draw_texture_rect(raw_t, arcade.XYWH(px, py, raw_t.width * sc, raw_t.height * sc), angle=tilt, alpha=255)
-            draw_tex("fries_golden", px, py, sc, tilt, 255 * gold)
-            draw_tex("fries_burnt", px, py, sc, tilt, 255 * burnt)
+            # sinking into the oil the heap settles flat inside the basket, so it ends up fully submerged
+            sink = clamp((self.y_rest - self.by) / max(1.0, self.y_rest - self.y_oil))
+            sy = lerp(1.0, 0.42, sink)
+            ph = raw_t.height * sc * sy
+            px, py = P(0, lerp(bh * 0.28 * fill, bh / 2 - 6 - ph / 2, sink))
+            arcade.draw_texture_rect(raw_t, arcade.XYWH(px, py, raw_t.width * sc, ph), angle=tilt, alpha=255)
+            draw_tex("fries_golden", px, py, sc, tilt, 255 * gold, sy=sy)
+            draw_tex("fries_burnt", px, py, sc, tilt, 255 * burnt, sy=sy)
         # mesh body: dark translucent box + silver grid
         body = [P(-bw / 2, bh / 2), P(bw / 2, bh / 2), P(bw * 0.42, -bh / 2), P(-bw * 0.42, -bh / 2)]
         arcade.draw_polygon_filled(body, (50, 52, 60, 120 if self.loaded else 170))
@@ -379,27 +536,40 @@ class Fryer:
         rim = [P(-bw / 2 - 6, top), P(bw / 2 + 6, top), P(bw / 2 + 6, top - 12), P(-bw / 2 - 6, top - 12)]
         arcade.draw_polygon_filled(rim, (165, 170, 182))
         arcade.draw_polygon_outline(rim, (20, 16, 24), 3)
-        # bail handle: an arch over the basket with a grip on top (this is what you grab / what pokes out of the oil)
-        hh = C.S3_HANDLE_H
-        arch = [P(-bw / 2, top - 6)] + [P(math.cos(math.pi * (1 - i / 12)) * bw / 2, top - 6 + math.sin(math.pi * (1 - i / 12)) * hh)
-                                          for i in range(1, 12)] + [P(bw / 2, top - 6)]
-        arcade.draw_line_strip(arch, (20, 16, 24), 9)
-        arcade.draw_line_strip(arch, (80, 84, 96), 4)
-        gx, gy = P(0, top - 6 + hh)
-        arcade.draw_lbwh_rectangle_filled(gx - 26, gy - 8, 52, 16, (30, 26, 36))
-        arcade.draw_lbwh_rectangle_filled(gx - 22, gy - 4, 44, 5, (120, 126, 140))
+        # side handle (front view): chrome rod from the rim corner + black rubber grip, outlined in black.
+        # It stays above the oil when the basket is sunk, so the player always sees what to grab.
+        root, elbow, tip = self.handle_pts(x, y, bw, bh, tilt)
+        for p0, p1, w_out, w_in, col in ((root, elbow, 13, 7, (176, 182, 196)), (elbow, tip, 24, 18, (34, 30, 40))):
+            arcade.draw_line(p0[0], p0[1], p1[0], p1[1], (20, 16, 24), w_out)
+            arcade.draw_line(p0[0], p0[1], p1[0], p1[1], col, w_in)
+        arcade.draw_line(elbow[0] + 4, elbow[1] + 7, tip[0] - 6, tip[1] + 7, (120, 126, 142), 3)       # grip shine
+        arcade.draw_circle_filled(root[0], root[1], 8, (150, 156, 170))                                  # rivet on the rim
+        arcade.draw_circle_outline(root[0], root[1], 8, (20, 16, 24), 3)
+        gx, gy = (elbow[0] + tip[0]) / 2, (elbow[1] + tip[1]) / 2
         if self.loaded and self.state == "oil" and C.S3_FRY_GOLD[0] <= self.done <= C.S3_FRY_GOLD[1] and not self.held:
             glow = 0.5 + 0.5 * math.sin(s.time * 9)
             arcade.draw_circle_outline(gx, gy, 34 + 5 * glow, (120, 255, 150, int(160 + 90 * glow)), 5)
-        # oil over the submerged part of the basket + a ripple ring at the surface
+        # oil IN FRONT of the submerged part: below the waterline the basket and fries sink out of
+        # sight (only a dim shape shows through the hot oil); the surface line wobbles
+        lowest = y - bh / 2 - 6
+        if self.oil_y > lowest:
+            l, r = max(self.vat_l, x - bw / 2 - 12), min(self.vat_r, x + bw / 2 + 12)
+            bot = max(lowest, self.vat_bot + 2)
+            n = 10
+            top = [(l + (r - l) * i / n, self.oil_y + 3 * math.sin(s.time * 7 + i * 1.3) * (0.4 + self.done)) for i in range(n + 1)]
+            arcade.draw_polygon_filled([(l, bot)] + top + [(r, bot)], (*C.S3_OIL_COL, C.S3_OIL_ALPHA))
+            arcade.draw_line_strip(top, (255, 222, 130, 200), 3)                   # bright surface line
+        for bx_, by_, t_, life, r_ in self.surf:                    # bubbles swelling, then popping
+            u = t_ / life
+            rr = r_ * (0.4 + 0.6 * u)
+            a = int(220 * (1 - u * u))
+            arcade.draw_circle_filled(bx_, by_, rr, (255, 226, 140, a // 2))
+            arcade.draw_circle_outline(bx_, by_, rr, (255, 245, 205, a), 2)
         if self.in_oil:
-            sub_top = self.oil_y
-            lowest = y - bh / 2
-            if sub_top > lowest:
-                arcade.draw_lbwh_rectangle_filled(x - bw * 0.5, lowest, bw, sub_top - lowest, (225, 140, 20, 110))
             rp = self.ripple
-            arcade.draw_ellipse_outline(x, self.oil_y, bw * (1.0 + 0.7 * (1 - rp)), 16 + 10 * (1 - rp),
-                                        (255, 235, 160, int(70 + 140 * rp)), 3)
+            if rp > 0.02:                                   # splash ring right after the basket goes in
+                arcade.draw_ellipse_outline(x, self.oil_y, bw * (1.0 + 0.3 * (1 - rp)), 12 + 8 * (1 - rp),
+                                            (255, 235, 160, int(200 * rp)), 3)
             for k in range(7):   # foamy bubbles hugging the basket at the surface
                 bx = x - bw / 2 + bw * (k + 0.5) / 7 + math.sin(s.time * 5 + k) * 3
                 r = 3 + 2.5 * abs(math.sin(s.time * 6 + k * 1.7)) * (0.4 + self.done)
@@ -464,10 +634,21 @@ class Griddle:
         self.used_flip = False
         self.has_spatula = False                  # the player must PICK UP the spatula to work the patties
         self.nag = 0.0
+        self.hang_nag = 0.0                       # flashes the hook when the player must hang the spatula back
         self.sp_rest = (self.cx + self.w / 2 + 62, self.base + 130)
 
     def in_progress(self):
         return sum(1 for p in self.patties if p and p.mode in ("cook", "toss"))
+
+    def hit_test(self, m):
+        return False                    # the griddle is never blocked by the spatula rule
+
+    def nag_hang_back(self):
+        """The player clicked another station while still holding the spatula: refuse, point at the hook."""
+        self.hang_nag = 1.0
+        self.s.floater("Hang the SPATULA back first!", clamp(self.s.mouse.x, 360, C.W - 360), self.s.mouse.y + 90,
+                      (255, 220, 120), size=28)
+        self.s.audio.sfx("fail_soft", 0.5)
 
     def patty_pos(self, i):
         p = self.patties[i]
@@ -477,30 +658,37 @@ class Griddle:
     # ---- input ----
     def press(self, m):
         near_spatula = math.hypot(m.x - self.sp_rest[0], m.y - self.sp_rest[1]) <= C.S3_SPATULA_PICK_R
-        if near_spatula:                                  # click the spatula: pick it up / hang it back
-            self.has_spatula = not self.has_spatula
+        patty = self._patty_at(m)
+        # the hook and the right-most patty are close: with the spatula in hand a patty click wins
+        if near_spatula and not (self.has_spatula and patty is not None):
+            self.has_spatula = not self.has_spatula       # click the spatula: pick it up / hang it back
             self.drag = None
-            self.s.audio.sfx("thunk_grab", 0.6, speed=1.3)
+            self.hang_nag = 0.0
+            self.s.audio.sfx("spatula_clink", 0.7, speed=1.0 if self.has_spatula else 0.85)
             self.s.floater("spatula in hand" if self.has_spatula else "spatula back", *self.sp_rest, (255, 255, 255))
             return True
+        if patty is not None:
+            i = patty
+            x, y = self.slots[i]
+            if not self.has_spatula:                      # bare hands: the spatula nags you instead
+                self.nag = 1.0
+                self.s.floater("pick up the SPATULA first!", x, y + 90, (255, 220, 120))
+                self.s.audio.sfx("fail_soft", 0.4)
+                return True
+            self.drag = dict(i=i, x0=m.x, y0=m.y, t0=self.s.time)
+            return True
+        return False
+
+    def _patty_at(self, m):
+        """Index of the cooking patty closest to the pointer within S3_PATTY_PICK_R, else None."""
+        best, best_d = None, C.S3_PATTY_PICK_R
         for i, p in enumerate(self.patties):
             if p and p.mode == "cook":
                 x, y = self.slots[i]
-                if math.hypot(m.x - x, m.y - y) <= C.S3_PATTY_PICK_R:
-                    if not self.has_spatula:              # bare hands: the spatula nags you instead
-                        self.nag = 1.0
-                        self.s.floater("pick up the SPATULA first!", x, y + 90, (255, 220, 120))
-                        self.s.audio.sfx("fail_soft", 0.4)
-                        return True
-                    self.drag = dict(i=i, x0=m.x, y0=m.y, t0=self.s.time)
-                    return True
-        return False
-
-    def drop_spatula(self):
-        """Hands are needed at another station: the spatula goes back on its hook."""
-        if self.has_spatula:
-            self.has_spatula, self.drag = False, None
-            self.s.floater("spatula back", *self.sp_rest, (255, 255, 255))
+                d = math.hypot(m.x - x, (m.y - y) * 0.85)          # a little more forgiving up/down
+                if d <= best_d:
+                    best, best_d = i, d
+        return best
 
     def release(self, m):
         d, self.drag = self.drag, None
@@ -565,6 +753,7 @@ class Griddle:
     def update(self, dt, m):
         play = dt > 0
         self.nag = max(0.0, self.nag - self.s.dt_real * 1.2)
+        self.hang_nag = max(0.0, self.hang_nag - self.s.dt_real * 0.5)
         down_vis = []
         for i, p in enumerate(self.patties):
             x, y = self.slots[i]
@@ -662,12 +851,18 @@ class Griddle:
             if any(p and p.mode == "cook" for p in self.patties) and not self.used_flip:
                 arcade.draw_circle_outline(sx, sy, 62 + 5 * math.sin(s.time * 6), (255, 235, 120, 200), 4)
                 hint(s.text, "CLICK the spatula to pick it up", sx - 150, sy + 120, s, 20)
+        else:                                       # empty hook: a faint ghost shows where it hangs back
+            draw_tex("spatula", sx, sy, C.S3_SPATULA_SCALE, 14, 60 + 120 * self.hang_nag)
+            if self.hang_nag > 0:
+                g = 0.5 + 0.5 * math.sin(s.time * 12)
+                arcade.draw_circle_outline(sx, sy, 70 + 8 * g, (255, 220, 120, int(255 * min(1.0, self.hang_nag * 2))), 6)
+                hint(s.text, "CLICK here to hang the spatula back", sx - 190, sy + 120, s, 20, (255, 220, 120))
         if self.swing:
             self._draw_swing()
         s.text.draw("gr_stock", f"ready x{s.stock['patty']}", self.cx + self.w / 2 - 20, C.S3_GAUGE_Y + 36, 16,
-                    (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+                    (255, 255, 255), anchor_x="right", font_name=C.FONT_BOLD)
         s.text.draw("gr_label", "GRIDDLE", self.cx - self.w / 2 + 20, C.S3_GAUGE_Y + 18, 16, (255, 255, 255),
-                    bold=True, font_name=C.FONT)
+                    font_name=C.FONT_BOLD)
         if self.has_spatula and self.used_flip is False and any(p and p.mode == "cook" and p.s[p.down] > C.S3_FLIP_HINT_FROM for p in self.patties):
             i = next(i for i, p in enumerate(self.patties) if p and p.mode == "cook" and p.s[p.down] > C.S3_FLIP_HINT_FROM)
             x, y = self.slots[i]
@@ -734,7 +929,9 @@ class Soda:
         self.w, self.h, self.scale = t.width * sc, t.height * sc, sc
         self.left = self.cx - self.w / 2
         self.tip_y = self.base + self.h * (1 - C.S3_NOZZLE_TIP_FRAC)
-        self.cup_w, self.cup_h = C.S3_CUP_W, C.S3_CUP_H
+        ct = tex("cup_cola")                       # the real cup art (cup_sprite has the same shape)
+        self.cup_w, self.cup_h = ct.width * C.S3_CUP_SCALE, ct.height * C.S3_CUP_SCALE
+        self.profile = cup_profile("cup_cola")
         self.cup_y_rest = self.tip_y - self.cup_h / 2 - 6
         self.flavor = None
         self.cup_x = self.left + C.S3_NOZZLE_FRAC["cola"] * self.w
@@ -764,8 +961,12 @@ class Soda:
 
     def level_y(self, level):
         """Local y (relative to the cup centre) of a fill level 0..1 inside the cup."""
-        y_b, y_t = C.S3_CUP_INNER[2], C.S3_CUP_INNER[3]
-        return lerp(y_b, y_t, level) * self.cup_h
+        y_b, y_t = self.profile["y_bot"], self.profile["y_top"]
+        return lerp(y_b, y_t, level) * C.S3_CUP_SCALE
+
+    def hit_test(self, m):
+        """Would a click here use the soda machine? (used by the spatula rule, no side effects)"""
+        return self.hit(m.x, m.y)
 
     # ---- input ----
     def press(self, m):
@@ -863,73 +1064,142 @@ class Soda:
                                       (110, 255, 140) if on else (40, 90, 50))
         if self.flavor:
             self._draw_cup()
-            self._draw_level_tube()
-        s.text.draw("sd_label", "SODA", self.cx - C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 18, 16, (255, 255, 255), bold=True, font_name=C.FONT)
+        s.text.draw("sd_label", "SODA", self.cx - C.S3_GAUGE_W / 2, C.S3_GAUGE_Y + 18, 16, (255, 255, 255), font_name=C.FONT_BOLD)
         s.text.draw("sd_stock", f"ready x{s.stock['cola'] + s.stock['sprite']}", self.cx + C.S3_GAUGE_W / 2,
-                    C.S3_GAUGE_Y + 36, 16, (255, 255, 255), anchor_x="right", bold=True, font_name=C.FONT)
+                    C.S3_GAUGE_Y + 36, 16, (255, 255, 255), anchor_x="right", font_name=C.FONT_BOLD)
         if self.cup_ready and not self.used_once:
             hint(s.text, "HOLD the mouse on the machine to pour", self.cx, self.base + self.h + 40, s, 22)
         elif self.pouring:
             hint(s.text, "tilt the cup: move the mouse RIGHT", self.cx, self.base + self.h + 40, s, 20, (255, 235, 160))
 
-    def _draw_level_tube(self):
-        """Vertical gauge beside the cup (nothing is drawn outside the cup to show the level)."""
-        s = self.s
-        tx = self.cup_x + self.cup_w * 0.5 + 44
-        y_b, y_t = self.cup_y + C.S3_CUP_INNER[2] * self.cup_h, self.cup_y + C.S3_CUP_INNER[3] * self.cup_h
-        th = y_t - y_b
-        outlined_rounded_rect(tx, (y_b + y_t) / 2, 22, th + 8, 10, (40, 36, 48), (20, 16, 24), 4)
-        z0, z1 = C.S3_SODA_OK[0], C.S3_SODA_PERFECT_HI
-        arcade.draw_lbwh_rectangle_filled(tx - 9, y_b + th * z0, 18, th * (z1 - z0), (*C.S3_COL_OK, 235))
-        arcade.draw_lbwh_rectangle_filled(tx - 9, y_b + th * z1, 18, th * (1 - z1), (*C.S3_COL_GOOD, 200))
-        fillh = th * clamp(self.total, 0, 1.0)
-        col = C.S3_LIQUID_COL[self.flavor]
-        arcade.draw_lbwh_rectangle_filled(tx - 5, y_b, 10, fillh, (*col[:3], 255))
-        my = y_b + th * clamp(self.total, 0, 1.05)
-        arcade.draw_triangle_filled(tx + 12, my, tx + 28, my + 9, tx + 28, my - 9, (255, 255, 255))
-        s.text.draw("tube_l", "STOP", tx, y_t + 14, 12, (255, 255, 255), anchor_x="center", bold=True, font_name=C.FONT)
-
     def _draw_cup(self):
-        """A see-through plastic cup built from polygons: starts EMPTY, liquid + foam fill it for real."""
+        """The real cup_cola / cup_sprite art, with the drink showing THROUGH the paper ("x-ray" fill):
+        a translucent liquid shape that follows the cup's own outline rises inside it, with a sloshing
+        surface line, rising bubbles and a foam head. The printed opening (already full of drink in the
+        art) is covered by an empty inner wall until the drink reaches the top."""
         s = self.s
         cx, cy = self.cup_x, self.cup_y
         ang = -self.tilt * C.S3_TILT_MAX_DEG
-        cw, ch = self.cup_w, self.cup_h
         sq = self.pop.value * 0.05
+        k = C.S3_CUP_SCALE
+        prof = self.profile
 
-        def P(px, py):          # local fractions of the cup size -> world, rotated about the centre
-            return rot(px * cw * (1 - sq), py * ch * (1 + sq), cx, cy, ang)
+        def P(lx, ly):          # cup image px (centre origin, y up) -> world, squashed + rotated with the cup
+            return rot(lx * k * (1 - sq), ly * k * (1 + sq), cx, cy, ang)
 
-        hw_t, hw_b, y_b, y_t = C.S3_CUP_INNER
+        col = C.S3_LIQUID_COL[self.flavor]
         if self.pouring and self.cup_ready:             # stream from the nozzle tip into the cup
-            col = C.S3_LIQUID_COL[self.flavor]
             top = self.tip_y + 4
             bot = cy + self.level_y(max(self.liquid, 0.02)) + 4
             arcade.draw_lbwh_rectangle_filled(self.nozzle_x() - 6 + math.sin(s.time * 40) * 1.5, bot, 12, top - bot, (*col[:3], 235))
-        outer = [P(-0.50, 0.5), P(0.50, 0.5), P(0.34, -0.5), P(-0.34, -0.5)]
-        arcade.draw_polygon_filled(outer, (235, 245, 255, 70))                  # clear plastic
-        if self.liquid > 0.004:                                                 # liquid follows the walls
-            yl = lerp(y_b, y_t, min(1.0, self.liquid))
-            hwl = lerp(hw_b, hw_t, (yl - y_b) / (y_t - y_b))
-            arcade.draw_polygon_filled([P(-hw_b, y_b), P(hw_b, y_b), P(hwl, yl), P(-hwl, yl)], C.S3_LIQUID_COL[self.flavor])
-            lx0, ly0 = P(-hwl * 0.85, yl - 0.02)
-            lx1, ly1 = P(-hw_b * 0.85, y_b + 0.04)
-            arcade.draw_line(lx0, ly0, lx1, ly1, (255, 255, 255, 90), 4)        # glossy highlight
-        if self.foam > 0.004:                                                   # foam bubbles sit on the liquid
-            yl = lerp(y_b, y_t, min(1.0, self.liquid))
-            fh = self.foam * (y_t - y_b)
-            fc = C.S3_FOAM_COL[self.flavor]
-            for k, (fx, fy, fs) in enumerate(self.foam_seed):
-                yy = yl + fh * fy * 0.9 + 0.01 + math.sin(s.time * 3 + k) * 0.004
-                hwy = lerp(hw_b, hw_t, clamp((yy - y_b) / (y_t - y_b)))
-                px, py = P(fx * hwy * 0.85, yy)
-                r = 8 * fs * (0.7 + min(1.0, self.foam * 2))
-                arcade.draw_circle_filled(px, py, r, (*fc, 245), num_segments=10)
-                arcade.draw_circle_outline(px, py, r, (150, 130, 110, 150), 1, num_segments=10)
-        band = C.S3_COL_BURNT if self.flavor == "cola" else (60, 170, 80)         # printed label band
-        arcade.draw_polygon_filled([P(-0.45, 0.02), P(0.45, 0.02), P(0.42, -0.2), P(-0.42, -0.2)], (*band, 215))
-        arcade.draw_arc_filled(*P(0, -0.09), cw * 0.34, ch * 0.1, (255, 214, 60), 200, 340, tilt_angle=ang)
-        arcade.draw_polygon_outline(outer, (20, 16, 24), 4)
-        rx, ry = P(0, 0.5)
-        arcade.draw_ellipse_outline(rx, ry, cw * 1.0, 14, (20, 16, 24), 3, tilt_angle=ang)
-        arcade.draw_ellipse_filled(rx, ry, cw * 0.96, 10, (255, 255, 255, 60), tilt_angle=ang)
+        # optional art "cup_cola_empty" / "cup_sprite_empty" (empty opening); else the full cup + code cover
+        empty_art = get_assets()._index.get(f"cup_{self.flavor}_empty") is not None
+        t = tex(f"cup_{self.flavor}_empty" if empty_art else f"cup_{self.flavor}")
+        arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, self.cup_w * (1 - sq), self.cup_h * (1 + sq)), angle=-ang)
+        self._draw_mouth(P, col, cover=not empty_art)
+        # fill-line marks on both rims of the cup (the OK zone), like a real measuring cup
+        for lv, mark in ((C.S3_SODA_OK[0], (90, 215, 120)), (C.S3_SODA_PERFECT_HI, (255, 205, 60))):
+            ly = lerp(prof["y_bot"], prof["y_top"], lv)
+            l, r = cup_edges(prof, ly)
+            for x0, x1 in ((l - 16, l - 2), (r + 2, r + 16)):
+                a, b = P(x0, ly), P(x1, ly)
+                arcade.draw_line(a[0], a[1], b[0], b[1], (20, 16, 24), 7)
+                arcade.draw_line(a[0], a[1], b[0], b[1], mark, 4)
+        liq = min(1.0, self.liquid)
+        tot = min(1.0, self.total)
+        wob = 4.0 * (1.0 if self.pouring else 0.25)
+        if tot > 0.004 and self.foam > 0.004:           # foam head (behind the liquid edge, on top of it)
+            self._fill_poly(P, liq, tot, (*C.S3_FOAM_COL[self.flavor], 225), wob)
+        if liq > 0.004:
+            a = C.S3_CUP_LIQUID_ALPHA[self.flavor]
+            self._fill_poly(P, 0.0, liq, (*col[:3], a), wob)
+            yl = lerp(prof["y_bot"], prof["y_top"], liq)
+            for j, (fx, fy, fs) in enumerate(self.foam_seed[:10]):          # bubbles rising through the drink
+                u = (s.time * (0.35 + 0.25 * fs) + fy) % 1.0
+                by = lerp(prof["y_bot"] + 8, yl - 6, u)
+                l, r = cup_edges(prof, by)
+                bx, bpy = P(lerp(l + 8, r - 8, (fx + 1) / 2), by)
+                arcade.draw_circle_outline(bx, bpy, 2 + 2 * fs, (255, 255, 255, 150), 2, num_segments=8)
+            l, r = cup_edges(prof, yl)                  # sloshing bright surface line
+            pts = [P(lerp(l, r, j / 8), yl + math.sin(s.time * 9 + j) * wob * (1 if 0 < j < 8 else 0)) for j in range(9)]
+            arcade.draw_line_strip(pts, (255, 255, 255, 210), 3)
+        if self.foam > 0.004:                           # foam bubbles on the head
+            yf = lerp(prof["y_bot"], prof["y_top"], tot)
+            l, r = cup_edges(prof, yf)
+            for j, (fx, fy, fs) in enumerate(self.foam_seed):
+                bx, by = P(lerp(l + 6, r - 6, (fx + 1) / 2), yf - 4 - fy * 10 + math.sin(s.time * 3 + j) * 1.5)
+                arcade.draw_circle_filled(bx, by, (5 + 3 * fs) * k * 1.6, (*C.S3_FOAM_COL[self.flavor], 245), num_segments=10)
+        # glossy sheen down the left side keeps the cup looking round
+        a, b = P(prof["edges"][len(prof["edges"]) // 4][1] + 14, prof["y_top"] - 30), P(prof["edges"][-3][1] + 14, prof["y_bot"] + 20)
+        arcade.draw_line(a[0], a[1], b[0], b[1], (255, 255, 255, 60), 6)
+
+    def _fill_poly(self, P, lo, hi, color, wob):
+        """Polygon between fill levels lo..hi (0..1), hugging the inside of the cup outline."""
+        prof = self.profile
+        y0, y1 = lerp(prof["y_bot"], prof["y_top"], lo), lerp(prof["y_bot"], prof["y_top"], hi)
+        rows = [y for (y, _, _) in prof["edges"] if y0 < y < y1]
+        ys = [y0] + rows + [y1]
+        left = [P(cup_edges(prof, y)[0], y) for y in ys]
+        right = [P(cup_edges(prof, y)[1], y) for y in reversed(ys)]
+        l1, r1 = cup_edges(prof, y1)
+        top = [P(lerp(l1, r1, j / 6), y1 + math.sin(self.s.time * 9 + j) * wob) for j in range(1, 6)]
+        arcade.draw_polygon_filled(left + top + right, color)
+
+    def _draw_mouth(self, P, col, cover=True):
+        """Cover the printed drink in the cup opening with an empty inner wall; the drink's own surface
+        appears there only when the cup is nearly full (so the cup really starts empty)."""
+        mx, my, ma, mb = self.profile["mouth"]
+        k = C.S3_CUP_SCALE
+        ang = -self.tilt * C.S3_TILT_MAX_DEG
+        cx, cy = P(mx, my)
+        if cover:
+            arcade.draw_ellipse_filled(cx, cy, ma * 2 * k, mb * 2 * k, (226, 228, 234), tilt_angle=-ang)
+            bx, by = P(mx, my + mb * 0.35)                # shaded back wall
+            arcade.draw_ellipse_filled(bx, by, ma * 1.7 * k, mb * 1.0 * k, (196, 198, 208), tilt_angle=-ang)
+        full = clamp((self.total - 0.86) / 0.12)
+        if full > 0:
+            fc = C.S3_FOAM_COL[self.flavor] if self.foam > 0.05 else col[:3]
+            arcade.draw_ellipse_filled(cx, cy, ma * 2 * k * (0.75 + 0.25 * full), mb * 2 * k * (0.75 + 0.25 * full),
+                                       (*fc, int(255 * full)), tilt_angle=-ang)
+
+
+_cup_prof = {}
+
+
+def cup_profile(asset_id):
+    """Measure the cup outline once from the image: for each row of the body, the inner left/right
+    x (image px, centre origin, y up). The liquid polygons are built from this, so they fit the art."""
+    if asset_id in _cup_prof:
+        return _cup_prof[asset_id]
+    t = tex(asset_id)
+    w, h = t.width, t.height
+    path = get_assets()._index.get(asset_id)
+    r0, r1 = C.S3_CUP_BODY_ROWS
+    edges = []
+    if path is not None:
+        from PIL import Image
+        a = Image.open(path).convert("RGBA").resize((w, h)).getchannel("A")
+        for row in range(r0, r1 + 1, 6):
+            xs = [x for x in range(w) if a.getpixel((x, row)) > 128]
+            if xs:
+                edges.append((h / 2 - row, xs[0] + C.S3_CUP_INSET - w / 2, xs[-1] - C.S3_CUP_INSET - w / 2))
+    if not edges:                                       # missing art: a plain tapered cup
+        edges = [(h / 2 - r, -w * (0.45 - 0.1 * (r - r0) / (r1 - r0)), w * (0.45 - 0.1 * (r - r0) / (r1 - r0)))
+                 for r in range(r0, r1 + 1, 6)]
+    edges.sort()                                        # bottom (most negative y) first
+    mx, my, ma, mb = C.S3_CUP_MOUTH
+    prof = dict(edges=edges, y_bot=edges[0][0], y_top=edges[-1][0], mouth=(mx - w / 2, h / 2 - my, ma, mb))
+    _cup_prof[asset_id] = prof
+    return prof
+
+
+def cup_edges(prof, y):
+    """Inner (left, right) x of the cup at local height y, interpolated between measured rows."""
+    e = prof["edges"]
+    if y <= e[0][0]:
+        return e[0][1], e[0][2]
+    for (ya, la, ra), (yb, lb, rb) in zip(e, e[1:]):
+        if ya <= y <= yb:
+            u = (y - ya) / max(1e-6, yb - ya)
+            return lerp(la, lb, u), lerp(ra, rb, u)
+    return e[-1][1], e[-1][2]

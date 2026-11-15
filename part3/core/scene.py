@@ -17,6 +17,7 @@ from .dialogue import Dialogue
 from .draw import TextCache
 from .particles import ParticleSystem
 from .tween import TweenManager
+from . import teamui
 
 
 def make_camera() -> arcade.Camera2D:
@@ -26,6 +27,8 @@ def make_camera() -> arcade.Camera2D:
 
 class Scene(arcade.View):
     index = 0
+    show_header = True                          # team header "SCENE 3 · PART n OF 6" + objective (consistency pass)
+    show_hud = True                             # Hype meter, stars, header (off on the Game Over screen, like the team's)
     bg_color = (30, 30, 40)
     music_intensity = 0.0
 
@@ -67,6 +70,24 @@ class Scene(arcade.View):
         self.audio.muffled = True
         self.tweens.after(duration * scale, self.end_slow_mo)
 
+    # ---------- dramatic lines (Wow pass 2): called by Dialogue when a line starts / ends ----------
+    def on_line_start(self, line):
+        """If the line is listed in config W2_DRAMA_LINES: push the camera in on the speaker + cinema bars."""
+        zoom = C.W2_DRAMA_LINES.get(line.text)
+        if zoom is None:
+            return
+        self._drama_line = line
+        ax, ay = line.anchor or (C.CX, C.CY + C.W2_DRAMA_FOCUS_DROP)
+        if zoom != 1.0:
+            self.rig.drama(zoom, (ax, ay - C.W2_DRAMA_FOCUS_DROP), C.W2_DRAMA_IN_S)
+        self.postfx.cinema(True)
+
+    def on_line_end(self, line):
+        if getattr(self, "_drama_line", None) is line:
+            self._drama_line = None
+            self.rig.drama_end(C.W2_DRAMA_OUT_S)
+            self.postfx.cinema(False)
+
     def end_slow_mo(self):
         self.time_scale = 1.0
         self.audio.muffled = False
@@ -77,15 +98,25 @@ class Scene(arcade.View):
         self.window.background_color = self.bg_color
         self.audio.start_music()
         self.audio.set_intensity(self.music_intensity)
+        self.postfx.set_mood(C.W2_SCENE_MOOD.get(self.index))     # the scene's look (grade, vignette, light pools)
+        self.hud.set_header(self.index)
+        if self.show_hud and not getattr(self, "_amb_extra_on", False):   # round 4: extra ambience beds
+            self._amb_extra_on = True                                     # (e.g. McDonald's machines in S5/S6/finale)
+            for name, vol in C.AMB_EXTRA.get(self.index, ()):
+                self.audio.loop(name, "amb", vol)
         self.on_resize(*self.window.get_size())
 
     def on_hide_view(self):
         self.audio.stop_scene_loops(self)       # this scene's loops never leak into the next scene
+        self.audio.cut_lines(self)              # ... and neither does a half-spoken voice-over line
         self.audio.muffled = False
 
     def on_resize(self, width, height):
-        self.camera.match_window(viewport=True, projection=False, scissor=True, position=False)
-        self.ui_camera.match_window(viewport=True, projection=False, scissor=True, position=False)
+        """Fit 1920x1080 game space into any window. With LETTERBOX the picture keeps 16:9 and is
+        centred (black bars on the sides or top/bottom), so nothing is ever cut off or squashed."""
+        aspect = C.W / C.H if C.LETTERBOX else None
+        self.camera.match_window(viewport=True, projection=False, scissor=True, position=False, aspect=aspect)
+        self.ui_camera.match_window(viewport=True, projection=False, scissor=True, position=False, aspect=aspect)
 
     def on_update(self, dt):
         dt = min(dt, 1 / 20)                    # tab-out / load spikes must not teleport things
@@ -109,18 +140,39 @@ class Scene(arcade.View):
         self.update_scene(dt)
 
     def on_draw(self):
-        self.clear()
+        self.clear(color=C.LETTERBOX_COLOR)     # whole window (the letterbox bars) ...
+        self.ui_camera.use()                    # ... then the scene colour only inside the 16:9 picture
+        arcade.draw_lbwh_rectangle_filled(0, 0, C.W, C.H, self.window.background_color)
         self.camera.use()
         self.draw_world()
         self.particles.draw()
         self.ui_camera.use()
         self.postfx.draw()
         self.draw_ui()
-        self.hud.draw()
+        self.draw_controls()
+        self.hud.header_on = self.show_header
+        if self.show_hud:
+            self.hud.draw()
         self.dialogue.draw()
         if self.flow.overlay:
             self.flow.draw_overlay(self)
+        self.flow.draw_toast(self)
+        self.flow.draw_presenter(self)
         self.flow.transitions.draw()
+
+    def controls(self):
+        """Control hints for the bottom pill: [(keys, caption), ...] from dialogue.json "ui.controls",
+        shown while the scene is in one of its CONTROLS_STATES and nobody is talking. Scenes may override."""
+        states = C.CONTROLS_STATES.get(self.index)
+        if not states or getattr(self, "state", None) not in states or self.dialogue.busy:
+            return None
+        from ..scenes.kitchen import script
+        return script().get("ui.controls", {}).get(str(self.index))
+
+    def draw_controls(self):
+        items = self.controls()
+        if items:
+            teamui.draw_hint_pill(self.text, items)
 
     # ---------- input (mouse converted to game space 1920x1080) ----------
     def to_game(self, x, y):
@@ -136,6 +188,10 @@ class Scene(arcade.View):
         self.dialogue.on_move(*self.to_game(x, y))
 
     def on_key_press(self, symbol, modifiers):
+        if self.flow.audio_key(symbol):         # M mute, - / + volume (always available)
+            return
+        if self.flow.presenter_key(symbol, modifiers):   # Ctrl+F1..F7 jump; F8 demo mode; then F9 / F10
+            return
         if C.DEV_KEYS and self.flow.dev_key(symbol, self):
             return
         if not self.dialogue.on_key(symbol):

@@ -36,6 +36,7 @@ class WalkCycle:
         self.name, self.base_pose = name, base_pose
         self.n = frames or C.WALK_FRAMES
         self.baked = False
+        self.ids = None                      # asset id per frame (separate frames only): the tray finds the palms by id
         self.drops = None                    # per frame: how far the body sank (px), baked frames only
         self.textures = self._from_sheet() or self._from_frames() or self._bake()
         self.n = len(self.textures)
@@ -82,6 +83,7 @@ class WalkCycle:
         if len(ids) < 2:
             return None
         self._source = ",".join(ids)
+        self.ids = ids
         frames = [a.texture(i) for i in ids]
         self._feet = _feet_from_meta(ids[0], frames[0].image)
         # drawn frames keep the upper body still: add a small bob, lower on the contact

@@ -16,13 +16,30 @@ class InsideScene(arcade.View):
             position=(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2),
         )
         self.fade = 255.0
-        self.text = arcade.Text("Sean and Jayvee are inside McDonald's.\n(Hunger cutscene comes next)",
+        self.timer = 0.0
+        self.text = arcade.Text("Sean and Jayvee are inside McDonald's.",
                                 SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2, arcade.color.WHITE, font_size=30,
                                 multiline=True, width=SCREEN_WIDTH, align="center",
                                 anchor_x="center", anchor_y="center")
 
+    def on_show_view(self):
+        self._continue()      # no "they are inside" screen: go straight to the menu scene
+
     def on_update(self, dt: float):
-        self.fade = max(0.0, self.fade - 250 * dt)
+        pass
+
+    def _continue(self):
+        from ordering_scene import OrderingScene
+
+        def _part3():
+            from part3.entry import Part3Start
+            return Part3Start()
+
+        def _ordering():
+            return OrderingScene(next_view=_part3)
+
+        from part3.entry import Part3Prologue
+        self.window.show_view(Part3Prologue(_ordering))   # S0: find the menu -> then the ordering scene
 
     def on_key_press(self, symbol: int, modifiers: int):
         if symbol == arcade.key.ESCAPE:

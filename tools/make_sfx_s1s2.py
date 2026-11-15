@@ -9,6 +9,7 @@ stomach_growl       Jayvee's hungry stomach: a low wobbling rumble
 receipt_printer     thermal printer chatter (looped while the absurdly long receipt prints)
 bonk                cartoon head bonk (Sean trips on the receipt)
 whistle             innocent whistle (Sean pretends not to hear)
+sip_slurp           Joshua sips through a straw, then gulps (S1 Joshua hotspots)
 """
 import pathlib
 import sys
@@ -123,6 +124,33 @@ def bonk():
     return norm(out)
 
 
+def sip_slurp():
+    """Joshua sips his drink through a straw (S1, Sean 14 Nov): airy straw hiss + bubbly slurp chirps, then a soft gulp."""
+    r = np.random.default_rng(1414)
+    slurp_s, total = 0.72, 1.05
+    out = np.zeros(int(SR * total))
+    n = int(SR * slurp_s)
+    shape = np.sin(np.pi * np.linspace(0, 1, n)) ** 0.6              # swells in, fades out
+    gurgle = 0.55 + 0.45 * np.abs(np.sin(2 * np.pi * 7.5 * t(slurp_s) + 3 * np.sin(2 * np.pi * 1.3 * t(slurp_s))))
+    air = bandpass(noise(slurp_s), 0.08, 0.45) * shape * gurgle
+    out[:n] += air * 0.35
+    k = 0.0
+    while k < slurp_s - 0.04:                                         # bubbles: tiny rising chirps
+        dur = r.uniform(0.012, 0.03)
+        f0 = r.uniform(380, 700)
+        ph = 2 * np.pi * np.cumsum(np.linspace(f0, f0 * r.uniform(1.6, 2.4), int(SR * dur))) / SR
+        b = np.sin(ph) * np.exp(-np.linspace(0, 5, len(ph)))
+        i = int(SR * k)
+        out[i:i + len(b)] += b * r.uniform(0.25, 0.6) * shape[min(i, n - 1)]
+        k += r.uniform(0.012, 0.035)
+    g0 = int(SR * 0.83)                                               # gulp
+    gd = 0.11
+    gph = 2 * np.pi * np.cumsum(np.linspace(260, 110, int(SR * gd))) / SR
+    gulp = np.sin(gph) * np.sin(np.pi * np.linspace(0, 1, len(gph))) ** 1.5
+    out[g0:g0 + len(gulp)] += gulp * 0.7
+    return norm(out * env(len(out), 0.01, 0.06), 0.8)
+
+
 def whistle():
     """Two innocent whistled notes going up, then down (fi-fu)."""
     out = []
@@ -138,12 +166,16 @@ def whistle():
 SOUNDS = {
     "mcd_dining_music": mcd_dining_music, "music_s2_panic": music_s2_panic, "music_s2_ponder": music_s2_ponder,
     "stomach_growl": stomach_growl, "receipt_printer": receipt_printer, "bonk": bonk, "whistle": whistle,
+    "sip_slurp": sip_slurp,
 }
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    from make_music import OWNED            # newer, longer versions live in make_music.py
     for name, fn in SOUNDS.items():
+        if name in OWNED:
+            continue
         synth.write_wav(OUT / f"{name}.wav", fn())
         print("wrote", name)
 
