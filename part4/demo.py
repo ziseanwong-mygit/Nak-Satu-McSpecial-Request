@@ -54,7 +54,8 @@ def main():
     which = args[0] if args and not args[0].startswith("--") else "dining"
     if which == "vs":
         from .transition import VsView
-        window.show_view(VsView(handicap="half" in args))
+        r = 2 if any(x in args for x in ("2", "r2", "round2", "final")) else 1
+        window.show_view(VsView(handicap="half" in args, round_num=r))
     elif which == "fight":
         from .fight import FightView
         window.show_view(FightView(handicap="half" in args))
