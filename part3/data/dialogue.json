@@ -308,6 +308,17 @@
   "fin.retries": "Retries",
   "fin.total": "Total stars",
   "fin.stamp": "APPROVED",
+  "fin.stamp_rejected": "REJECTED",
+  "fin.failed": "FAILED...",
+  "fin.score": "Inspector score",
+  "fin.pass_mark": "Pass mark",
+  "fin.grade_rejected": "REJECTED",
+  "fin.rejected_outro": [
+    {"s": "Joshua", "t": "I am sorry, Sean. This meal does not meet our standard. Rejected."},
+    {"s": "Jayvee", "t": "Noooo... my Big Mac..."},
+    {"s": "Xue Xian", "t": "Please, give us another chance!"},
+    {"s": "Sean", "t": "We will do better next time. I promise."}
+  ],
   "fin.continue": "Press SPACE to continue",
   "fin.recap": "Your story:",
   "fin.outro": [

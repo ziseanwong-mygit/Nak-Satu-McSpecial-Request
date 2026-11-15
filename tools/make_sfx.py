@@ -162,15 +162,6 @@ def fail_soft(): return norm(np.sin(2 * np.pi * np.linspace(330, 200, int(SR * 0
 def tick_timer(): return norm(np.sin(2 * np.pi * 1500 * t(0.05)) * decay(0.05, 40))
 
 
-def squeak_voice():
-    """Fallback 'panicked bark' when edge-tts is unavailable: two rising squeaks."""
-    out = np.zeros(int(round(SR * 0.7)))
-    for k, (f0, f1) in enumerate(((420, 760), (480, 880))):
-        i = int(SR * 0.3 * k); n = int(SR * 0.22)
-        out[i:i + n] += np.sin(2 * np.pi * np.linspace(f0, f1, n).cumsum() / SR) * env(n, 0.02, 0.06)
-    return norm(out, 0.6)
-
-
 def music(kind):
     return synth.music_layer(kind)
 
@@ -344,25 +335,8 @@ SOUNDS = {
 }
 
 
-def bark_with_tts():
-    """edge-tts (tool use, needs internet once): a short panicked line for the boss shout."""
-    try:
-        import asyncio
-        import edge_tts
-        from imageio_ffmpeg import get_ffmpeg_exe
-        mp3 = OUT / "vo_xuexian_shout.mp3"
-        asyncio.run(edge_tts.Communicate("Faster, Sean!", "en-US-AnaNeural", rate="+25%", pitch="+8Hz").save(str(mp3)))
-        wav = OUT / "vo_xuexian_shout.wav"
-        subprocess.run([get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(mp3), "-ar", str(SR), "-ac", "1", str(wav)], check=True)
-        mp3.unlink()
-        return True
-    except Exception as e:
-        print("edge-tts unavailable, using synthesized squeak:", e)
-        return False
-
-
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--no-voice", action="store_true"); a = ap.parse_args()
+    argparse.ArgumentParser().parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     from make_music import OWNED            # newer, longer versions live in make_music.py
     for name, fn in SOUNDS.items():
@@ -370,9 +344,6 @@ def main():
             continue
         synth.write_wav(OUT / f"{name}.wav", fn())
         print("wrote", name)
-    if a.no_voice or not bark_with_tts():
-        synth.write_wav(OUT / "vo_xuexian_shout.wav", squeak_voice())
-        print("wrote vo_xuexian_shout (synth)")
 
 
 if __name__ == "__main__":

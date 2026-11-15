@@ -94,7 +94,11 @@ def diff_pct(a_id, b_id, slack=2):
     """% of figure pixels that differ, after the best shift of up to `slack` px (a 1 px nudge between two
     ChatGPT edits is invisible on screen but would otherwise count every outline pixel)."""
     a, b = np.array(placed(a_id)).astype(int), np.array(placed(b_id)).astype(int)
-    best = 100.0
+    d0 = np.abs(a - b).max(-1) > 40
+    m0 = (a[..., 3] > 128) | (b[..., 3] > 128)
+    best = 100 * d0[m0].mean()
+    if best < 8.0:                     # already the same body without shifting: skip the slow search
+        return best
     for sy in range(-slack, slack + 1):
         for sx in range(-slack, slack + 1):
             bb = np.roll(np.roll(b, sy, 0), sx, 1)
@@ -146,7 +150,14 @@ def check_walk(name):
         print(f"  walk {way}: {[(i, n) for i, n in runs([f[0] + ('~' if f[1] else '') for f in log])][:14]}")
         if name in C.NO_FLIP:
             if way != C.ANIM_FACING[name]:
-                check(not walking and not any(f[1] for f in log), f"{name} walking {way}: no frames, never mirrored (shuffle)")
+                own = A.clip_frames(C.ANIM_LEFT_CLIPS.get(clip, "")) if clip else []   # its own drawn left-walk frames
+                shown = [f for f in log if f[0] in own]
+                if len(own) >= 2:
+                    seq = [r[0] for r in runs([f[0] for f in shown])]
+                    check(shown and not any(f[1] for f in log), f"{name} walking {way}: own left frames {own}, never mirrored")
+                    check(all(a != b for a, b in zip(seq, seq[1:])), f"{name} walking {way}: never the same image twice in a row")
+                else:
+                    check(not any(f[1] for f in log), f"{name} walking {way}: no frames, never mirrored (shuffle)")
             else:
                 check(walking and mir == {False}, f"{name} walking {way}: frames, not mirrored")
             continue

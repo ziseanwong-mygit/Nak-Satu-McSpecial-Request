@@ -138,3 +138,8 @@ sean_walkr_a
 sean_walkr_b
 sean_walkr_c
 sean_walkr_d
+sean_walkr_e
+jayvee_drum_up
+jayvee_drum_down
+sean_back
+sean_dizzy

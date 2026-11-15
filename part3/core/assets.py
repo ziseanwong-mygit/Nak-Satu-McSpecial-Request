@@ -50,7 +50,9 @@ class Assets:
             return tex
         path = self._index.get(asset_id)
         if path is not None:
-            tex = arcade.load_texture(path)
+            # bounding-box hit box: nothing in the game collides sprites by pixel, and Arcade's default
+            # (detailed outline traced pixel by pixel) cost ~0.1 s per character image at first use
+            tex = arcade.load_texture(path, hit_box_algorithm=arcade.hitbox.algo_bounding_box)
         else:
             self._log_missing(asset_id)
             tex = arcade.Texture(self._placeholder_image(asset_id, size, color), hash=f"ph:{asset_id}:{size}")

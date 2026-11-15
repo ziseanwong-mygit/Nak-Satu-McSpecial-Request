@@ -41,7 +41,14 @@ def main():
                     help="window size; default = fits your screen. In game: F6/F7 smaller/bigger, F11 fullscreen; any size is letterboxed 16:9")
     a = ap.parse_args()
     build(a.scene, a.overlay, a.debug_audio, a.demo, tuple(a.windowed) if a.windowed else None, presenter=a.presenter)
-    arcade.run()
+    try:
+        arcade.run()
+    except KeyboardInterrupt:               # Ctrl+C in the terminal: quit quietly, no traceback
+        print("Closed (Ctrl+C).")
+        try:
+            arcade.close_window()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

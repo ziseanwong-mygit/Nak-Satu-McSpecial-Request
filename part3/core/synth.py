@@ -36,8 +36,15 @@ def blip(pitch, kind="sq", length=C.BLIP_LEN):
     t = _t(length)
     f = pitch * (1 + 0.12 * (1 - t / length))
     phase = 2 * np.pi * np.cumsum(f) / SR
-    base = {"sq": np.sign(np.sin(phase)) * 0.55 + np.sin(phase) * 0.25,
-            "tri": 2 / np.pi * np.arcsin(np.sin(phase))}.get(kind, np.sin(phase))
+    if kind == "saw":       # bright, buzzy "quack" with a wobble: cuts through laptop speakers (Jayvee, 15 Nov)
+        ph = phase * (1 + 0.015 * np.sin(2 * np.pi * 28 * t))
+        base = (2 * ((ph / (2 * np.pi)) % 1.0) - 1) * 0.6 + np.sign(np.sin(2 * ph)) * 0.2
+    elif kind == "fm":      # woody "bonk": a carrier bent by a decaying modulator, rich in mid harmonics (Joshua, 15 Nov)
+        idx = 3.2 * np.exp(-t / (length * 0.45))
+        base = np.sin(phase + idx * np.sin(2 * phase)) * 0.9
+    else:
+        base = {"sq": np.sign(np.sin(phase)) * 0.55 + np.sin(phase) * 0.25,
+                "tri": 2 / np.pi * np.arcsin(np.sin(phase))}.get(kind, np.sin(phase))
     return base * _env(len(t), 0.004, 0.025) * 0.8
 
 

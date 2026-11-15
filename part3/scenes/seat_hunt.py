@@ -52,6 +52,7 @@ class SeatHuntScene(CounterScene):
         self.sip_wait = 0                    # >0 while Joshua is sipping before his line (counts as talking)
         self.claw = None                    # ClawGame while the close-up is open
         self.walk_to = None                 # world x Sean is walking to (click to walk)
+        self.roam_v = 0.0                   # Sean's walking velocity, px/s (eased: no instant start / stop / turn)
         self.pending = None                 # thing to look at once he gets there
         self.keys: set[int] = set()
         self.roam_t = 0.0
@@ -156,21 +157,28 @@ class SeatHuntScene(CounterScene):
         busy = self._busy()
         s = self.sean
         d = (1 if self.keys & set(RIGHT_KEYS) else 0) - (1 if self.keys & set(LEFT_KEYS) else 0)
-        step = C.S1_ROAM_SPEED * dt
+        # Smooth walk (Sean, 15 Nov): the velocity eases towards what is wanted, so he speeds up, slows down
+        # and turns round (through a short stop) instead of snapping to full speed. Walk frames follow distance.
+        want = 0.0
         if busy:
-            pass                                          # stand still while someone is talking
+            pass                                          # slow to a stop while someone is talking
         elif d:
             self.walk_to = self.pending = None
-            s.x += d * step
+            want = d * C.S1_ROAM_SPEED
         elif self.walk_to is not None:
             dx = self.walk_to - s.x
-            if abs(dx) <= step:
-                s.x, self.walk_to = self.walk_to, None
+            if abs(dx) <= max(2.0, abs(self.roam_v) * dt):
+                s.x, self.walk_to, self.roam_v = self.walk_to, None, 0.0
                 self._arrived()
                 if self.claw:                             # the claw machine opened: everything else waits
                     return
-            else:
-                s.x += step * (1 if dx > 0 else -1)
+            else:                                         # slow down on the last stretch
+                speed = min(C.S1_ROAM_SPEED, max(C.S1_ROAM_ARRIVE_MIN, abs(dx) * C.S1_ROAM_ARRIVE_K))
+                want = speed if dx > 0 else -speed
+        rate = C.S1_ROAM_ACCEL if abs(want) > abs(self.roam_v) and want * self.roam_v >= 0 else C.S1_ROAM_DECEL
+        dv = want - self.roam_v
+        self.roam_v += max(-rate * dt, min(rate * dt, dv))
+        s.x += self.roam_v * dt
         # the two areas and their edges
         if self.area == "counter":
             s.x = max(C.S1_ROAM_MIN_X, s.x)

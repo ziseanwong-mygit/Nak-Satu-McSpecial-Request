@@ -33,6 +33,29 @@ K = arcade.key
 KEYS_DROP = (K.SPACE, K.DOWN, K.S)
 
 
+_fit_cache = {}
+
+
+def fit_to_idle(asset_id, name):
+    """How much to scale `asset_id` so the body inside it is as tall as `<name>_idle` (measured once from
+    the images' transparency). New poses that came back smaller on their canvas then match the cast
+    instead of shrinking mid-animation. The art itself is not changed."""
+    key = (asset_id, name)
+    if key not in _fit_cache:
+        from PIL import Image
+        from ..core.assets import get_assets
+        idx = get_assets()._index
+        try:
+            def body_h(aid):
+                box = Image.open(idx[aid]).convert("RGBA").getchannel("A").getbbox()
+                return box[3] - box[1]
+            f = body_h(f"{name}_idle") / max(1, body_h(asset_id))
+        except Exception:                               # missing file / no alpha: draw as is
+            f = 1.0
+        _fit_cache[key] = f if abs(f - 1.0) > C.S6_FIT_MIN_DIFF else 1.0
+    return _fit_cache[key]
+
+
 class Seated:
     """A character sitting behind the table (the table hides the legs; the art is only moved/scaled).
     Breathes, flaps the mouth while talking (pose swap), hops when excited."""
@@ -44,6 +67,7 @@ class Seated:
         self.t = random.random() * 6
         self.hop = Spring(0.0, 0.0, 220, 9)
         self.anim = Animator(name, scale) if C.ANIM_ON else None   # revamp: mouth pairs, talk-hold, blinks
+        self.frame = None       # asset id that overrides the pose (fast drum beats: no cross-fade)
 
     def update(self, dt):
         self.t += dt
@@ -59,12 +83,18 @@ class Seated:
         return tex(f"{self.name}_{pose}") if get_assets().has(f"{self.name}_{pose}") else tex(f"{self.name}_idle")
 
     def draw(self):
+        if self.frame:
+            self._draw_plain(tex(self.frame), fit_to_idle(self.frame, self.name))
+            return
         if self.anim:
             self._draw_anim()
             return
-        t = self._tex()
+        self._draw_plain(self._tex())
+
+    def _draw_plain(self, t, fit=1.0):
+        """fit: extra scale so a pose drawn smaller on its canvas matches the idle's body height."""
         breathe = 1 + math.sin(self.t * C.RIG_BREATHE_SPEED) * C.RIG_BREATHE_AMOUNT
-        w, h = t.width * self.scale, t.height * self.scale * breathe
+        w, h = t.width * self.scale * fit, t.height * self.scale * breathe * fit
         bob = self.hop.value * 4 + (math.sin(self.t * 8.5) * 4 if self.talking else 0)
         ang = math.sin(self.t * 1.3) * 0.8
         arcade.draw_texture_rect(t, arcade.XYWH(self.x, self.bottom + h / 2 + bob, w, h), angle=ang)
@@ -131,6 +161,9 @@ class BurgerScene(Scene):
         self.mouse = [C.CX, C.CY, False]    # x, y, button down (world coordinates)
         self.drum_next = 0.0
         self.drum_warn = -1.0
+        self.drum_beat = -1                 # which beat of the drum fill we are on
+        self.taps = []                      # fist impacts on the table (drawn as burst lines)
+        self.rattle = 0.0                   # 0..1 plates / sauce bottle rattling after a hit
         self.floaters = []
         self.banner = dict(text="", t=99.0)
         self.card_pop = Value(0.0)
@@ -219,6 +252,10 @@ class BurgerScene(Scene):
         for f in self.floaters:
             f["t"] += dt
         self.floaters = [f for f in self.floaters if f["t"] < 1.3]
+        for tp in self.taps:
+            tp["t"] += dt
+        self.taps = [tp for tp in self.taps if tp["t"] < C.S6_DRUM_TAP_LIFE]
+        self.rattle = max(0.0, self.rattle - dt * C.S6_DRUM_RATTLE_DECAY)
         self.audio.set_intensity(0.45 + 0.08 * self.step_i if self.state == "play" else 0.3)
         if self.state == "topple" and self.state_t > 2.4 and not self.flow.transitions.active:
             self.flow.fail(6, script()["s6.fail_topple"])
@@ -444,25 +481,69 @@ class BurgerScene(Scene):
     def _update_drums(self, dt):
         if len(self.stack.layers) < C.S6_DRUM_AFTER or self.phase == "sauce":
             return
+        jay = self.cast["jayvee"]
         if self.drum_warn >= 0:
             self.drum_warn += dt
-            self.cast["jayvee"].hop.kick(30 * math.sin(self.drum_warn * 40))
-            if self.drum_warn >= C.S6_DRUM_WARN:
-                self.drum_warn = -1.0
-                self.cast["jayvee"].pose = "idle"
+            # a drum fill: fists up / fists DOWN on the table, S6_DRUM_BEAT_HZ times a second
+            beat = int(self.drum_warn * C.S6_DRUM_BEAT_HZ)
+            down = beat % 2 == 1
+            jay.frame = self._drum_frame(down)
+            if beat != self.drum_beat:
+                self.drum_beat = beat
+                if down:
+                    self._drum_tap()
+            if self.drum_warn >= C.S6_DRUM_WARN:     # the last, biggest BANG shoves the tower
+                self.drum_warn, self.drum_beat = -1.0, -1
+                jay.frame, jay.pose = self._drum_frame(True), "idle"
+                self.tweens.after(C.S6_DRUM_HOLD_LAST, lambda: setattr(jay, "frame", None))
+                self._drum_tap(big=True)
                 self.stack.shove(random.choice((-1, 1)) * C.S6_DRUM_IMPULSE)
                 self.wobble.kick(random.choice((-1, 1)) * 25)
                 self.rig.shake(0.3)
-                self.particles.burst("crumb", self.cast["jayvee"].x + 120, C.S6_SURFACE_Y + 20, 12)
             return
         self.drum_next -= dt
         if self.drum_next <= 0:
             self.drum_next = random.uniform(*C.S6_DRUM_EVERY)
-            self.drum_warn = 0.0
-            self.cast["jayvee"].pose = "excited"
-            self.audio.sfx("drumroll", 0.8)
+            self.drum_warn, self.drum_beat = 0.0, -1
+            self.audio.sfx("drumroll", 0.5)
             jx, jy = self.cast["jayvee"].head
             self.floater(script()["s6.drum"], jx + 80, jy + 30, (120, 190, 255), 30)
+
+    @staticmethod
+    def _drum_frame(down):
+        """Jayvee's drumming pose: the requested drum art once delivered, else fists up (excited) /
+        hands down on the table edge (hungry) from the existing approved poses."""
+        from ..core.assets import get_assets
+        ids = C.S6_DRUM_FRAMES["down" if down else "up"]
+        return next((a for a in ids if get_assets().has(a)), ids[-1])
+
+    def _drum_tap(self, big=False):
+        """One fist hit on the table: thump, tiny camera bump, plates rattle, the burger shivers, crumbs."""
+        jx = self.cast["jayvee"].x
+        for dx in C.S6_DRUM_FIST_DX:
+            x, y = jx + dx, C.S6_TABLE_TOP + C.S6_DRUM_TAP_DY
+            self.taps.append(dict(x=x, y=y, t=0.0, big=big))
+            self.particles.burst("crumb", x, y, 8 if big else 3)
+        self.audio.sfx("thunk", 0.9 if big else 0.55, speed=random.uniform(0.85, 1.15) * (0.8 if big else 1.0))
+        self.rig.shake(C.S6_DRUM_TAP_SHAKE * (3 if big else 1))
+        self.rattle = 1.0
+        self.cast["jayvee"].hop.kick(-6)
+        if not big and self.stack.layers:
+            self.wobble.kick(random.choice((-1, 1)) * C.S6_DRUM_TAP_WOBBLE)
+
+    def _draw_taps(self):
+        """Impact bursts where Jayvee's fists hit the table: short lines flying out + a squashed ring."""
+        for tp in self.taps:
+            u = tp["t"] / C.S6_DRUM_TAP_LIFE
+            a = int(255 * (1 - u))
+            size = (70 if tp["big"] else 44) * (0.5 + out_cubic(u))
+            arcade.draw_ellipse_outline(tp["x"], tp["y"], size * 1.6, size * 0.4, (255, 250, 230, a), 4)
+            for i in range(7):                          # fan of lines, upwards
+                ang = math.radians(20 + i * 23.3)
+                r0, r1 = size * 0.55, size * 0.55 + (26 if tp["big"] else 16)
+                c, sn = math.cos(ang), math.sin(ang)
+                arcade.draw_line(tp["x"] + c * r0, tp["y"] + sn * r0 * 0.7, tp["x"] + c * r1, tp["y"] + sn * r1 * 0.7,
+                                 (255, 250, 230, a), 5 if tp["big"] else 3)
 
     # ---------------------------------------------------------------- win
     def _win(self):
@@ -594,6 +675,7 @@ class BurgerScene(Scene):
             c.draw()
         arcade.draw_texture_rect(self.fg, arcade.LBWH(-20, C.S6_TABLE_TOP - C.S6_FG_CROP, C.W + 40, C.S6_FG_CROP))
         self._draw_mat_and_ghost()
+        self._draw_taps()
         self._draw_plate()
         if self.drink:
             self.drink.draw_back()                      # puddles go under everything on the table
@@ -631,7 +713,8 @@ class BurgerScene(Scene):
         drop = (1 - k) * 700                            # the plates land on the table in the intro
         left = self._waiting_counts()
         sw, sh, sa = C.S6_PLATE_SHADOW
-        for kind, x, y in C.S6_PLATES:
+        for i, (kind, x, y0) in enumerate(C.S6_PLATES):
+            y = y0 + math.sin(self.time * 70 + i * 1.7) * C.S6_DRUM_RATTLE * self.rattle   # rattles when Jayvee drums
             arcade.draw_ellipse_filled(x, y - 14, sw * k, sh * k, (0, 0, 0, int(sa * k)))
             draw_tex("plate", x, y + drop, C.S6_PLATE_SCALE)
             t = item_tex(C.S6_ITEMS[kind])
@@ -642,6 +725,7 @@ class BurgerScene(Scene):
                 arcade.draw_texture_rect(t, arcade.XYWH(x, cy, t.width * s, h))
         if self.phase != "sauce" and "sauce" in self.order[self.step_i:]:
             sx, sy, ss = C.S6_SAUCE_STAND
+            sy += math.sin(self.time * 63) * C.S6_DRUM_RATTLE * self.rattle
             draw_tex("sauce_bottle", sx, sy + (1 - self.intro_drop["sauce"].v) * 700, ss)
 
     def _waiting_counts(self):

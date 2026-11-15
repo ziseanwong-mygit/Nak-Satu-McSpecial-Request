@@ -103,6 +103,28 @@
         320
       ]
     },
+    "jayvee_drum_down": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
+    "jayvee_drum_up": {
+      "kind": "standing",
+      "size": [
+        534,
+        874
+      ],
+      "feet": [
+        267.0,
+        850
+      ]
+    },
     "jayvee_eat": {
       "kind": "standing",
       "size": [
@@ -455,6 +477,17 @@
         844
       ]
     },
+    "sean_back": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
     "sean_carry": {
       "kind": "standing",
       "size": [
@@ -489,6 +522,17 @@
       ]
     },
     "sean_cheer_shut": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_dizzy": {
       "kind": "standing",
       "size": [
         668,
@@ -720,6 +764,17 @@
       ]
     },
     "sean_walkr_d": {
+      "kind": "standing",
+      "size": [
+        668,
+        946
+      ],
+      "feet": [
+        334.0,
+        922
+      ]
+    },
+    "sean_walkr_e": {
       "kind": "standing",
       "size": [
         668,

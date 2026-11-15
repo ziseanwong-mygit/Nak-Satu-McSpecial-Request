@@ -78,7 +78,7 @@ key(K.F9)
 check(flow.safe, "F9 turns safe mode on")
 run(0.5)
 flow.fail(6, "test")                       # what a scene calls when the player fails
-check(flow.transitions.active and S.stars.get(6) == C.W2_SAFE_STARS, "safe mode: fail is rescued with 1 star")
+check(flow.transitions.active and S.stars.get(6) == C.W2_SAFE_STARS, "safe mode: fail is rescued with W2_SAFE_STARS stars")
 run(1.0)
 shot("rescue_banner")
 check(run(8, lambda: name() == "FinaleScene" and not flow.transitions.active), "-> finale, no Game Over")

@@ -1,12 +1,12 @@
-"""AudioManager: buses, scene-scoped loops, VO ducking, adaptive music, talk blips.
+"""AudioManager: buses, scene-scoped loops, dialogue ducking, adaptive music, talk blips.
 
-Buses: music / amb / sfx / vo / blip (volumes in config.VOL_BUS).
+Buses: music / amb / sfx / blip (volumes in config.VOL_BUS).
 - Loops started with scoped=True are stopped by stop_scene_loops() on scene exit,
   so ambience never leaks into the next scene.
 - Music is three synced looping layers (calm / mid / tense) crossfaded by
   set_intensity(0..1): scenes feed it timer/danger and the mix reacts (Quality Bar 4).
-- While anything is `speaking` (VO playing or typewriter running) music + ambience duck.
-Real files in assets/sounds|vo win; otherwise numpy stand-ins from synth.py play and the
+- While anything is `speaking` (typewriter running) music + ambience duck.
+Real files in assets/sounds win; otherwise numpy stand-ins from synth.py play and the
 id is logged MISSING by the asset loader.
 """
 import random
@@ -89,12 +89,6 @@ class AudioManager:
         self._log("sfx", name)
         return self._play(self._sound(name), "sfx", volume, pan=pan, speed=speed, name=name)
 
-    def vo(self, name, volume=1.0):
-        """Voiced line / bark. Ducks music + ambience while it plays."""
-        self._log("vo", name)
-        v = self._play(self._sound(name), "vo", volume, name=name)
-        return v
-
     def blip(self, speaker):
         """One talk blip in the speaker's voice (numpy pitch, small random detune)."""
         spec = C.SPEAKERS.get(speaker, C.SPEAKERS[C.SPEAKER_DEFAULT])
@@ -104,7 +98,7 @@ class AudioManager:
                     for i in range(3)]
             self._blips[speaker] = bank
         speed = 1.0 + random.uniform(-C.BLIP_PITCH_JITTER, C.BLIP_PITCH_JITTER)
-        self._play(random.choice(bank), "blip", 1.0, speed=speed, name="blip")
+        self._play(random.choice(bank), "blip", spec.get("gain", 1.0), speed=speed, name="blip")
 
     # ---------- public: loops ----------
     def loop(self, name, bus="amb", volume=1.0, scoped=True):
@@ -143,9 +137,9 @@ class AudioManager:
         self.speaking = 0
 
     def cut_lines(self, owner=None):
-        """Stop voice-over and talk blips NOW (no fade). With `owner`, only the lines that scene started."""
+        """Stop talk blips NOW (no fade). With `owner`, only the lines that scene started."""
         for v in list(self.voices):
-            if v.bus in ("vo", "blip") and (owner is None or v.owner is owner):
+            if v.bus == "blip" and (owner is None or v.owner is owner):
                 self._kill(v)
                 self.voices.remove(v)
         self.speaking = 0
@@ -220,8 +214,7 @@ class AudioManager:
             pass
 
     def update(self, dt):
-        vo_active = any(v.bus == "vo" and self._alive(v) for v in self.voices)
-        self._duck_target = C.DUCK_AMOUNT if (self.speaking or vo_active) else 1.0
+        self._duck_target = C.DUCK_AMOUNT if self.speaking else 1.0
         rate = (C.DUCK_ATTACK if self._duck_target < self.duck else C.DUCK_RELEASE)
         self.duck += (self._duck_target - self.duck) * min(1.0, dt / max(rate, 1e-3))
 

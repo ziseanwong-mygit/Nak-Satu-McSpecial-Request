@@ -11,7 +11,7 @@ CX, CY = W / 2, H / 2
 # ---- paths ----
 ROOT = Path(__file__).resolve().parent.parent
 GEN_DIR = ROOT / "assets" / "gen"          # prepared AI art, looked up by id
-SOUND_DIRS = [ROOT / "assets" / "sounds", ROOT / "assets" / "vo"]
+SOUND_DIRS = [ROOT / "assets" / "sounds"]
 CACHE_DIR = ROOT / ".cache"                # synthesized placeholder audio etc.
 LOG_DIR = ROOT / "logs"
 DIALOGUE_JSON = Path(__file__).resolve().parent / "data" / "dialogue.json"
@@ -97,7 +97,7 @@ CAM_DRIFT_SPEED = (0.31, 0.43)
 AUDIO_ORDER = ("directsound", "openal", "silent")   # pyglet driver preference on Windows
 SAMPLE_RATE = 22050
 VOL_MASTER = 0.9
-VOL_BUS = dict(music=0.45, amb=0.8, sfx=0.9, vo=1.0, blip=0.35)
+VOL_BUS = dict(music=0.45, amb=0.8, sfx=0.9, blip=0.35)
 DUCK_AMOUNT = 0.35              # music/amb multiplier while VO speaks
 DUCK_ATTACK, DUCK_RELEASE = 0.08, 0.5
 MUSIC_FADE_SPEED = 1.2          # volume units per second for layer crossfade
@@ -536,7 +536,19 @@ S6_SAUCE_HINT = (520, 640)      # the 'trace the zigzag' pill (screen space, abo
 # ---- distraction: Jayvee drums on the table (shakes the stack) ----
 S6_DRUM_AFTER = 2               # first drum after this many accepted drops ...
 S6_DRUM_EVERY = (6.0, 9.0)      # ... then every 6-9 s while playing
-S6_DRUM_WARN = 1.0              # Jayvee bounces this long before the knock lands
+S6_DRUM_WARN = 1.3              # the drum fill lasts this long; its last (big) hit shoves the tower
+S6_DRUM_BEAT_HZ = 9.0           # fist up / fist down changes per second (a down beat every 2 changes)
+S6_DRUM_FRAMES = dict(up=("jayvee_drum_up", "jayvee_excited"),      # requested art first, approved fallback last
+                      down=("jayvee_drum_down", "jayvee_hungry"))
+S6_DRUM_HOLD_LAST = 0.35        # seconds the fists stay down after the final BANG
+S6_DRUM_FIST_DX = (-55, 55)     # where the fists hit the table, relative to Jayvee's x
+S6_DRUM_TAP_DY = 4              # ... height above the table top
+S6_DRUM_TAP_LIFE = 0.28         # seconds an impact burst is visible
+S6_DRUM_TAP_SHAKE = 0.05        # camera bump per hit (x3 on the final BANG)
+S6_DRUM_TAP_WOBBLE = 6          # small wobble kick on the burger per hit
+S6_DRUM_RATTLE = 4              # px the plates jump when the table is hit
+S6_DRUM_RATTLE_DECAY = 5.0      # per second
+S6_FIT_MIN_DIFF = 0.04          # drum poses are rescaled to the idle's body height when they differ by more than 4%
 S6_DRUM_IMPULSE = 160.0         # sideways velocity kick on every stacked item (px/s, random sign)
 
 # ---- scoring (docs/03 exit state: burger_quality) ----
@@ -589,6 +601,10 @@ S6_DRINK_HINT = (560, 840)          # 'hold to pour' pill (screen space)
 S6_DRINK_HYPE = dict(perfect=3, ok=1)
 S6_DRINK_BOT_FILL = 0.84            # demo bot lets go at this level
 S6_DRINK_BOT_AIM = 14              # demo bot only starts tipping when the predicted landing is this close
+S6_DRINK_GUIDE_STEP = 0.02          # seconds between samples of the predicted pour curve
+S6_DRINK_GUIDE_GAP = 22             # px between the dots of the guide
+S6_DRINK_GUIDE_OK = (110, 235, 130) # guide colour when the Coke would land in the cup
+S6_DRINK_GUIDE_BAD = (255, 90, 80)  # ... when it would spill
 
 
 # =====================================================================================
@@ -646,7 +662,17 @@ S1_NPC_SCALE = ((188, 0.52), (490, 0.22))   # perspective: (feet y, scale) pairs
 S1_NPC_SHADOW = (250, 34, 80)   # soft contact shadow under each customer (width, height at scale 1.0, alpha): keeps them on the floor
 S1_NPC_SPEED = (150, 175)       # walking speed, px/s (random per walk): an unhurried customer
 S1_NPC_STRIDE_PX = 410          # px per full walk cycle (2 steps) at ANIM_STRIDE_REF_SCALE: matches the step length drawn in their walk art
-S1_NPC_STEP_EASE = 0.45         # body speed swings +-45% within each step: slow while a foot is planted, quick on the passing frame (hides foot sliding)
+S1_NPC_STEP_EASE = 0.12         # body speed swings +-12% within each step (was 45%: read as lurching; Sean 15 Nov "smoother")
+# Smooth walk (Sean, 15 Nov): see Customer / CounterScene._customer_step in scenes/counter.py
+S1_NPC_ALIGN_FRAMES = True      # line every walk frame up on the idle pose's upper body (the art had the body up to ~50 px apart)
+S1_NPC_ALIGN_ROWS = 0.5         # top share of the canvas measured for that (head + torso)
+S1_NPC_ACCEL_S = 0.5            # seconds to reach full walking speed
+S1_NPC_DECEL_PX = 90            # slow down over the last px before the counter / the exit
+S1_NPC_STEER = 6.0              # 1/s: how fast the heading turns (rounds the corner at S1_NPC_TURN)
+S1_NPC_CORNER_PX = 110          # start the turn this far before a corner point
+S1_NPC_BOB = 7.0                # px (at ANIM_STRIDE_REF_SCALE) of soft up-down body bob per step, replaces the hard contact dip
+S1_NPC_LEAN = 1.5               # degrees of steady forward lean while walking
+S1_NPC_TURN_S = 0.32            # the spin when they turn round at the counter to leave
 S1_NPC_WALK_ORDER = ("walk_a", "walk_c", "walk_b", "walk_d")   # contact, passing, contact, passing (missing frames are skipped)
 S1_NPC_STAND_S = (3.5, 6.0)     # how long they stand at the counter
 S1_NPC_AWAY_S = (3.0, 7.0)      # off screen this long before coming back
@@ -674,6 +700,17 @@ S2_RECEIPT_SPEED = 900          # px of paper per second
 S2_RECEIPT_ITEMS = 87           # shown on the floater ("ORDER #...: 87 ITEMS")
 S2_RUN_IN_S = 0.75              # Xue Xian sprints in from the left
 S2_RUN_IN_DELAY = 1.6
+# Xue Xian's rush spins Sean round (Sean, 15 Nov). Art (optional, falls back to sean_idle): sean_back, sean_dizzy
+S2_SPIN_TRIGGER_DX = 60         # the spin starts when she passes this close to Sean's x
+S2_SPIN_S = 1.0                 # spin length (eases out)
+S2_SPIN_TURNS = 1               # full turns (1 = 360 deg)
+S2_DIZZY_S = 2.6                # then dizzy this long (ends early when he starts to ponder)
+S2_DIZZY_HZ = 1.4               # wobble speed
+S2_DIZZY_DEG = 7.0              # wobble lean at the start (fades out)
+S2_DIZZY_STARS = 3              # stars circling his head
+S2_DIZZY_ORBIT = 85             # px radius of their circle
+S2_DIZZY_STAR_PX = 26           # star size
+S2_DIZZY_SFX = "dizzy_tweet"    # tools/make_sfx_s1s2.py
 S2_PONDER_S = 1.5               # B3t thought bubble "..." stays this long (docs/04)
 S2_CHOICE_HYPE = (0, 2, 6)      # Run / Pretend / Help
 S2_CHOICE_IDS = ("run", "pretend", "help")
@@ -693,6 +730,10 @@ S1_LOBBY_BG = "bg_lobby"
 S1_LOBBY_X0 = 2016              # world x of the lobby's left edge (= right edge of the counter background, drawn 1.05x)
 S1_AREA_SLIDE_S = 0.75          # camera slide between the two areas
 S1_ROAM_SPEED = 430             # Sean's walking speed, px/s
+S1_ROAM_ACCEL = 2600            # px/s^2: reaches full speed in ~0.17 s (was instant)
+S1_ROAM_DECEL = 3200            # px/s^2: stops in ~0.13 s; a turn-round passes through a short stop
+S1_ROAM_ARRIVE_K = 7.0          # click-to-walk: speed = distance left x this (slows over the last ~60 px) ...
+S1_ROAM_ARRIVE_MIN = 140        # ... but never slower than this
 S1_ROAM_MIN_X = 170             # counter: Sean can't walk past the left end of the counter
 S1_EXIT_RIGHT_X = 1900          # counter: Sean past this -> slide to the lobby ...
 S1_LOBBY_ENTER_X = 300          # ... and he walks on to this lobby-local x
@@ -841,7 +882,7 @@ S4_DRAG_SCALE = 1.08          # a held piece is drawn a bit bigger (lifted towar
 S4_HAND_SCALE = 0.55          # the player's hand (reaching up from the bottom of the screen)
 S4_HAND_HOTSPOT = (0.5, 0.20) # fingertip in the 180-degree-turned hand image: x from left, y from TOP
 S4_BOT_EVERY = 0.35           # demo/test bot: seconds between placements
-S4_STEP_ASIDE_S = 1.3         # seconds for Xue Xian / Sean to WALK aside before the drag & drop
+S4_STEP_ASIDE_S = 0.9         # seconds for Xue Xian / Sean to SLIDE aside before the drag & drop
 S4_TRAY_SHEET_S = 0.85        # S4 -> S5 transition: seconds for the sheet + tray to cover, and again to reveal
 S4_LIFT_S = 0.9                 # the loaded tray floats up to Sean's hands at the end
 S4_HOLD_END = 1.2               # docs/03: hold ~1 s, then the tray-slide transition to S5
@@ -875,6 +916,19 @@ FIN_OUTRO_BUBBLE = (1560, 640)  # Joshua's last line sits right of the card
 FIN_STAR_GAP = 0.45             # seconds between star pops on the card
 FIN_RATED_SCENES = ((3, "Kitchen Rush"), (5, "Tray Run"), (6, "Burger Architect"))
 FIN_GRADES = ((8, "LEGENDARY"), (6, "EXCELLENT"), (4, "VERY GOOD"), (2, "NOT BAD"), (0, "...EDIBLE"))   # total stars >= n
+# The verdict is REAL (Sean, 14 Nov). Inspector score 0-100 = stars (of 9) + burger quality (S6) + Jayvee's hype.
+FIN_SCORE_W = (60, 25, 15)      # weights: stars, burger quality (0-1), hype (0-100 -> 0-1); must sum to 100
+FIN_PASS_SCORE = 50             # score >= this = APPROVED, below = REJECTED (about 5 of 9 stars with a decent burger)
+FIN_SAFE_SCORE = 80             # presenter safe mode (F9) always ends APPROVED: the score shown is at least this
+FIN_SAFE_GRADE_STARS = 6        # ...and the grade word is picked as if the run had this many stars
+FIN_REJECT_ART = "group_failure"   # REJECTED ending: the sad group shot (same picture as the Game Over screen)
+FIN_REJECT_H = 640              # drawn height (px)
+FIN_REJECT_Y = 190              # bottom of the picture on screen when it has risen
+FIN_REJECT_BEAT = 1.2           # seconds the REJECTED stamp is left alone before the card leaves
+FIN_REJECT_BUBBLES = {"Joshua": (1500, 760), "Jayvee": (420, 820), "Xue Xian": (420, 700), "Sean": (1500, 640)}
+FIN_REJECT_AUTO_END = 26.0        # demo safety: the longer REJECTED ending may take this long before it leaves by itself
+FIN_REJECT_MUSIC = "music_calm"
+FIN_REJECT_MUSIC_VOL = 0.35
 FIN_MUSIC = "mcd_dining_music"
 FIN_MUSIC_VOL = 0.5
 FIN_AUTO_END = 9.0              # in demo mode the card leaves by itself after this many seconds
@@ -886,31 +940,7 @@ FIN_RECAP_LABELS = {            # the card remembers the story choices (S.choice
     "request_tone": dict(polite="polite ask", cheeky="cheeky ask", dramatic="dramatic plea"),
 }
 
-# --- AUDIO --- (audio + wow pass 1: voice-over, mute/volume, transition sounds)
-VO_ENABLED = True
-VO_DIR = ROOT / "assets" / "vo"
-VO_HASH_LEN = 10                # clip name = vo_<speaker>_<md5(text)[:10]> (core/vo.py)
-VO_SKIP_SPEAKERS = ("Narrator",)   # Sean, 13 Nov: narrator lines stay text only (with blips)
-VO_CPS_RANGE = (10.0, 70.0)     # typewriter speed is fitted to the clip length, within these limits
-VO_TYPE_LEAD = 0.85             # text finishes typing at 85 % of the clip, so it is readable as it is said
-VO_STOP_FADE = 0.15             # seconds: a skipped line's clip fades out this fast
-VO_FALLBACK_LEN = 2.0          # seconds assumed when a clip length cannot be read
-# edge-tts voices (tools/make_vo.py). Pick one per character with `python tools/make_vo.py --audition`,
-# then type the chosen voice names here. A character left empty keeps its talk blips.
-VO_CANDIDATES = (
-    "en-SG-WayneNeural", "en-SG-LunaNeural", "en-PH-JamesNeural", "en-PH-RosaNeural",
-    "en-GB-RyanNeural", "en-GB-SoniaNeural", "en-US-GuyNeural", "en-US-AriaNeural",
-    "en-IN-PrabhatNeural", "en-IN-NeerjaNeural", "en-AU-WilliamNeural", "en-US-AnaNeural",
-)
-VO_CAST = {"Sean": "en-US-ChristopherNeural", "Jayvee": "en-US-BrianNeural", "Xue Xian": "en-US-GuyNeural",
-           "Joshua": "en-US-AndrewNeural", "Boss": ""}   # Sean, 13 Nov. Empty = that character uses blips
-VO_STYLE = {                    # edge-tts rate / pitch per character (acting, not a different voice)
-    "Sean":     dict(rate="+5%",  pitch="+0Hz"),
-    "Jayvee":   dict(rate="+10%", pitch="+0Hz"),
-    "Xue Xian": dict(rate="+15%", pitch="+10Hz"),
-    "Joshua":   dict(rate="-10%", pitch="-6Hz"),
-    "Boss":     dict(rate="+5%",  pitch="-10Hz"),
-}
+# --- AUDIO --- (audio + wow pass 1: mute/volume, transition sounds; voice-over removed 15 Nov, all lines use talk blips)
 # transition sounds (played by flow when a transition starts; name, volume). None = silent
 TRANSITION_SFX = {"wipe": ("sfx_wipe", 0.8), "iris": ("sfx_iris", 0.8), "tray": ("sfx_tray_slide", 0.8), "fade": None}
 # mute + volume keys (always on, also outside dev mode)
@@ -923,7 +953,7 @@ VOL_TOAST_S = 1.2               # seconds the "VOLUME 70%" label stays on screen
 #   Ctrl+F1..Ctrl+F6 jump to S1..S6, Ctrl+F7 = finale (always on; see GENERAL block at the end of this file).
 #   F8 = presenter mode on/off (DEMO tag). While ON: F9 = safe mode, F10 = force a fail.
 #   Plain F1..F7 are always the dev keys (F1 overlay, F2 next, ...).
-W2_SAFE_STARS = 1               # safe mode: a failed scene is "rescued" and counts as passed with this many stars
+W2_SAFE_STARS = 3               # safe mode: a failed scene is "rescued" and counts as passed with this many stars (3 = full marks, Sean 15 Nov)
 W2_BANNER_S = 2.2               # seconds the "SAVED BY THE MANAGER!" banner stays
 W2_SAFE_SFX = ("sting_success", 0.8)
 
@@ -1282,9 +1312,7 @@ S4_CATCH_POP_DELAY = 0.18           # the "READY!" pop comes just after the catc
 S4_CATCH_SFX, S4_CATCH_VOL = "sprite_walking_sound", 0.6   # soft thump (same sound as S5's landing)
 # Playtest fixes (Sat 14 Nov)
 SEATED_NOD_HZ, SEATED_NOD_PX = 2.1, 3.0   # S6 / finale: gentle talking nod when a real mouth flaps (was an 8.5 Hz bounce)
-VO_EXTRA_KEYS = {"s3.shout": "Xue Xian", "s3.shout_rush": "Xue Xian"}   # plain-string lines tools/make_vo.py also voices
-S3_SHOUT_FALLBACK_VO = "vo_xuexian_shout"  # old pitched bark, only used if a shout line has no voiced clip
-S3_SHOUT_VO_VOL = 0.8
+S3_SHOUT_BLIPS, S3_SHOUT_BLIP_GAP = 5, 0.08   # S3 boss shout: Xue Xian's talk blips (voice-over removed 15 Nov)
 # Talking in emotion poses (docs/TALK_POSES_AUDIT.md): (mouth shut, mouth open), same body (0.3-2.4 % of pixels differ)
 ANIM_MOUTH.update({
     "sean_cheer": ("sean_cheer_shut", "sean_cheer"),
@@ -1336,3 +1364,44 @@ S3_HANDLE_ANGLE = 38
 S3_HANDLE_ROD = 70
 S3_HANDLE_GRIP = 78
 S3_HANDLE_GRAB = 34
+# ---- Sean's arm-swing walk (sean_walkr_a..d right, sean_walkl_a..d left; approved 14 Nov) ----
+# body offsets so his head + chest stay on the sean_idle line (tests/anim_check.py --measure)
+ANIM_FRAME_DX.update({"sean_walkr_a": -2, "sean_walkr_b": 15, "sean_walkr_c": 1, "sean_walkr_d": -4,
+                      "sean_walkl_c": -27, "sean_walkl_d": -70})
+# left cycle = 2 steps: contact (feet wide) -> push-off (back leg lifted, _d) -> reach (front leg lifted, _c)
+# -> contact with the other foot -> push-off -> reach. Same rhythm as the right walk (contact, down, passing).
+ANIM_CLIPS["sean_walkl"] = ["sean_walkl_a", "sean_walkl_d", "sean_walkl_c", "sean_walkl_b", "sean_walkl_d", "sean_walkl_c"]
+
+
+# ---- talk blips (15 Nov, Sean): Jayvee was too low/quiet, Joshua's 120 Hz triangle was inaudible on laptop speakers ----
+SPEAKERS["Jayvee"].update(gain=1.8)   # original 170 Hz triangle voice (same as the teammates' parts), just louder (Sean, 15 Nov)
+SPEAKERS["Joshua"].update(pitch=190, wave="fm", gain=1.2)    # new woody "bonk" voice (was 120 Hz triangle)
+
+
+# ---- Sean's walk, S1 polish (15 Nov, Sean: "smoother and consistent" left/right) ----
+# 1. Size: ChatGPT drew the walk frames with a bigger head than sean_idle (right set +8 %, left a/b/c +6 %,
+#    left d +0 %), so his head grew when he started walking and pulsed on every left step. Each frame is scaled
+#    (about the feet) so the head is the same size walking left and right (within 3 %) and within ~4 % of
+#    sean_idle, while the body height stays within 2 % of sean_idle.
+ANIM_FRAME_SCALE.update({
+    "sean_walk_a": 0.96, "sean_walk_b": 0.96, "sean_walk_c": 0.96, "sean_walk_d": 0.96,
+    "sean_walkr_a": 0.96, "sean_walkr_b": 0.96, "sean_walkr_c": 0.96, "sean_walkr_d": 0.96,
+    "sean_walkl_a": 0.985, "sean_walkl_b": 0.985, "sean_walkl_c": 0.985, "sean_walkl_d": 1.0,
+})
+# 2. Bob: S1/S2 Sean gets a smooth up-down bob per step instead of the hard 8 px dip on contact frames
+#    (CastActor.soft_bob in scenes/counter.py). Phase = middle of the contact frame of his 6-frame cycles.
+S12_SEAN_SOFT_BOB = 6.0             # px peak to peak (his walk frames already carry ~6 px of drawn bob)
+S12_SEAN_SOFT_BOB_PHASE = 1.0 / 6.0
+
+
+# ---- Sean's walk, regenerated art (15 Nov 16:00, Sean): one clean 4-step cycle each way ----
+# Right: the old cycle reused its one "passing" picture for both steps (a limp); sean_walkr_e is the missing one.
+# Left: all four pictures redrawn as the left-facing versions of the right set (same size, same poses).
+# Cycle = contact, passing, contact (other leg), passing (other leg).
+ANIM_CLIPS["sean_walkr"] = ["sean_walkr_a", "sean_walkr_d", "sean_walkr_c", "sean_walkr_e"]
+ANIM_CLIPS["sean_walkl"] = ["sean_walkl_a", "sean_walkl_b", "sean_walkl_c", "sean_walkl_d"]
+# body offsets + sizes measured from the new pictures (tests/anim_check.py --measure): head + chest on the sean_idle line,
+# head the same size walking left and right
+ANIM_FRAME_DX.update({"sean_walkr_e": 3, "sean_walkl_a": -43, "sean_walkl_b": -58, "sean_walkl_c": -40, "sean_walkl_d": -39})
+ANIM_FRAME_SCALE.update({"sean_walkr_e": 0.96, "sean_walkl_a": 0.96, "sean_walkl_b": 0.96, "sean_walkl_c": 0.96, "sean_walkl_d": 0.96})
+S12_SEAN_SOFT_BOB_PHASE = 0.25      # 4-frame cycles: the body is lowest in the middle of each contact frame

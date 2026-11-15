@@ -135,6 +135,8 @@ class Flow:
 
     def complete(self, n, stars=3, hype=0):
         """Scene n finished: record stars/hype, move to the next scene (or hand off after S6)."""
+        if self.safe:                              # safe mode (live demo): every stage counts as 3 stars
+            stars = C.MAX_STARS_PER_SCENE
         S.set_stars(n, stars)
         S.add_hype(hype)
         self.goto(n + 1)

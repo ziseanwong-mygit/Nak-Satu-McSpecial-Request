@@ -1,5 +1,5 @@
 """Dialogue: speech/thought bubbles in speaker colours, narration box, typewriter,
-per-speaker talk blips, optional VO clip per line, and choice menus.
+per-speaker talk blips and choice menus. (Voice-over was removed on 15 Nov: every line uses blips.)
 
 Text lives in part3/data/dialogue.json (rule 7); scenes call play_key("s1.intro").
 Input (already converted to game coordinates by Scene): on_key / on_click / on_move.
@@ -10,7 +10,6 @@ import arcade
 from .. import config as C
 from .draw import TextCache, outlined_rounded_rect, rounded_rect, alpha
 from .tween import TweenManager, Value, Spring
-from . import vo as vo_lookup
 from . import teamui
 
 _scratch = None
@@ -40,9 +39,9 @@ def wrap(text, max_w, size, bold=False):
 
 
 class _Line:
-    def __init__(self, speaker, text, anchor, style, vo, on_done):
+    def __init__(self, speaker, text, anchor, style, on_done):
         self.speaker, self.text, self.anchor, self.style = speaker, text, anchor, style
-        self.vo, self.on_done = vo, on_done
+        self.on_done = on_done
         narr = style == "narration" and not C.DIALOGUE_BAR
         size = C.BUBBLE_FONT_SIZE
         max_w = C.BUBBLE_MAX_W if not narr else C.W - 360
@@ -67,9 +66,7 @@ class _Line:
         self.last_blip = 0
         self.done_t = 0.0
         self.tw = TweenManager()
-        self.voice = None              # playing VO clip (audio _Voice) or None
-        self.cps = C.TYPEWRITER_CPS    # typing speed; fitted to the clip length when voiced
-        self.voice_left = 0.0          # seconds of clip still to play (own clock: works with any audio driver)
+        self.cps = C.TYPEWRITER_CPS    # typing speed
 
 
 class Dialogue:
@@ -85,23 +82,23 @@ class Dialogue:
         self.auto = C.BUBBLE_AUTO_ADVANCE_S or None   # seconds to wait after typing, None = wait for input
         self.cps_mult = 1.0                           # demo/recorder speed-up
         self._last_end = -9.0                         # when the previous line left (keeps the bar up between lines)
-        self.silent = False                           # True once the scene is being left: no new VO or blips
+        self.silent = False                           # True once the scene is being left: no new blips
 
     # ------------------------------------------------------------------ API
     @property
     def busy(self): return self.cur is not None or bool(self.queue) or self.choice is not None
 
-    def say(self, speaker, text, anchor=None, style=None, vo=None, on_done=None):
+    def say(self, speaker, text, anchor=None, style=None, on_done=None):
         """Queue one line. style: bubble | thought | narration (Narrator defaults to narration)."""
         style = style or ("narration" if speaker == "Narrator" else "bubble")
-        self.queue.append(_Line(speaker, text, anchor, style, vo, on_done))
+        self.queue.append(_Line(speaker, text, anchor, style, on_done))
 
     def play(self, lines, anchors=None, on_done=None):
-        """lines: [{"s": speaker, "t": text, "style"?: .., "vo"?: clip}, ...]"""
+        """lines: [{"s": speaker, "t": text, "style"?: ..}, ...]"""
         anchors = anchors or {}
         for i, ln in enumerate(lines):
             last = i == len(lines) - 1
-            self.say(ln["s"], ln["t"], anchors.get(ln["s"]), ln.get("style"), ln.get("vo"), on_done if last else None)
+            self.say(ln["s"], ln["t"], anchors.get(ln["s"]), ln.get("style"), on_done if last else None)
 
     def play_key(self, key, anchors=None, on_done=None):
         if self._data is None:
@@ -124,14 +121,9 @@ class Dialogue:
         if c:
             c.tw.update(dt)
             c.bounce.update(dt)
-            c.voice_left -= dt
-            if c.voice and (c.voice_left <= 0 or not self.audio.is_playing(c.voice)):
-                c.voice = None
-                c.done_typing = c.done_typing or c.shown >= len(c.wrapped)
-                self._talk(c, False)
             if not c.leaving:
                 self._type(c, dt)
-                if c.done_typing and c.voice is None and self.auto is not None:   # auto-advance waits for the clip
+                if c.done_typing and self.auto is not None:
                     c.done_t += dt
                     if c.done_t >= self.auto:
                         self._advance()
@@ -153,20 +145,6 @@ class Dialogue:
             line.tw.to(line.pop, "v", 1.0, C.BUBBLE_POP_TIME, "out_elastic")
         line.bounce.kick(5)
         self.audio.begin_speaking()
-        clip = line.vo or vo_lookup.find_clip(line.speaker, line.text)
-        if clip and not self.silent:
-            self._start_voice(line, clip)
-
-    def _start_voice(self, line: _Line, clip):
-        """Voiced line: play the clip and fit the typewriter to its length, so the words appear
-        as they are spoken (text done at VO_TYPE_LEAD of the clip). Blips stay quiet meanwhile."""
-        line.voice = self.audio.vo(clip)
-        secs = self.audio.length(clip)
-        line.voice_left = secs or C.VO_FALLBACK_LEN
-        if secs:
-            lo, hi = C.VO_CPS_RANGE
-            line.cps = max(lo, min(hi, len(line.wrapped) / max(0.2, secs * C.VO_TYPE_LEAD)))
-        self._talk(line, True)          # mouth flaps for the whole clip
 
     def _type(self, c: _Line, dt):
         if c.done_typing:
@@ -176,10 +154,6 @@ class Dialogue:
             return
         c.shown = min(len(c.wrapped), c.shown + c.cps * self.cps_mult * dt)
         n = int(c.shown)
-        if c.voice:                     # voiced: no blips or punctuation pauses, the clip sets the pace
-            if c.shown >= len(c.wrapped):
-                c.done_typing = True
-            return
         if n - c.last_blip >= C.BLIP_EVERY_N_CHARS and n > 0:
             ch = c.wrapped[n - 1]
             if ch.isalnum() and not self.silent:     # letters only: "..." stays silent
@@ -238,18 +212,13 @@ class Dialogue:
 
     def _advance(self):
         c = self.cur
-        if not c.done_typing:           # first press = finish typing instantly (a clip keeps playing)
+        if not c.done_typing:           # first press = finish typing instantly
             c.shown = len(c.wrapped)
             c.done_typing = True
-            if not c.voice:
-                self._talk(c, False)
+            self._talk(c, False)
             return
         c.leaving = True
         self.audio.end_speaking()
-        if c.voice:                     # skipping a line cuts its clip
-            self.audio.stop(c.voice, C.VO_STOP_FADE)
-            c.voice = None
-            self._talk(c, False)
         if C.DIALOGUE_BAR and self.queue:
             self._finish(c)             # more lines follow: swap the text, the bar stays
         elif C.DIALOGUE_BAR:

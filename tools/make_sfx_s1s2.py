@@ -10,6 +10,7 @@ receipt_printer     thermal printer chatter (looped while the absurdly long rece
 bonk                cartoon head bonk (Sean trips on the receipt)
 whistle             innocent whistle (Sean pretends not to hear)
 sip_slurp           Joshua sips through a straw, then gulps (S1 Joshua hotspots)
+dizzy_tweet         cartoon dizzy birdies (S2: Sean spun round by Xue Xian)
 """
 import pathlib
 import sys
@@ -151,6 +152,27 @@ def sip_slurp():
     return norm(out * env(len(out), 0.01, 0.06), 0.8)
 
 
+def dizzy_tweet():
+    """Cartoon dizzy birdies (S2: Sean spun round by Xue Xian's rush): little chirps circling, twice round."""
+    r = np.random.default_rng(1515)
+    total = 1.6
+    out = np.zeros(int(SR * total))
+    k = 0.05
+    while k < total - 0.15:
+        dur = r.uniform(0.06, 0.09)
+        f0 = r.uniform(2300, 2900)
+        n = len(t(dur))
+        f = np.linspace(f0, f0 * 1.35, n)
+        f = f * (1 + 0.04 * np.sin(2 * np.pi * 38 * t(dur)))          # trill
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        chirp = (np.sin(ph) + 0.25 * np.sin(2 * ph)) * np.sin(np.pi * np.linspace(0, 1, len(ph))) ** 1.2
+        pan = 0.6 + 0.4 * np.sin(2 * np.pi * k / 0.8)                  # "circling": louder / softer
+        i = int(SR * k)
+        out[i:i + len(chirp)] += chirp * pan
+        k += r.uniform(0.11, 0.16)
+    return norm(out * env(len(out), 0.02, 0.25), 0.55)
+
+
 def whistle():
     """Two innocent whistled notes going up, then down (fi-fu)."""
     out = []
@@ -166,7 +188,7 @@ def whistle():
 SOUNDS = {
     "mcd_dining_music": mcd_dining_music, "music_s2_panic": music_s2_panic, "music_s2_ponder": music_s2_ponder,
     "stomach_growl": stomach_growl, "receipt_printer": receipt_printer, "bonk": bonk, "whistle": whistle,
-    "sip_slurp": sip_slurp,
+    "sip_slurp": sip_slurp, "dizzy_tweet": dizzy_tweet,
 }
 
 
