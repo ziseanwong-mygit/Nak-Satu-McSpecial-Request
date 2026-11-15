@@ -173,8 +173,14 @@ class Particles:
 
 
 # --------------------------------------------------------------------------- dialogue
+try:
+    from talk_blips import TalkBlips
+except ImportError:
+    TalkBlips = None
+
+
 class DialogueBar:
-    """The intro cutscene's text_bar.png layout: name plate on the left, typewriter body text."""
+    """The intro cutscene's text_bar.png layout: name plate on the left, typewriter body text, and character talk blips."""
     CHARS_PER_SEC = 55
 
     def __init__(self):
@@ -192,12 +198,17 @@ class DialogueBar:
         self.line = ""
         self.shown = 0.0
         self.t = 0.0
+        self.pause = 0.0
+        self.talk = TalkBlips() if TalkBlips is not None else None
 
     def say(self, name: str, line: str):
         self.name_txt.text = name
         self.line = line
         self.shown = 0.0
+        self.pause = 0.0
         self.body_txt.text = ""
+        if self.talk:
+            self.talk.start()
 
     @property
     def typing(self) -> bool:
@@ -206,12 +217,18 @@ class DialogueBar:
     def finish(self):
         self.shown = len(self.line)
         self.body_txt.text = self.line
+        self.pause = 0.0
 
     def update(self, dt):
         self.t += dt
+        if self.pause > 0:
+            self.pause = max(0.0, self.pause - dt)
+            return
         if self.typing:
             self.shown = min(len(self.line), self.shown + dt * self.CHARS_PER_SEC)
             self.body_txt.text = self.line[:int(self.shown)]
+            if self.talk:
+                self.pause = self.talk.typed(self.name_txt.text, self.line, self.shown)
 
     def draw(self):
         arcade.draw_texture_rect(self.bar, self.rect)
