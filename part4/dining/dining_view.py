@@ -16,7 +16,7 @@ from PIL import Image
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
-from ..common import make_camera, img, Sfx, DialogueBar, Particles, S4_DIR, lerp
+from ..common import make_camera, img, Sfx, DialogueBar, Particles, S4_DIR, lerp, handle_window_key
 from ..transition import VsView
 from .config import (
     W, H, SEAN_X, JAY_X, SEAT_Y, SIT_SCALE, TRAY_X, TRAY_D,
@@ -36,8 +36,8 @@ class DiningView(arcade.View):
         self.bg = arcade.Texture(Image.open(os.path.join(S4_DIR, "bg_dining.jpeg")).convert("RGBA"))
 
         # Characters
-        self.sean = [img(f"sean_sit_{i}") for i in range(5)]
-        self.jay = [img(f"jayvee_sit_{i}") for i in range(5)]
+        self.sean = [img(f"sean_sit_{i}") for i in range(6)]
+        self.jay = [img(f"jayvee_sit_{i}") for i in range(6)]
         self.jay.append(img("jayvee_fight_8"))      # standing, holding stolen nugget
         self.angry = img("fx_angry")
 
@@ -133,11 +133,7 @@ class DiningView(arcade.View):
         self._enter_step()
 
     def on_key_press(self, symbol: int, modifiers: int):
-        if symbol == arcade.key.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-            return
-        if symbol == arcade.key.ESCAPE and self.window.fullscreen:
-            self.window.set_fullscreen(False)
+        if handle_window_key(self.window, symbol):
             return
         if self.leaving:
             return
@@ -216,16 +212,17 @@ class DiningView(arcade.View):
             self.fade = max(0.0, self.fade - 420 * dt)
 
     def _update_eating(self, dt: float):
-        # Phase 1: Burgers
-        if self.t < 1.8:
-            self.burger_scale = max(0.0, 1.0 - (self.t / 1.5))
+        # Phase 1: Burgers (2.5s duration, 2 synchronized deliberate bites)
+        if self.t < 2.5:
+            self.burger_scale = max(0.0, 1.0 - (self.t / 2.0))
             self.soda_tilt = 0.0
             self.pile_scale = 1.0
-            chew = int(self.t * 4) % 2 == 0
-            self.sean_pose = "fist" if chew else "idle"
-            self.jay_pose = "eat" if chew else "idle"
 
-            bite_times = [0.15, 0.65, 1.15]
+            bite_times = (0.35, 1.30)
+            bite_active = any(bt <= self.t < bt + 0.50 for bt in bite_times)
+            self.sean_pose = "burger" if bite_active else "idle"
+            self.jay_pose = "burger" if bite_active else "idle"
+
             if self.burger_bites < len(bite_times) and self.t >= bite_times[self.burger_bites]:
                 self.burger_bites += 1
                 self.sfx.play("character_eating_sound", 0.75)
@@ -234,14 +231,14 @@ class DiningView(arcade.View):
                                   [(220, 170, 70), (190, 130, 45), (250, 215, 130)],
                                   speed=(60, 200), life=(0.5, 0.9), size=(4, 7), gravity=450)
         # Phase 2: Sodas
-        elif self.t < 3.5:
+        elif self.t < 4.2:
             self.burger_scale = 0.0
-            tilt_prog = math.sin((self.t - 1.8) / 1.7 * math.pi)
+            tilt_prog = math.sin((self.t - 2.5) / 1.7 * math.pi)
             self.soda_tilt = tilt_prog * 16.0
             self.pile_scale = 1.0
             self.sean_pose = "idle"
             self.jay_pose = "idle"
-            if self.t >= 1.9 and not self.soda_fizz_done:
+            if self.t >= 2.6 and not self.soda_fizz_done:
                 self.soda_fizz_done = True
                 self.sfx.play("s4_splash", 0.75)
             self.bubble_timer += dt
@@ -253,16 +250,18 @@ class DiningView(arcade.View):
                                       [(180, 225, 255), (210, 240, 255), (255, 255, 255)],
                                       speed=(25, 75), life=(0.8, 1.4), size=(4, 9), gravity=-90, spread=(70, 110),
                                       kind="bubble")
-        # Phase 3: Shared Fries
+        # Phase 3: Shared Fries (2 natural snack waves matching the tray state)
         else:
             self.burger_scale = 0.0
             self.soda_tilt = 0.0
-            chew = int(self.t * 5) % 2 == 0
-            self.sean_pose = "fry" if chew else "idle"
-            self.jay_pose = "eat" if chew else "idle"
-            if self.t < 4.4:
+
+            fry_munching = (4.25 <= self.t < 4.75) or (5.15 <= self.t < 5.60)
+            self.sean_pose = "fry" if fry_munching else "idle"
+            self.jay_pose = "eat" if fry_munching else "idle"
+
+            if self.t < 5.1:
                 self.pile_scale = 0.45
-                if self.t >= 3.55 and not self.fries_crumb_done:
+                if self.t >= 4.25 and not self.fries_crumb_done:
                     self.fries_crumb_done = True
                     self.sfx.play("character_eating_sound", 0.75)
                     self.fx.burst(TRAY_X, self.props.surface_y(TRAY_D) + 15, 12,
@@ -271,13 +270,13 @@ class DiningView(arcade.View):
             else:
                 self.pile_scale = 0.0
                 self.fry_left = True
-                if self.t >= 4.45 and self.ate == 0:
+                if self.t >= 5.15 and self.ate == 0:
                     self.ate = 1
                     self.sfx.play("character_eating_sound", 0.75)
                     self.fx.burst(TRAY_X, self.props.surface_y(TRAY_D) + 15, 10,
                                   [(255, 215, 80), (230, 175, 40)],
                                   speed=(60, 180), life=(0.5, 0.9), size=(4, 7), gravity=500)
-        if self.t >= 5.2:
+        if self.t >= 5.9:
             self.sean_pose = self.jay_pose = "idle"
             self._advance()
 
