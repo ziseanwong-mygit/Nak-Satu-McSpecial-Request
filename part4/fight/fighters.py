@@ -29,7 +29,7 @@ class FighterRenderer:
     def sean_pose(self, view):
         k = self.k_tray
         if view.state == INTERMISSION:
-            return self.s_tray[0], k
+            return self.s_fight[6], 1.0
         if view.sean_exhaust > 0:
             if view.sean_hurt > 0:
                 return self.s_fight[3], 1.0

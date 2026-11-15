@@ -294,6 +294,13 @@ class FightHUD:
             ty = my - 14
             arcade.draw_lbwh_rectangle_filled(cx - meter_w / 2, ty, meter_w * t_frac, 6, (255, 80, 70, 220))
 
+        elif view.round == 1 and view.ready and view.state == PLAY and view.lift_qte is None:
+            cx, cy = W / 2, H - 250
+            pulse = 1.0 + 0.05 * math.sin(view.t * 12)
+            ui.draw_retro_plate(cx, cy, 520 * pulse, 85 * pulse, (255, 214, 60), cut=10)
+            ui.draw_pixel_text("SUPER READY!", cx, cy + 16, pal_name="gold", scale=3)
+            ui.draw_pixel_text("PRESS [SPACE] TO SLAM!", cx, cy - 14, pal_name="white", scale=2)
+
         elif view.sean_exhaust > 0 and view.state == PLAY:
             cx, cy = SEAN_X + 20, GROUND_Y + 490
             ui.draw_retro_plate(cx, cy, 210, 44, (255, 70, 60), cut=6)
@@ -309,26 +316,27 @@ class FightHUD:
 
     def draw_banners(self, view):
         if view.state == INTRO:
-            self._pop(self.b_round, W / 2, H / 2 + 90, view.state_t - 0.5, 800, hold=1.7, out=0.4)
-        if view.state == INTERMISSION:
-            if view.state_t < 1.3:
-                p = min(1.0, view.state_t / 0.25)
-                sc = ease_back(p)
-                ui.draw_retro_plate(W / 2, H / 2 + 90, 600 * sc, 120 * sc, (255, 214, 60), cut=12)
-                ui.draw_pixel_text("ROUND 1 WON!", W / 2, H / 2 + 90, pal_name="gold", scale=max(1, int(4 * sc)))
+            if view.round == 1:
+                self._pop(self.b_round, W / 2, H / 2 + 90, view.state_t - 0.5, 800, hold=1.7, out=0.4)
             else:
-                p = min(1.0, (view.state_t - 1.3) / 0.25)
-                sc = ease_back(p)
-                pulse = 1.0 + 0.06 * math.sin(view.state_t * 14)
-                ui.draw_retro_plate(W / 2, H / 2 + 90, 640 * sc * pulse, 130 * sc * pulse, (255, 60, 50), cut=14)
-                ui.draw_pixel_text("FINAL ROUND!", W / 2, H / 2 + 106, pal_name="red" if int(view.state_t * 8) % 2 == 0 else "fire", scale=max(1, int(4 * sc)))
-                ui.draw_pixel_text("FIGHT!", W / 2, H / 2 + 70, pal_name="white", scale=max(1, int(3 * sc)))
+                p = max(0.0, view.state_t - 0.3)
+                sc = ease_back(min(1.0, p / 0.28)) if p < 0.28 else 1.0
+                alpha = 255 * (1.0 - max(0.0, (p - 1.5) / 0.4))
+                if alpha > 0 and sc > 0:
+                    ui.draw_retro_plate(W / 2, H / 2 + 90, 640 * sc, 130 * sc, (255, 60, 50, int(alpha)), cut=14)
+                    ui.draw_pixel_text("FINAL ROUND!", W / 2, H / 2 + 106, pal_name="fire", scale=max(1, int(4 * sc)))
+                    ui.draw_pixel_text("FIGHT!", W / 2, H / 2 + 70, pal_name="white", scale=max(1, int(3 * sc)))
+        if view.state == INTERMISSION:
+            p = min(1.0, view.state_t / 0.25)
+            sc = ease_back(p)
+            ui.draw_retro_plate(W / 2, H / 2 + 90, 600 * sc, 120 * sc, (255, 214, 60), cut=12)
+            ui.draw_pixel_text("ROUND 1 WON!", W / 2, H / 2 + 90, pal_name="gold", scale=max(1, int(4 * sc)))
         if view.max_banner_t > 0:
             self._pop(self.b_max, SEAN_X + 470, GROUND_Y + 640, 1.2 - view.max_banner_t, 520, hold=0.8, out=0.4)
         if view.state == ULT:
             self._pop(self.b_slam, W / 2, H / 2 + 250, view.state_t - 0.1, 900, hold=0.75, out=0.25)
-            if view.ko_t is not None and view.jay_fly is not None:
-                self._pop(self.b_ko, W / 2, H / 2 - 10, view.state_t - view.ko_t, 820, hold=1.6, out=0.3)
+            if view.ultimate.ko_t is not None and view.ultimate.jay_fly is not None:
+                self._pop(self.b_ko, W / 2, H / 2 - 10, view.state_t - view.ultimate.ko_t, 820, hold=1.6, out=0.3)
         if view.state == LOSE:
             if view.lose_kind == "hp":
                 self._pop(self.b_ko, W / 2, H / 2 + 40, view.state_t, 900, hold=2.5)

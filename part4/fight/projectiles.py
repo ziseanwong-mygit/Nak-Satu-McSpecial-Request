@@ -70,10 +70,16 @@ class ProjectileManager:
             while len(self.last_lanes) >= 2 and self.last_lanes[-1] == self.last_lanes[-2] == lane:
                 lane = random.randint(0, 2)
             self.last_lanes.append(lane)
-            item_choice = random.choice(ITEMS)
+            if view.round == 1:
+                # In Round 1: Only throw standard items (no red heavy sodas)
+                standard_items = [it for it in ITEMS if not it[3]]
+                item_choice = random.choice(standard_items)
+            else:
+                item_choice = random.choice(ITEMS)
 
             trick = None
-            if view.round >= 2 and progress >= TRICK_FROM and random.random() < TRICK_CHANCE:
+            if view.round >= 2:
+                # In Round 2: 100% trick projectiles from the start (no straight throws)
                 if random.random() < 0.5:
                     adj = [1] if lane in (0, 2) else [0, 2]
                     trick = {"type": "curve", "start_lane": lane, "target_lane": random.choice(adj)}
@@ -85,7 +91,12 @@ class ProjectileManager:
             wind_dur = WIND_UP_HEAVY if is_heavy else WIND_UP
             if view.round >= 2 and progress >= DOUBLE_FROM and random.random() < DOUBLE_CHANCE:
                 other = random.choice([l for l in range(3) if l != lane])
-                self.pending = [wind_dur + DOUBLE_DELAY, (random.choice(ITEMS), other, None)]
+                if random.random() < 0.5:
+                    adj_other = [1] if other in (0, 2) else [0, 2]
+                    pending_trick = {"type": "curve", "start_lane": other, "target_lane": random.choice(adj_other)}
+                else:
+                    pending_trick = {"type": "arc", "height": ARC_HEIGHT}
+                self.pending = [wind_dur + DOUBLE_DELAY, (random.choice(ITEMS), other, pending_trick)]
             self.throw_phase = ("wind", wind_dur, spec)
             self.throw_timer = lerp(THROW_GAP_START, THROW_GAP_END, progress)
             if is_heavy:

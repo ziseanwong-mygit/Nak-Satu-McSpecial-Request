@@ -54,10 +54,11 @@ def _scanlines() -> arcade.Texture:
 
 
 class VsView(arcade.View):
-    def __init__(self, handicap: bool = False):
+    def __init__(self, handicap: bool = False, round_num: int = 1):
         super().__init__()
         self.camera = make_camera()
         self.handicap = handicap
+        self.round_num = round_num
         self.sean = img("sean_fight_0")
         self.jay = img("jayvee_fight_0")
         self.vs = img("fx_vs")
@@ -82,6 +83,8 @@ class VsView(arcade.View):
                                    font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
         self.note = arcade.Text("The nugget is gone!  Sean starts with less health.", W / 2, 46, (255, 214, 140),
                                 font_size=24, font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
+        self.round_note = arcade.Text("FINAL ROUND - BOTH FIGHTERS AT FULL POWER!", W / 2, 46, (255, 100, 90),
+                                      font_size=24, font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
 
     # ------------------------------------------------------------------ hooks
     def on_key_press(self, symbol, modifiers):
@@ -112,7 +115,7 @@ class VsView(arcade.View):
             self.sfx.play("s4_round", 0.7)
         if self.t >= T_END:
             from ..fight import FightView
-            self.window.show_view(FightView(self.handicap))
+            self.window.show_view(FightView(self.handicap, start_round=self.round_num))
 
     # ------------------------------------------------------------------ draw
     def on_draw(self):
@@ -143,7 +146,9 @@ class VsView(arcade.View):
         arcade.draw_texture_rect(self.scan, arcade.rect.LBWH(0, 0, W, H))
         ui.draw_vignette()
 
-        if self.handicap and t > T_BOLT + 0.3:
+        if self.round_num == 2 and t > T_BOLT + 0.3:
+            self.round_note.draw()
+        elif self.handicap and t > T_BOLT + 0.3:
             self.note.draw()
         # fade in / white flash / fade out
         if t < T_FADE_IN:

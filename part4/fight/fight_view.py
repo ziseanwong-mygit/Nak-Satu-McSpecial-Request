@@ -23,7 +23,7 @@ from .config import (
     BLOCK_METER, PARRY_METER, HIT_METER_LOSS, METER_DECAY, METER_DECAY_DELAY,
     LANE_COOLDOWN, PARRY_WINDOW, BASH_COOLDOWN, RECOVER_HP, PENALTY_METER,
     LIFT_TIME, LIFT_TAP_GAIN, LIFT_DECAY, SEAN_EXHAUST_DUR, HEAVY_CHIP,
-    SEAN_X, JAY_X, GROUND_Y, INTRO, PLAY, INTERMISSION, ULT, LOSE, ITEMS
+    SEAN_X, JAY_X, GROUND_Y, HIT_X, LANE_Y, INTRO, PLAY, INTERMISSION, ULT, LOSE, ITEMS
 )
 from .hud import FightHUD
 from .projectiles import ProjectileManager
@@ -32,7 +32,7 @@ from .fighters import FighterRenderer
 
 
 class FightView(arcade.View):
-    def __init__(self, handicap: bool = False):
+    def __init__(self, handicap: bool = False, start_round: int = 1):
         super().__init__()
         self.camera = make_camera()
         self.handicap = handicap
@@ -57,12 +57,18 @@ class FightView(arcade.View):
         self.music = None
 
         # Combat & Round State
+        self.round = start_round
         self.state = INTRO
         self.t = 0.0
         self.state_t = 0.0
         self.lane = 1
-        self.sean_hp = HANDICAP_HP if handicap else SEAN_MAX_HP
-        self.jay_hp = 100.0
+        # When Round 2 starts, both characters have health restored to full (100 HP)
+        if start_round == 2:
+            self.sean_hp = SEAN_MAX_HP
+            self.jay_hp = 100.0
+        else:
+            self.sean_hp = HANDICAP_HP if handicap else SEAN_MAX_HP
+            self.jay_hp = 100.0
         self.meter = 0.0
         self.ready = False
         self.ready_t = 0.0
@@ -95,7 +101,6 @@ class FightView(arcade.View):
         self.combo_pop = 0.0
         self.combo_break_t = 0.0
 
-        self.round = 1
         self.jay_heavy_hits = 0
         self.jay_exhaust = 0.0
         self.lift_qte = None           # None or {"t": float, "prog": float}
@@ -146,7 +151,7 @@ class FightView(arcade.View):
             else:
                 self._bash()
         elif button == arcade.MOUSE_BUTTON_RIGHT and self.ready:
-            if self.jay_exhaust > 0:
+            if self.round == 1 or self.jay_exhaust > 0:
                 self._start_lift_qte()
             else:
                 self._punish_unsafe_super()
@@ -184,7 +189,7 @@ class FightView(arcade.View):
             else:
                 self._bash()
         elif symbol == arcade.key.SPACE and self.ready:
-            if self.jay_exhaust > 0:
+            if self.round == 1 or self.jay_exhaust > 0:
                 self._start_lift_qte()
             else:
                 self._punish_unsafe_super()
@@ -458,27 +463,17 @@ class FightView(arcade.View):
         if self.leaving:
             self.fade = min(255.0, self.fade + 420 * dt)
             if self.fade >= 255.0:
-                self.window.show_view(WinView() if self.leaving == "win" else FightOverView(self.leaving, self.handicap))
+                if self.leaving == "vs_round2":
+                    from ..transition import VsView
+                    self.window.show_view(VsView(self.handicap, round_num=2))
+                elif self.leaving == "win":
+                    self.window.show_view(WinView())
+                else:
+                    self.window.show_view(FightOverView(self.leaving, self.handicap))
 
     def _update_intermission(self, dt: float):
-        if self.state_t >= 1.3 and self.state_t - dt < 1.3:
-            self.jay_hurt = 0.0
-            self.sfx.play("s4_hit", 0.7)
-            self.sfx.play("s4_whiff", 0.85)
-            self.fx.burst(JAY_X - 15, GROUND_Y + 460, 16,
-                          [(240, 240, 255), (200, 200, 220), (255, 255, 255)],
-                          speed=(30, 140), gravity=-80, life=(0.4, 0.8))
-
-        if self.state_t >= 1.6 and self.state_t - dt < 1.6:
-            self.sfx.play("s4_round", 0.9)
-
-        if self.state_t >= 2.8:
-            self.round = 2
-            self.state = PLAY
-            self.state_t = 0.0
-            self.jay_hp = 100.0
-            self.time_left = FIGHT_SECONDS
-            self.projectiles.throw_timer = 0.7
+        if self.state_t >= 1.6 and self.leaving is None:
+            self.leaving = "vs_round2"
 
     def _update_play(self, dt: float):
         self.time_left -= dt
@@ -525,7 +520,6 @@ class FightView(arcade.View):
                 self.projectiles.danger_telegraph = None
 
         if self.combo >= 6 and self.state == PLAY:
-            from .config import LANE_Y
             tray_y = LANE_Y[self.lane]
             if self.combo >= 10:
                 self.fx.burst(HIT_X - 10 + random.uniform(-15, 15), tray_y + random.uniform(-20, 20), 1,

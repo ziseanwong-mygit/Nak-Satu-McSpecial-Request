@@ -84,7 +84,10 @@ class UltimateController:
             f[2] += 540 * dt
 
         if t >= 3.0 and view.leaving is None:
-            view.leaving = "win"
+            if view.round == 1:
+                view._win_round_1()
+            else:
+                view.leaving = "win"
 
     def impact(self, view):
         view.jay_hp = 0.0
