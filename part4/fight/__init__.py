@@ -1,4 +1,8 @@
 from .fight_view import FightView
+from .hud import FightHUD
+from .projectiles import ProjectileManager
+from .ultimate import UltimateController
+from .fighters import FighterRenderer
 from .config import (
     FIGHT_SECONDS, SEAN_MAX_HP, HANDICAP_HP, HIT_DAMAGE, METER_MAX,
     BLOCK_METER, PARRY_METER, HIT_METER_LOSS, METER_DECAY, METER_DECAY_DELAY,
@@ -14,6 +18,10 @@ from .config import (
 
 __all__ = [
     "FightView",
+    "FightHUD",
+    "ProjectileManager",
+    "UltimateController",
+    "FighterRenderer",
     "FIGHT_SECONDS",
     "SEAN_MAX_HP",
     "HANDICAP_HP",
