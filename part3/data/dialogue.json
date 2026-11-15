@@ -120,6 +120,7 @@
   ],
   "s1.hot.menu": [{"s": "Sean", "t": "So many burgers... and I'm not even the hungry one."}],
   "s1.hot.kiosk": [{"s": "Sean", "t": "The kiosk asks: 'Add fries?' The answer is always yes."}],
+  "s1.hot.customer": [{"s": "Sean", "t": "They've been staring at the menu for five minutes. Respect."}],
   "s1.hot.joshua": [{"s": "Joshua", "t": "Hmm... interesting."}],
   "s1.growl_word": "GRRRUMBLE!",
   "s1.lobby.found": "Found {n} / {m}",
