@@ -423,6 +423,7 @@ class TrayRunScene(Scene):
         self.tray.spill(self.vx, C.S5_FLOOR_Y - oy + 6)
         self.hit_stop(C.S5_SLIP_HITSTOP)
         self.slow_mo(*C.S5_SLIP_SLOWMO)
+        self.audio.meme("slip")
         self.rig.shake(C.S5_SLIP_SHAKE)
         self.rig.focus = (self.x, C.S5_FLOOR_Y + 260)
         self.rig.push_in(1.12, 0.5)

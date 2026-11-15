@@ -34,23 +34,23 @@ BOARD = (22, 26, 44)
 
 
 class MenuActor(CastActor):
-    """CastActor + three springs: tilt (degrees, a lean toward something), hop (px, a cheer / a bounce) and
+    """CastActor + three springs: tilt_s (degrees, a lean toward something), hop (px, a cheer / a bounce) and
     shift (px, a small step sideways). Poses, mouth flap and walk frames still come from the Animator."""
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        self.tilt = Spring(0.0, 0.0, 70, 10)
+        self.tilt_s = Spring(0.0, 0.0, 70, 10)
         self.hop = Spring(0.0, 0.0, 230, 12)
         self.shift = Spring(0.0, 0.0, 70, 11)
 
     def update(self, dt):
         super().update(dt)
-        for s in (self.tilt, self.hop, self.shift):
+        for s in (self.tilt_s, self.hop, self.shift):
             s.update(dt)
 
     def _body_params(self):
         breathe, sq, bob, ang = super()._body_params()
-        return breathe, sq, bob + max(0.0, self.hop.value), ang + self.tilt.value
+        return breathe, sq, bob + max(0.0, self.hop.value), ang + self.tilt_s.value
 
     def draw(self):
         x = self.x
@@ -60,7 +60,7 @@ class MenuActor(CastActor):
 
     def look(self, direction):
         """-1 / +1 = lean toward that side (a head-turn stand-in for front-facing art), 0 = straight again."""
-        self.tilt.target = 3.2 * direction
+        self.tilt_s.target = 3.2 * direction
         self.shift.target = 10.0 * direction
 
     def jump(self, power=620):
@@ -501,7 +501,7 @@ class MenuScene(CounterScene):
         if self.xue_idle <= 0 and self.xue.pose == "idle":
             self.xue_idle = random.uniform(2.2, 4.2)
             side = random.choice((-1, 1))
-            self.xue.tilt.kick(30 * side)
+            self.xue.tilt_s.kick(30 * side)
             if random.random() < 0.5:
                 self.xue.look(side)
                 self.tweens.after(1.0, lambda: self.xue.look(0))

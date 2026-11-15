@@ -91,9 +91,6 @@ class Hud:
     def slam_id_card(self):
         self.card_visible, self.card_t, self.card_hit = True, 0.0, False
 
-    def add_ticket(self, name, seconds):
-        self.tickets.append({"name": name, "left": seconds, "total": seconds})
-
     # ---- per frame ----
     def update(self, dt):
         self.t += dt

@@ -24,7 +24,6 @@ from ..core.tray_spring import TraySpring
 from .counter import CounterScene
 from .kitchen import Actor
 from .kitchen_stations import tex, draw_tex
-from ..core.animator import clip_frames
 
 
 class Piece:
@@ -239,20 +238,21 @@ class SpecialRequestScene(CounterScene):
 
     def _tilt_down(self):
         sx_x, sx_s = C.S4_SIDE_X
-        # the cast steps aside, behind the counter, taking real steps (no sliding). In the idle pose the
-        # Animator plays xuexian_walk_a..d once that art exists; until then the "run" pose plays his run
-        # frames (xuexian_run_*, mirrored: he goes left) at walking pace. Sean uses his own walk frames.
-        if len(clip_frames("xuexian_walk")) < 2:
-            self.xue.pose = "run"
-        self.tweens.to(self.xue, "x", sx_x, C.S4_STEP_ASIDE_S, "in_out_quad", on_done=self._xue_arrived)
-        self.tweens.to(self.sean, "x", sx_s, C.S4_STEP_ASIDE_S, "in_out_quad")
+        # the cast steps aside, behind the counter: a plain SLIDE (Sean, 15 Nov), no walk / run frames for
+        # either of them. Without its Animator an Actor draws the still idle pose with the old step bob.
+        self._anims = {a: a.anim for a in (self.xue, self.sean)}
+        for a in self._anims:
+            a.anim = None
+        self.tweens.to(self.xue, "x", sx_x, C.S4_STEP_ASIDE_S, "in_out_cubic", on_done=self._cast_arrived)
+        self.tweens.to(self.sean, "x", sx_s, C.S4_STEP_ASIDE_S, "in_out_cubic")
         self.rig.pan_to(C.CX, C.CY - C.S4_TILT, C.S4_TILT_S)
         self.audio.sfx("whoosh", 0.6)
         self.tweens.after(C.S4_TILT_S, self._start_drag)
 
-    def _xue_arrived(self):
-        if self.xue.pose == "run":
-            self.xue.pose = "idle"
+    def _cast_arrived(self):
+        """Both have slid into place: give them their Animator back (blinks, mouth, breathing)."""
+        for a, anim in self._anims.items():
+            a.anim = anim
 
     def _start_drag(self):
         self.state, self.state_t = "montage", 0.0                       # (name used by CONTROLS_STATES)
