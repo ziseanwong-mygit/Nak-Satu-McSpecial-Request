@@ -29,8 +29,8 @@ STAND_SCALE, STAND_DX = 1.35, 10.0            # Jayvee standing with the nugget
 ANGRY_OFFSET = (140.0, 500.0)             # angry mark offset from Jayvee's head
 ANGRY_SCALE = 0.9
 
-SEAN_POSE = {"idle": 0, "fry": 1, "shield": 2, "surprised": 3, "fist": 4}
-JAY_POSE = {"idle": 0, "angry": 1, "reach": 2, "grin": 3, "eat": 4, "nugget": 5}
+SEAN_POSE = {"idle": 0, "fry": 1, "shield": 2, "surprised": 3, "fist": 4, "burger": 5, "eat": 5}
+JAY_POSE = {"idle": 0, "angry": 1, "reach": 2, "grin": 3, "eat": 4, "burger": 5, "nugget": 6}
 
 # --- QTE close-up ---
 QTE_ZOOM_IN, QTE_WINDOW, QTE_ZOOM_OUT = 0.8, 2.0, 0.8     # seconds
