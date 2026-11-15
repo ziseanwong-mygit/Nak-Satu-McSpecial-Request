@@ -1,5 +1,5 @@
 """
-Scene 2 - Ordering and Paying (Josh, storyboard 2).            Run on its own: python ordering_scene.py
+Scene 2 - Ordering and Paying (Josh, storyboard 2).     Run on its own, from the repo root: python -m part2.ordering_scene
 
 STORY
   Sean orders for himself and Jayvee at the till -> the till overheats and blows up -> the player puts the
@@ -53,7 +53,7 @@ from talk_blips import TalkBlips
 import ui
 from ui import FONT, FONT_BOLD
 
-ASSET_DIR = os.path.join(os.path.dirname(__file__), "assets")
+ASSET_DIR = os.path.join(os.path.dirname(__file__), "..", "assets")
 IMAGE_DIR = os.path.join(ASSET_DIR, "images")
 BACKGROUND = os.path.join(ASSET_DIR, "gen", "backgrounds", "bg_counter_back.png")
 GEN_CHARACTERS = os.path.join(ASSET_DIR, "gen", "characters")

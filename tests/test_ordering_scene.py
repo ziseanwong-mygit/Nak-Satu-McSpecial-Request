@@ -8,9 +8,9 @@ import pyglet
 
 import arcade                                 # noqa: E402
 import main                                   # noqa: E402  (GameWindow)
-from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, MAX_PARTICLES, PRICE, SECTIONS, SOUNDS, VOLUME,  # noqa: E402
-                            OrderingScene, add_item, cart_total, coin_step, counter_bottom_y, counter_top_y,
-                            new_coin, rm)
+from part2.ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, MAX_PARTICLES, PRICE, SECTIONS, SOUNDS, VOLUME,  # noqa: E402
+                                  OrderingScene, add_item, cart_total, coin_step, counter_bottom_y,
+                                  counter_top_y, new_coin, rm)
 
 pyglet.options["audio"] = ("silent",)         # after the imports: importing arcade resets this option
 
@@ -189,13 +189,13 @@ def test_not_linked_to_the_next_scene_yet():
 
 
 def test_standalone_launch_uses_the_groups_audio_driver():
-    """`python ordering_scene.py` must pick the same driver as main.py (DirectSound on Windows): on Josh's
+    """`python -m part2.ordering_scene` must pick the same driver as main.py (DirectSound on Windows): on Josh's
     laptop the talk blips are silent on XAudio2, which pyglet falls back to if arcade is imported first."""
     if sys.platform != "win32":
         return
     import subprocess
     root = pathlib.Path(__file__).resolve().parent.parent
-    code = ("import ordering_scene, arcade, pyglet; arcade.load_sound('assets/sounds/click.wav'); "
+    code = ("import part2.ordering_scene, arcade, pyglet; arcade.load_sound('assets/sounds/click.wav'); "
             "print(type(pyglet.media.get_audio_driver()).__name__)")
     out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60)
     assert out.stdout.strip().splitlines()[-1] == "DirectSoundDriver", out.stdout + out.stderr

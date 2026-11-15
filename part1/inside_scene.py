@@ -29,7 +29,7 @@ class InsideScene(arcade.View):
         pass
 
     def _continue(self):
-        from ordering_scene import OrderingScene
+        from part2.ordering_scene import OrderingScene
 
         def _part3():
             from part3.entry import Part3Start
