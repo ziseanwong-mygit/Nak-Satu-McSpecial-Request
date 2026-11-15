@@ -8,7 +8,7 @@ import pyglet
 
 import arcade                                 # noqa: E402
 import main                                   # noqa: E402  (GameWindow)
-from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, PRICE, SECTIONS, SOUNDS, VOLUME,  # noqa: E402
+from ordering_scene import (FLOOR_Y, FOOD_IMAGE, MAX_ITEMS, MAX_PARTICLES, PRICE, SECTIONS, SOUNDS, VOLUME,  # noqa: E402
                             OrderingScene, add_item, cart_total, coin_step, counter_bottom_y, counter_top_y,
                             new_coin, rm)
 
@@ -41,6 +41,8 @@ def to_kind(scene, kind, limit=3000):
             scene.click(scene.panel.x, scene.panel.y)        # tap "Touch to start"
         elif scene.kind == "dinein":
             scene.click(scene.dine_btns[0].x, scene.dine_btns[0].y)
+        elif scene.kind == "extinguish":
+            scene.spraying, scene.aim = True, scene.till_pt()
         frame(scene)
     raise AssertionError(f"never reached {kind}, stuck on {scene.kind}")
 
@@ -320,14 +322,80 @@ def test_sean_faces_the_camera_at_the_counter():
 def test_particles_are_capped_and_die():
     s = fresh()
     s.emit("spark", 960, 540, 500)
-    assert 0 < len(s.parts) <= 200
+    assert 0 < len(s.parts) <= MAX_PARTICLES
     frame(s, 600)
     assert s.parts == []
+
+
+def test_order_number_reels_stop_one_by_one_then_ring():
+    s = fresh()
+    s.queue.insert(0, ("roll",)); s.next_step()
+    calls = []
+    s.play = lambda key, *a, **k: calls.append(key)
+    frame(s, 60)                                                   # 1 s: still spinning, clattering
+    assert "click" in calls and "beep" not in calls
+    frame(s, 18)                                                   # 1.3 s: first reel stopped
+    assert calls.count("beep") == 1 and s.kind == "roll"
+    frame(s, 70)                                                   # 2.5 s: all three, then the ding
+    assert calls.count("beep") == 3 and calls[-1] == "clink" and s.flash > 0
+    frame(s, 70)
+    assert s.kind != "roll"
+
+
+def test_cash_payment_succeeds_then_rolls_the_order_number():
+    for catch in (True, False):
+        s = fresh()
+        to_coin(s)
+        if catch:
+            s.click(s.coin["x"], s.coin["y"])
+        else:
+            s.coin["x"] = 3000                                     # rolled away
+        frame(s)
+        seen = []
+        for _ in range(3000):
+            if s.kind == "stamp":
+                break
+            if s.kind == "say" and (not seen or seen[-1] != s.step[1:3]):
+                seen.append(s.step[1:3])
+            if s.kind == "roll" and seen[-1] != "roll":
+                seen.append("roll")
+            if s.kind == "say":
+                s.advance()
+            frame(s)
+        assert seen[-2] == ("Xue Xian", "Payment successful! Now, let's see your order number...")
+        assert seen[-1] == "roll" and s.kind == "stamp"            # caught or not: paid, roll, then ORDER 067
+
+
+def test_till_cools_only_while_foam_hits_it():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "extinguish")
+    frame(s, 120)
+    assert s.kind == "extinguish" and s.heat == 1.0                # waits: nothing cools it on its own
+    s.spraying, s.aim = True, (100, 900)                          # spraying the wall: foam flies, no cooling
+    frame(s, 30)
+    assert s.heat == 1.0 and any(q["kind"] == "foam" for q in s.parts)
+    s.aim = s.till_pt()
+    frame(s, 75)                                                   # 1.25 s on target: about half cooled
+    assert 0.4 < s.heat < 0.6
+    s.spraying = False; frame(s, 30)
+    assert 0.4 < s.heat < 0.6                                      # let go: stays where it was
+    s.on_key_press(arcade.key.SPACE, 0)                            # keyboard sprays straight at it
+    frame(s, 90)
+    assert s.heat == 0.0 and s.kind == "extinguish"                # cooled: the last hiss plays out...
+    frame(s, 60)
+    assert s.kind == "zoom"                                        # ...then back out to the shouting
 
 
 def to_malfunction(s):
     to_kind(s, "order"); fill_order(s); press(s, s.confirm)
     assert s.kind == "malfunction"
+
+
+def to_coin(s):
+    """Plays on to the dropped coin on the next-counter path."""
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
 
 
 def test_malfunction_runs_five_seconds():
@@ -358,9 +426,7 @@ def test_clicks_do_nothing_during_malfunction():
 
 def test_coin_falls_in_slow_motion_first():
     s = fresh()
-    to_malfunction(s); to_kind(s, "choice")
-    s.click(s.choices[1].x, s.choices[1].y); frame(s)
-    to_kind(s, "coin")
+    to_coin(s)
     start = s.coin["y"]
     frame(s, 30)                                    # 0.5 s: at full speed it would drop ~325 px
     assert start - s.coin["y"] < 60
@@ -398,7 +464,7 @@ def test_kiosk_scare_waits_for_a_tap_then_glitches_then_loads():
 
 
 def test_kiosk_asks_eat_in_or_take_away():
-    for pick_i, word in ((0, "EAT IN"), (1, "TAKE AWAY")):
+    for pick_i, word in ((0, "DINE IN"),(1, "TAKE AWAY")):
         s = fresh()
         to_kiosk(s); to_kind(s, "dinein")
         frame(s, 60)
@@ -432,9 +498,7 @@ def test_kiosk_pay_needs_the_card_tapped():
 
 def test_catching_the_coin_lights_sean_up():
     s = fresh()
-    to_malfunction(s); to_kind(s, "choice")
-    s.click(s.choices[1].x, s.choices[1].y); frame(s)
-    to_kind(s, "coin")
+    to_coin(s)
     assert s.aura_t is None
     s.click(s.coin["x"], s.coin["y"]); frame(s, 20)
     assert s.aura_t is not None and any(p["kind"] == "ki" for p in s.parts)    # aura on, ki rising off him
@@ -454,9 +518,7 @@ def test_aura_music_is_loud_enough_to_hear():
 
 def test_sean_glows_and_cheers_until_the_stamp():
     s = fresh()
-    to_malfunction(s); to_kind(s, "choice")
-    s.click(s.choices[1].x, s.choices[1].y); frame(s)
-    to_kind(s, "coin")
+    to_coin(s)
     s.click(s.coin["x"], s.coin["y"]); frame(s, 12)
     assert s._aura() and s.sean_frame() is None                     # 0.2 s: still the lunge, grabbing it
     frame(s, 48)
@@ -467,7 +529,7 @@ def test_sean_glows_and_cheers_until_the_stamp():
     assert not s._aura() and s.sean_frame() is None                 # glow and cheer end with ORDER 067
 
 
-def test_aura_music_starts_with_the_coin_drop_and_stops_at_the_stamp():
+def test_aura_music_starts_with_the_coin_drop_and_stops_at_payment_successful():
     s = fresh()
     calls = []
     real_play, real_stop = s.play, s.stop
@@ -479,15 +541,15 @@ def test_aura_music_starts_with_the_coin_drop_and_stops_at_the_stamp():
     to_kind(s, "coin")
     assert ("play", "aura", True) in calls                         # starts as the coin slips
     s.click(s.coin["x"], s.coin["y"]); frame(s)
-    to_kind(s, "stamp"); frame(s, 20)
-    assert ("stop", "aura") in calls                                # stops when ORDER 067 lands
+    assert s.step[2].startswith("Got it") and ("stop", "aura") not in calls      # still playing on "Got it!"
+    s.advance(); s.advance(); frame(s)
+    assert s.step[2].startswith("Payment successful") and ("stop", "aura") in calls   # stops right here
+    assert "aura" not in s.loops and s._aura()                      # (the glow carries on to ORDER 067)
 
 
 def test_coin_clang_draws_attention():
     s = fresh()
-    to_malfunction(s); to_kind(s, "choice")
-    s.click(s.choices[1].x, s.choices[1].y); frame(s)
-    to_kind(s, "coin")
+    to_coin(s)
     assert s.alert_t is None
     while s.first_bounce is None:
         frame(s)
@@ -496,9 +558,7 @@ def test_coin_clang_draws_attention():
 
 def test_stamp_lands_with_confetti():
     s = fresh()
-    to_malfunction(s); to_kind(s, "choice")
-    s.click(s.choices[1].x, s.choices[1].y); frame(s)
-    to_kind(s, "coin"); s.click(s.coin["x"], s.coin["y"]); frame(s)
+    to_coin(s); s.click(s.coin["x"], s.coin["y"]); frame(s)
     to_kind(s, "stamp"); frame(s, 20)
     assert any(p["kind"] == "confetti" for p in s.parts) and s.shake > 0
 
@@ -534,6 +594,8 @@ def play_through(choice, catch=True, limit=60 * 180):
             s.click(s.choices[choice].x, s.choices[choice].y)
         elif k == "coin" and catch:
             s.click(s.coin["x"], s.coin["y"])
+        elif k == "extinguish":
+            s.on_mouse_press(*s.camera.project(s.till_pt())[:2], 1, 0)     # hold the real mouse on the till
         else:
             s.click(960, 1000)                     # steps that take no input must ignore clicks
         frame(s)

@@ -1,13 +1,34 @@
 """
-Scene 2 - Ordering and Paying (Josh, storyboard 2).
-Sean orders for himself and Jayvee at the counter; the till breaks down; the player picks the
-self-order kiosk or the next counter (cash, and a dropped coin); both paths end with the order paid.
-Set on the group's drawn counter (assets/gen/backgrounds/bg_counter_back.png): the till is on the left,
-the self-order kiosks on the right, and the camera zooms in on whichever screen is in use.
+Scene 2 - Ordering and Paying (Josh, storyboard 2).            Run on its own: python ordering_scene.py
 
-The scene is a queue of steps, e.g. ("say", who, line, pose) or ("order", "pos"). Each step kind has
-optional _start_<kind>, _update_<kind>, _draw_<kind> and _click_<kind> methods, found by name.
-Run on its own: python ordering_scene.py
+STORY
+  Sean orders for himself and Jayvee at the till -> the till overheats and blows up -> the player puts the
+  fire out with an extinguisher -> the player picks a way to order again:
+    SELF-ORDER KIOSK: Sean walks over, the kiosk "glitches" (only loading), Dine In / Take Away, order,
+                      drag the bank card onto the reader, receipt prints.
+    NEXT COUNTER:     pay cash, the coin slips -> click it to catch it (gold aura + music) or let it roll.
+  Both paths: the order number rolls like a slot machine onto 067 -> ORDER 067 stamp -> fade out.
+
+HOW THE CODE WORKS (read this first)
+  1. The scene is a QUEUE OF STEPS (lists INTRO, KIOSK_PATH, COUNTER_PATH, ... below). A step is a tuple:
+     ("say", who, line, pose) is a dialogue line, ("zoom", "till") moves the camera, ("coin",) the coin drop.
+     To change the story, edit those lists; to change a line of dialogue, edit its text there.
+  2. Each step KIND can have up to four methods, found by name (see next_step / on_update / on_draw / click):
+       _start_<kind>()        once, when the step begins (set up its state)
+       _update_<kind>(dt)     every frame (timers, sounds, particles); calls self.next_step() when finished
+       _draw_<kind>()         every frame, drawn over the restaurant
+       _click_<kind>(x, y)    on a mouse click
+     e.g. the till breakdown is _start_malfunction, _update_malfunction and _draw_malfunction.
+  3. Timing: self.t is seconds since the scene began, self.t_step seconds since the current step began.
+     `if self.t_step >= 1.5 and self.once("alarm")` fires something once, 1.5 s into a step.
+  4. Effects toolbox, usable from any step:
+       self.emit(preset, x, y, n)   particles (presets in PARTICLES: smoke, spark, sparkle, confetti, ki, foam)
+       self.shake = px              camera shake that dies down by itself
+       self.flash = alpha           white flash that fades by itself
+       with self._additive():       glow drawing (colours add up, like light)
+       self.play(name) / stop(name) sounds (files in SOUNDS, loudness in VOLUME)
+  5. Two coordinate spaces: the restaurant picture is drawn through a zoomable "view" (self.view, mapped by
+     _screen()), while the screens that pop up (order panel, kiosk) zoom the real camera (_pop_in/_pop_out).
 """
 
 import math
@@ -37,6 +58,7 @@ IMAGE_DIR = os.path.join(ASSET_DIR, "images")
 BACKGROUND = os.path.join(ASSET_DIR, "gen", "backgrounds", "bg_counter_back.png")
 GEN_CHARACTERS = os.path.join(ASSET_DIR, "gen", "characters")
 
+# ---------------------------------------------------------------- the restaurant picture
 # the counter on the background, in image pixels (top-left origin): back edge of the top, right end,
 # bottom of the front panel. Cut out and drawn again over Xue Xian so he stands behind it.
 COUNTER = [(0, 650), (1395, 550), (1398, 600), (1368, 708), (700, 950), (347, 1080), (0, 1080)]
@@ -51,6 +73,8 @@ def counter_bottom_y(x):
     """Screen y of the bottom of the counter's front panel at x."""
     return SCREEN_HEIGHT - (708 + 242 * (x - 1368) / (700 - 1368))
 
+
+# ---------------------------------------------------------------- sounds (files in assets/sounds)
 SOUNDS = {"click": "click.wav", "register": "cash_register.wav", "step": "footstep.wav",
           "alarm": "order_alarm.wav", "hiss": "order_hiss.wav", "beep": "order_beep.wav",
           "clink": "order_clink.wav", "grind": "machine_malfunction_sound.mp3",
@@ -69,10 +93,12 @@ VOLUME = {"crowd": 0.25,     # -20.4  ->  -32
           "grind": 1.0,      # -23.3  ->  -23 (the recording builds up by itself)
           "coin": 1.0,       # -21.9  ->  -22
           "hiss": 0.72,      # -15.1  ->  -18, the breakdown's climax
-          "aura": 1.0}       # -22 opening (as loud as the coin drop), swelling to -12 at its peak
+          "aura": 0.85}      # -22 -> -23.4 opening (just under the coin drop), swelling to about -13
 
 ORDER_NO = "067"
 
+# ---------------------------------------------------------------- the story, step by step (see the top)
+# INTRO plays first; choose() then adds KIOSK_PATH or COUNTER_PATH, followed by ENDING.
 INTRO = [
     ("say", "Xue Xian", "Welcome to McDonald's! What can I get for you?", "idle"),
     ("say", "Jayvee", "I'm starving. Sean, could you order for me too? Surprise me.", "pockets"),
@@ -81,6 +107,7 @@ INTRO = [
     ("zoom", "till"),
     ("order", "pos"),
     ("malfunction",),
+    ("extinguish",),            # hold the mouse on the smoking till to spray foam until it cools down
     ("zoom", "out"),
     ("say", "Xue Xian", "WHAT did you press?! That machine was fine all morning!", "point"),
     ("say", "Sean", "I only pressed Confirm! I swear!", "worried"),
@@ -97,9 +124,10 @@ KIOSK_PATH = [
     ("say", "Sean", "N-not again!? ...Oh. It was just loading.", "worried"),
     ("say", "Jayvee", "Hahaha! You should have seen your face, Sean.", "pockets"),
     ("zoom", "kiosk"),
-    ("dinein",),                # Eat In / Take Away, like a real kiosk
+    ("dinein",),                # Dine In / Take Away, like a real kiosk
     ("order", "kiosk"),
     ("zoom", "out"),
+    ("roll",),                  # the order number spins like a slot machine and lands on 067
     ("say", "Jayvee", "Nice one, Sean. Thanks for sorting mine out too.", "pockets"),
 ]
 COUNTER_PATH = [            # Xue Xian's quote of the till order goes in front of this (see choose)
@@ -108,11 +136,14 @@ COUNTER_PATH = [            # Xue Xian's quote of the till order goes in front o
 ]
 CAUGHT = ("say", "Sean", "Got it! Nobody saw that. Right?", "lunge")
 MISSED = ("say", "Jayvee", "Uh, Sean... everyone is looking at us. Just leave it.", "pockets")
+PAID = [("say", "Xue Xian", "Payment successful! Now, let's see your order number...", "idle"),
+        ("roll",)]          # cash taken: the same order-number roll as the kiosk
 ENDING = [
     ("stamp",),
     ("say", "Xue Xian", f"Order {ORDER_NO}! Find a seat, I'll call you.", "cheer"),
 ]
 
+# ---------------------------------------------------------------- the menu on the till / kiosk
 SECTIONS = {"Burgers": ["Big Mac Meal", "Quarter Pounder Meal", "Chicken Wrap"],
             "Sides": ["Fries", "McNuggets 6pc"],
             "Drinks": ["Coke", "Sprite", "Fanta"],
@@ -150,8 +181,9 @@ def rm(amount):
 def hit(rect, x, y):
     return rect.left <= x <= rect.right and rect.bottom <= y <= rect.top
 
+# ---------------------------------------------------------------- the dropped coin (simple physics)
 #floor position
-FLOOR_Y = 115               # coin centre height when it lies on the floor
+FLOOR_Y = 115              # coin centre height when it lies on the floor
 COIN_SIZE = 110
 GRAVITY = 2600.0            # px / s^2
 
@@ -181,6 +213,7 @@ def coin_step(c, dt):
     return True
 
 
+# ---------------------------------------------------------------- characters
 # the cast: centre x, image prefix, first pose, scale, top of the head (y). Every pose of a character is
 # drawn at the same scale with the head at the same height, so heads keep their size between poses.
 # Xue Xian stands behind the counter; Sean and Jayvee stand on the floor in front of it.
@@ -191,8 +224,9 @@ SEAN_FEET_Y = 740 - 810 * 0.864        # where sean_crossed's feet land; the wal
 WALK_SCALE = 0.854                     # Sean's drawn walk frames at the same size as his poses
 WALK_SPEED = 420                       # px / s
 KIOSK_X = 1580                         # where Sean stops, right next to the kiosks
-CHARS_PER_SEC = 55
+CHARS_PER_SEC = 55                     # dialogue typewriter speed
 
+# ---------------------------------------------------------------- effects and their timings
 # particle presets: speed range (px/s), launch direction and spread (degrees), gravity (px/s^2, negative
 # floats upward), life range (s), size range (px), colours
 PARTICLES = {
@@ -206,10 +240,17 @@ PARTICLES = {
                      colors=[ui.RED, ui.GOLD, (60, 170, 255), (70, 200, 110), (255, 255, 255)]),
     "ki": dict(speed=(60, 160), dir=90, spread=15, g=-120, life=(0.6, 1.2), size=(3, 6),
                colors=[(255, 220, 90), (255, 250, 200)]),
+    "foam": dict(speed=(900, 1200), dir=0, spread=5, g=40, life=(1.0, 1.2), size=(10, 18),
+                 colors=[(255, 255, 255), (225, 240, 255), (200, 225, 245)]),
 }
-MAX_PARTICLES = 200
+MAX_PARTICLES = 300
 GLITCH = [(255, 0, 80, 120), (0, 255, 200, 110), (255, 255, 255, 90), (80, 120, 255, 120)]
 MALFUNCTION_SECS = 5.0
+COOL_SECS = 2.5             # seconds of foam on the till to cool it down
+REEL_STOP = (1.2, 1.8, 2.4)     # when each order-number reel stops (s)
+REEL_SPEED = 14                 # digits per second sliding through a spinning reel
+ROLL_SECS = 3.6
+NOZZLE = (260, 60)         # the extinguisher's nozzle, bottom left; foam flies from it to the mouse
 PAY_PROCESS = 0.9           # kiosk payment: "processing" spinner, then approved (tick, burst, receipt prints)
 PAY_SECS = 2.2              # ...and the screen closes
 PAY_ICON = (880, 520)       # centre of the spinner / tick, over the menu tiles
@@ -220,7 +261,8 @@ PROMO = ["Big Mac Meal", "McFlurry Oreo", "Fries"]      # the sleeping kiosk's l
 PROMO_SECS = 2.5            # per slide
 CARD_HOME = (740, 430)      # where the bank card waits; drag it onto the reader to pay
 READER = (1030, 500)        # card reader centre
-STAMP_TILT = 8              # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
+CONFIRM_KEYS = (arcade.key.SPACE, arcade.key.ENTER, arcade.key.RETURN)    # next line / confirm / spray
+STAMP_TILT = 8             # degrees; arcade.Text turns the other way round, so the text uses -STAMP_TILT
 
 
 class OrderingScene(arcade.View):
@@ -317,6 +359,7 @@ class OrderingScene(arcade.View):
 
     # ------------------------------------------------------------------ steps
     def next_step(self):
+        """Takes the next step off the queue (or "end" when it is empty) and runs its _start_<kind>, if any."""
         self.step = self.queue.pop(0) if self.queue else ("end",)
         self.kind = self.step[0]
         self.t_step = 0.0
@@ -332,11 +375,11 @@ class OrderingScene(arcade.View):
         self.fired.add(event)
         return True
 
-    def emit(self, kind, x, y, n):
+    def emit(self, kind, x, y, n, direction=None):
         """Launches up to n particles of a preset from (x, y), never more than MAX_PARTICLES alive."""
         p = PARTICLES[kind]
         for _ in range(max(0, min(n, MAX_PARTICLES - len(self.parts)))):
-            a = math.radians(p["dir"] + random.uniform(-p["spread"], p["spread"]))
+            a = math.radians((p["dir"] if direction is None else direction) + random.uniform(-p["spread"], p["spread"]))
             v = random.uniform(*p["speed"])
             self.parts.append({"kind": kind, "x": x, "y": y, "vx": v * math.cos(a), "vy": v * math.sin(a),
                                "age": 0.0, "life": random.uniform(*p["life"]), "size": random.uniform(*p["size"]),
@@ -352,6 +395,8 @@ class OrderingScene(arcade.View):
 
     def _start_say(self):
         _, who, line, pose = self.step
+        if self.step == PAID[0]:
+            self.stop("aura")                   # "Payment successful!": the aura music ends (the glow lasts to 067)
         self.speaker = who
         self.pose[who] = pose
         self.shown = 0.0
@@ -521,7 +566,7 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def receipt_lines(self):
-        dine = {"in": ["EAT IN"], "out": ["TAKE AWAY"]}.get(self.dine, [])
+        dine = {"in": ["DINE IN"],"out": ["TAKE AWAY"]}.get(self.dine, [])
         return ["McDonald's", *dine, *[f"{n} x {item}" for item, n in self.cart.items()],
                 f"TOTAL {rm(cart_total(self.cart))}"]
 
@@ -548,10 +593,38 @@ class OrderingScene(arcade.View):
             self.stop("grind")
             self.stop("alarm")
             self.play("hiss")
-            self.flash = 255.0
-            self.shake = 26.0
+            self.flash, self.shake = 255.0, 26.0
             self.emit("smoke", p.x, p.y, 60)
         if t >= MALFUNCTION_SECS:
+            self.next_step()
+
+    def _start_extinguish(self):
+        self.heat, self.spraying, self.aim = 1.0, False, NOZZLE
+
+    def till_pt(self):
+        """Where the till is on screen (the camera is zoomed on it)."""
+        r = self._screen(arcade.rect.XYWH(1183, 570, 0, 0))     # the till's screen on the background
+        return r.x, r.y
+
+    def _update_extinguish(self, dt):
+        """Smoke pours off the till while it is hot; held mouse sprays foam at it until it cools, then a last hiss."""
+        tx, ty = self.till_pt()
+        if self.heat > 0:
+            if random.random() < 25 * self.heat * dt:     # about 25 puffs a second when hot, fewer as it cools
+                self.emit("smoke", tx + random.uniform(-120, 120), ty, 1)
+            if self.spraying:
+                ax, ay = self.aim
+                self.emit("foam", *NOZZLE, 3,math.degrees(math.atan2(ay - NOZZLE[1], ax - NOZZLE[0])))
+                if self.once(f"spray{int(self.t_step / 0.3)}"):
+                    self.play("hiss", 0.3)
+                if math.hypot(ax - tx, ay - ty) < 260:     # foam has to land on the till to cool it
+                    self.heat = max(0.0, self.heat - dt / COOL_SECS)
+        elif self.once("cooled"):
+            self.cooled_t = self.t_step
+            self.play("hiss")
+            self.emit("smoke", tx, ty, 50)
+            self.emit("sparkle", tx, ty, 30)
+        elif self.t_step - self.cooled_t >= 1.0:
             self.next_step()
 
     def _click_choice(self, wx, wy):
@@ -570,8 +643,7 @@ class OrderingScene(arcade.View):
         self.next_step()
 
     def _start_walk(self):
-        self.at_kiosk = True
-        self.walking = True
+        self.at_kiosk = self.walking = True
 
     def _update_walk(self, dt):
         """Sean walks across the restaurant floor to the self-order kiosks, two drawn frames in turn."""
@@ -587,11 +659,8 @@ class OrderingScene(arcade.View):
         return int(self.t_step * 6.5) % 2
 
     def _start_coin(self):
-        self.coin = new_coin()
-        self.caught = False
-        self.first_bounce = None
-        self.bounces = 0
-        self.alert_t = self.aura_t = None
+        self.coin, self.caught, self.bounces = new_coin(), False, 0
+        self.first_bounce = self.alert_t = self.aura_t = None      # times: first clang, "!" alert, aura start
 
     def _update_coin(self, dt):
         if self.once("aura"):
@@ -622,13 +691,33 @@ class OrderingScene(arcade.View):
     def _end_coin(self):
         if "crowd" not in self.loops:
             self.play("crowd", loop=True)
-        self.queue.insert(0, CAUGHT if self.caught else MISSED)
+        self.queue[:0] = [CAUGHT if self.caught else MISSED, *PAID]
         self.next_step()
+
+    def reels(self):
+        """Centre x of each order-number reel."""
+        return [SCREEN_WIDTH / 2 + (i - 1) * 200 for i in range(3)]
+
+    def _update_roll(self, dt):
+        """Reels clatter while they spin; each stops with a beep and a jolt; the last one rings and sparkles."""
+        if self.t_step < REEL_STOP[-1] and self.once(f"tick{int(self.t_step * 12)}"):
+            self.play("click", 0.35, speed=1.6)
+        for i, (x, stop) in enumerate(zip(self.reels(), REEL_STOP)):
+            if self.t_step >= stop and self.once(f"reel{i}"):
+                self.play("beep")
+                self.shake = max(self.shake, 6.0)
+                self.emit("sparkle", x, 540, 12)
+        if self.t_step >= REEL_STOP[-1] and self.once("win"):
+            self.play("clink")
+            self.flash = 120.0
+            for x in self.reels():
+                self.emit("sparkle", x, 540, 25)
+        if self.t_step >= ROLL_SECS:
+            self.next_step()
 
     def _update_stamp(self, dt):
         if self.t_step >= 0.25 and self.once("land"):
-            self.stop("aura")                               # ORDER 067: aura music and glow end
-            self.aura_t = None
+            self.aura_t = None                              # ORDER 067: the glow ends
             self.shake = 14.0
             self.emit("confetti", SCREEN_WIDTH / 2, 700, 120)
             self.play("register")
@@ -676,14 +765,16 @@ class OrderingScene(arcade.View):
                 handler(wx, wy)
 
     def on_mouse_press(self, x, y, button, modifiers):
-        self.click(*self.camera.unproject((x, y))[:2])
+        self.spraying, self.aim = True, self.camera.unproject((x, y))[:2]     # (only the extinguisher uses these)
+        self.click(*self.aim)
 
     def on_mouse_drag(self, x, y, dx, dy, buttons, modifiers):
-        if self.dragging:
-            wx, wy = self.camera.unproject((x, y))[:2]
-            self.card = arcade.rect.XYWH(wx, wy, self.card.width, self.card.height)
+        self.aim = self.camera.unproject((x, y))[:2]
+        if self.dragging:                               # the bank card follows the mouse
+            self.card = arcade.rect.XYWH(*self.aim, self.card.width, self.card.height)
 
     def on_mouse_release(self, x, y, button, modifiers):
+        self.spraying = False
         if not self.dragging:
             return
         self.dragging = False
@@ -703,7 +794,6 @@ class OrderingScene(arcade.View):
                     self.pick = i
 
     def on_key_press(self, symbol, modifiers):
-        confirm_keys = (arcade.key.SPACE, arcade.key.ENTER, arcade.key.RETURN)
         if symbol == arcade.key.F11:
             self.window.set_fullscreen(not self.window.fullscreen)
         elif symbol == arcade.key.ESCAPE and self.window.fullscreen:
@@ -713,14 +803,21 @@ class OrderingScene(arcade.View):
                 self.pick = 0
             elif symbol in (arcade.key.RIGHT, arcade.key.D):
                 self.pick = 1
-            elif symbol in confirm_keys:
+            elif symbol in CONFIRM_KEYS:
                 self.choose(self.pick)
-        elif symbol in confirm_keys:
+        elif self.kind == "extinguish" and symbol in CONFIRM_KEYS:      # keyboard: hold to spray straight at it
+            self.spraying, self.aim = True, self.till_pt()
+        elif symbol in CONFIRM_KEYS:
             self.advance()
+
+    def on_key_release(self, symbol, modifiers):
+        if symbol in CONFIRM_KEYS:
+            self.spraying = False
 
     # ----------------------------------------------------------------- update
     def on_update(self, dt):
-        dt = min(dt, 1 / 20)
+        """Every frame: timers, the shared effects (fade, shake, flash, total, particles, aura), then the step."""
+        dt = min(dt, 1 / 20)                            # a slow frame never makes things jump
         self.t += dt
         self.t_step += dt
         if self.kind != "end":
@@ -822,8 +919,9 @@ class OrderingScene(arcade.View):
     def _draw_particles(self):
         for q in self.parts:
             f = q["age"] / q["life"]
-            if q["kind"] == "smoke":
-                arcade.draw_circle_filled(q["x"], q["y"], q["size"] * (1 + 1.5 * f), (*q["color"], int(110 * (1 - f))))
+            if q["kind"] in ("smoke", "foam"):
+                a = 110 if q["kind"] == "smoke" else 230
+                arcade.draw_circle_filled(q["x"], q["y"], q["size"] * (1 + 1.5 * f), (*q["color"], int(a * (1 - f))))
             elif q["kind"] == "confetti":
                 arcade.draw_rect_filled(arcade.rect.XYWH(q["x"], q["y"], q["size"], q["size"] * 0.5),
                                         (*q["color"], int(255 * (1 - f * f))), tilt_angle=q["spin"] + q["age"] * 360)
@@ -838,6 +936,8 @@ class OrderingScene(arcade.View):
                     arcade.draw_circle_filled(q["x"], q["y"], q["size"], (*q["color"], a))
 
     def on_draw(self):
+        """Back to front: restaurant, Xue Xian, the counter, Sean and Jayvee, the current step's overlay,
+        particles, then the white flash and black fade over everything."""
         self.clear()
         k = self.shake
         self.camera.position = (SCREEN_WIDTH / 2 + random.uniform(-k, k), SCREEN_HEIGHT / 2 + random.uniform(-k, k))
@@ -867,6 +967,7 @@ class OrderingScene(arcade.View):
         self.name_txt.draw()
         self.body_txt.draw()
 
+    # ------------------------------------------------- small drawing helpers shared by the steps
     def _fill(self, color):
         arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, color)
 
@@ -1039,7 +1140,7 @@ class OrderingScene(arcade.View):
         arcade.draw_lbwh_rectangle_outline(r.left, r.bottom, r.width, r.height, (110, 116, 132), 3)
         arcade.draw_lbwh_rectangle_filled(r.left + 18, r.top - 82, r.width - 36, 64, (90, 200, 120))
         self._text("reader_total", rm(cart_total(self.cart)), r.x, r.top - 50, INK, 18, bold=True)
-        for i, radius in enumerate((22, 38, 54)):                       # contactless mark
+        for radius in (22, 38, 54):                                     # contactless mark
             arcade.draw_arc_outline(r.x - 30, r.y - 40, radius * 2, radius * 2, ui.WHITE, -40, 40, 5)
         for i in range(9):                                              # keypad
             arcade.draw_circle_filled(r.left + 45 + (i % 3) * 40, r.bottom + 85 - (i // 3) * 28, 8, (80, 86, 102))
@@ -1133,12 +1234,12 @@ class OrderingScene(arcade.View):
         arcade.draw_lbwh_rectangle_filled(p.left, p.y - h / 2, p.width, h, (255, 255, 250))
 
     def _draw_dinein(self):
-        """Eat In or Take Away: two cards; the picked one pops and gets a gold border."""
+        """Dine In or Take Away: two cards; the picked one pops and gets a gold border."""
         self._pop_in()
         p = self.panel
         ui.draw_panel(p.left, p.bottom, p.width, p.height, top=(255, 255, 255, 250), bottom=(244, 238, 228, 250))
         self._text("dine_q", "Where will you eat today?", p.x, p.top - 80, INK, 40, bold=True)
-        for choice, r, label in zip(("in", "out"), self.dine_btns, ("Eat In", "Take Away")):
+        for choice, r, label in zip(("in", "out"), self.dine_btns, ("Dine In", "Take Away")):
             picked = self.dine == choice
             k = 1.0 + (0.08 * math.sin(min(1.0, (self.t - self.dine_t) / 0.2) * math.pi) if picked else 0.0)
             w, h = r.width * k, r.height * k
@@ -1172,6 +1273,52 @@ class OrderingScene(arcade.View):
             self._fill((220, 30, 20, a))
         if t >= 3.0:
             self._fill((0, 0, 0, random.randint(0, 140)))
+
+    def _draw_extinguish(self):
+        """The till glowing red-hot (fading as it cools), the extinguisher hose aimed at the mouse, a heat bar."""
+        tx, ty = self.till_pt()
+        with self._additive():
+            for radius, a in ((260, 20), (170, 35), (90, 50)):
+                arcade.draw_circle_filled(tx, ty, radius, (255, 60, 20, int(a * self.heat * (1 + 0.3 * math.sin(self.t * 9)))))
+        ax, ay = self.aim
+        d = max(1.0, math.hypot(ax - NOZZLE[0], ay - NOZZLE[1]))
+        tip = (NOZZLE[0] + 80 * (ax - NOZZLE[0]) / d, NOZZLE[1] + 80 * (ay - NOZZLE[1]) / d)
+        arcade.draw_line(80, -20, *NOZZLE, (30, 30, 34), 18)                           # hose
+        arcade.draw_line(*NOZZLE, *tip, (200, 30, 30), 22)                             # red nozzle
+        bar = arcade.rect.XYWH(SCREEN_WIDTH / 2, 960, 600, 26)
+        arcade.draw_rect_filled(bar, (20, 20, 28, 200))
+        arcade.draw_lbwh_rectangle_filled(bar.left, bar.bottom, bar.width * self.heat, bar.height,
+                                          (255, int(60 + 160 * (1 - self.heat)), 40))
+        arcade.draw_rect_outline(bar, ui.WHITE, 2)
+        msg = "Cooled down!" if self.heat <= 0 else "Hold the mouse on the till to put it out!"
+        self._text("ext_hint", msg, SCREEN_WIDTH / 2, 1010, ui.GOLD, 26, bold=True)
+
+    def _draw_roll(self):
+        """Three slot-machine reels: digits blur past, then each lands on its number with a pop and a gold glow."""
+        t = self.t_step
+        self._fill((6, 8, 18, 190))
+        self._text("roll_title", "YOUR ORDER NUMBER", SCREEN_WIDTH / 2, 780, ui.GOLD, 40, bold=True)
+        won = t >= REEL_STOP[-1]
+        if won:
+            with self._additive():
+                for grow, a in ((1.5, 25), (1.2, 45)):
+                    arcade.draw_ellipse_filled(SCREEN_WIDTH / 2, 540, 620 * grow, 260 * grow, (255, 200, 60, a))
+        for i, (x, stop) in enumerate(zip(self.reels(), REEL_STOP)):
+            landed = t >= stop
+            k = 1 + 0.15 * math.sin(min(1.0, (t - stop) / 0.2) * math.pi) if landed else 1.0      # pop on landing
+            box = arcade.rect.XYWH(x, 540, 170 * k, 230 * k)
+            arcade.draw_rect_filled(box, (250, 248, 240))
+            arcade.draw_rect_outline(box, ui.GOLD if landed else (120, 120, 130), 8 if landed else 4)
+            if landed:
+                self._text(f"reel{i}", ORDER_NO[i], x, 540, ui.RED, 120, bold=True)
+            else:           # spinning: digits scroll down through the box, fading out towards its edges
+                pos = t * REEL_SPEED + i * 3
+                for j in (-1, 0, 1, 2):
+                    dy = (j - pos % 1) * 130
+                    a = int(255 * max(0.0, 1 - abs(dy) / 120))
+                    self._text(f"reel{i}_{j}", str((int(pos) + j) % 10), x, 540 + dy, (*INK[:3], a), 110, bold=True)
+        if won:
+            self._text("roll_lucky", "Lucky number!", SCREEN_WIDTH / 2, 320, ui.WHITE, 32, bold=True)
 
     def _draw_coin(self):
         c = self.coin
