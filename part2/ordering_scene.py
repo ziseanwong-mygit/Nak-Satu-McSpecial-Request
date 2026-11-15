@@ -76,7 +76,7 @@ def counter_bottom_y(x):
 
 # ---------------------------------------------------------------- sounds (files in assets/sounds)
 SOUNDS = {"click": "click.wav", "register": "cash_register.wav", "step": "footstep.wav",
-          "alarm": "order_alarm.wav", "hiss": "order_hiss.wav", "beep": "order_beep.wav",
+          "alarm": "order_alarm.wav", "hiss": "order_hiss.wav", "beep": "kiosk_touchscreen_sound.wav",
           "clink": "order_clink.wav", "grind": "machine_malfunction_sound.mp3",
           "coin": "coin_drop_sound.mp3", "crowd": "crowd_background_noise.mp3", "aura": "aura_farming.wav"}
 # Playback volume per sound, set from each file's measured loudness (loudest 0.5 s, dBFS) so it lands on a

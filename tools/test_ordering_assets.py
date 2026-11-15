@@ -95,7 +95,7 @@ def test_buttons():
 
 def test_sounds():
     for name, secs in (("order_alarm.wav", 0.5), ("order_hiss.wav", 1.6),
-                       ("order_beep.wav", 0.09), ("order_clink.wav", 0.25)):
+                       ("kiosk_touchscreen_sound.wav", 0.09), ("order_clink.wav", 0.25)):
         with wave.open(os.path.join(SND, name)) as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 44100), name
             assert abs(w.getnframes() / 44100 - secs) < 0.01, f"{name} is {w.getnframes() / 44100:.2f}s"

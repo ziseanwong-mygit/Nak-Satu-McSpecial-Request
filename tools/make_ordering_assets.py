@@ -169,7 +169,7 @@ def make_sounds() -> None:
     write_wav("order_hiss.wav", 0.5 * rng.uniform(-1, 1, x.size) * np.minimum(1, x / 0.05) * np.exp(-x / 0.5))
     x = t(0.09)
     fade = np.minimum(1, np.minimum(x, x[-1] - x) / 0.01)
-    write_wav("order_beep.wav", 0.5 * np.sin(2 * np.pi * 1320 * x) * fade)
+    write_wav("kiosk_touchscreen_sound.wav", 0.5 * np.sin(2 * np.pi * 1320 * x) * fade)
     x = t(0.25)
     write_wav("order_clink.wav", 0.35 * (np.sin(2 * np.pi * 4186 * x) + np.sin(2 * np.pi * 6272 * x)) * np.exp(-x / 0.06))
 
