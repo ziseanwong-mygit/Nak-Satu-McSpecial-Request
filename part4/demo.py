@@ -8,6 +8,7 @@ Usage:
     python -m part4.demo vs         the VS transition (add "half" for the handicap note)
     python -m part4.demo win        the win screen
     python -m part4.demo lose       the game-over screen
+    python -m part4.demo ending     the ending cutscene video
 
 Flags:
     --window                        run in a window instead of fullscreen
@@ -69,6 +70,9 @@ def main():
     elif which == "lose":
         from .result import FightOverView
         window.show_view(FightOverView("hp"))
+    elif which in ("ending", "end", "cutscene"):
+        from .result import EndingCutsceneView
+        window.show_view(EndingCutsceneView())
     else:
         from .dining import DiningView
         window.show_view(DiningView())
