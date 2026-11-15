@@ -284,6 +284,21 @@ def chomp_crunch():
     return norm(out)
 
 
+def nom_nom():
+    """Cartoon 'nom nom nom': three quick wet chews, each a falling-pitch 'mm' blob plus a tiny smack."""
+    out = np.zeros(int(SR * 0.62))
+    for i, f0 in enumerate((260, 235, 215)):
+        a = 0.03 + i * 0.19
+        n = 0.15
+        tt = t(n)
+        f = f0 * (1.35 - 0.7 * tt / n)                              # pitch dips like a mouth closing
+        body = np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.4 * np.sin(4 * np.pi * np.cumsum(f) / SR)
+        body = lowpass(body, 0.25) * np.sin(np.linspace(0, np.pi, len(tt))) ** 0.7
+        place(out, a, body, 0.8)
+        place(out, a + 0.11, bandpass(noise(0.03), 0.2, 0.6) * decay(0.03, 110), 0.5)     # lip smack
+    return norm(out, 0.9)
+
+
 def splash():
     """Foot in a puddle (S5)."""
     x = bandpass(noise(0.35), 0.1, 0.6) * decay(0.35, 9)
@@ -322,7 +337,7 @@ SOUNDS = {
     "applause": applause, "crowd_cheer": crowd_cheer,
     "sfx_wipe": sfx_wipe, "sfx_iris": sfx_iris, "sfx_tray_slide": sfx_tray_slide,
     "creak": creak, "topple_crash": topple_crash, "drumroll_loop": drumroll_loop, "chomp_crunch": chomp_crunch,
-    "splash": splash, "bot_beep": bot_beep, "toy_whirr": toy_whirr, "catch_tick": catch_tick,
+    "nom_nom": nom_nom, "splash": splash, "bot_beep": bot_beep, "toy_whirr": toy_whirr, "catch_tick": catch_tick,
 }
 OWNED = set(SOUNDS)          # make_sfx*.py skip these names
 # Round 4 (13 Nov): these two beds are now REAL recordings (Sean's crowd_talking_noise.mp3 and

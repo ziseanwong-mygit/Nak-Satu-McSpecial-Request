@@ -10,7 +10,7 @@ import os
 import arcade
 from PIL import Image
 
-IMAGE_DIR = os.path.join(os.path.dirname(__file__), "assets", "images")
+IMAGE_DIR = os.path.join(os.path.dirname(__file__), "..", "assets", "images")
 FRAME_W, FRAME_H = 230, 340     # canvas size written by make_sprites.py
 GROUND_PAD = 20                 # pixels below the feet on that canvas
 BODY_H = 242                    # head-to-feet height of the figure on that canvas

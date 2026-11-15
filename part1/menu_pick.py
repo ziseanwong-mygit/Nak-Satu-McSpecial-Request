@@ -19,14 +19,14 @@ import math
 import random
 import arcade
 from PIL import Image, ImageDraw
-from .. import config as C
-from ..state import S
-from ..core.assets import get_assets
-from ..core.draw import outlined_rounded_rect
-from ..core.tween import Spring, Value, clamp, out_back, out_cubic
-from .counter import CounterScene, CastActor, counter_bg
-from .kitchen_stations import tex
-from .burger import Seated
+from part3 import config as C
+from part3.state import S
+from part3.core.assets import get_assets
+from part3.core.draw import outlined_rounded_rect
+from part3.core.tween import Spring, Value, clamp, out_back, out_cubic
+from part3.scenes.counter import CounterScene, CastActor, counter_bg
+from part3.scenes.kitchen_stations import tex
+from part3.scenes.burger import Seated
 
 INK = (34, 38, 56)
 CREAM = (255, 246, 225)
@@ -459,8 +459,11 @@ class MenuScene(CounterScene):
         if self.state in ("hype_intro", "cut", "muk_rules", "muk", "muk_done", "hype_end"):
             if sym == arcade.key.E and self.state == "muk" and self.muk_eaten < C.S0_HYPE_NEED:
                 self.muk_presses += 1
-                self.audio.sfx("pop", 0.3)
-                self.muk_burgers[self.muk_eaten]["sc"] *= 0.985          # burger shrinks a little with every press
+                self.audio.sfx("nom-nom-nom_gPJiWn4", 0.8, speed=random.uniform(0.92, 1.12))      # nom nom nom!
+                b = self.muk_burgers[self.muk_eaten]
+                b["sc"] *= 0.985                                          # burger shrinks a little with every press
+                b["shake"] = 0.18                                         # Minecraft-style eating jitter
+                self.particles.burst("mc_crumb", b["x"], b["y"] + 90, 8)  # little square crumbs pop off it
                 if self.muk_presses >= C.S0_HYPE_PRESSES:
                     self.muk_presses = 0
                     self._muk_eat()
@@ -509,6 +512,7 @@ class MenuScene(CounterScene):
                 c.update(dt)
         self.muk_beast.update(dt)
         for b in self.muk_burgers:
+            b["shake"] = max(0.0, b.get("shake", 0.0) - dt)
             if b["bite"] is not None and not b["gone"]:
                 b["bite"] += dt
                 b["gone"] = b["bite"] >= C.S0_MUK_BITE_S
@@ -535,7 +539,9 @@ class MenuScene(CounterScene):
             t = tex("big_mac_bitten" if bitten else "big_mac")
             k = b["sc"] * (1 + 0.15 * math.sin(min(b["bite"] / C.S0_MUK_BITE_S, 1.0) * math.pi) if bitten else 1.0)
             w, h = t.width * k, t.height * k
-            arcade.draw_texture_rect(t, arcade.XYWH(b["x"], b["y"] + h / 2, w, h))
+            sh = b.get("shake", 0.0)
+            jx, jy = (math.sin(self.time * 90) * 9 * sh / 0.18, abs(math.sin(self.time * 70)) * 8 * sh / 0.18) if sh > 0 else (0, 0)
+            arcade.draw_texture_rect(t, arcade.XYWH(b["x"] + jx, b["y"] + h / 2 + jy, w, h))
         self.draw_floaters()
         self._draw_case()
 
@@ -555,6 +561,30 @@ class MenuScene(CounterScene):
             arcade.draw_lbwh_rectangle_filled(cx + sx * w * 0.3 - 22 * s, cy - h * 0.38, 44 * s, 38 * s, C.GOLD)
         self.text.draw("s0_cash", "$10,000", cx, cy + h * 0.12, max(8, int(64 * s)), (255, 255, 255),
                        anchor_x="center", anchor_y="center", font_name=C.FONT_BOLD)
+        self._draw_case_dollars(cx, cy, w, h, k)
+
+    def _draw_case_dollars(self, cx, cy, w, h, k):
+        """'$' signs fountain up out of the open suitcase, with gold sparkles around it."""
+        if not hasattr(self, "_case_dollar_txt"):
+            self._case_dollar_txt = [arcade.Text("$", 0, 0, (80, 220, 100), 40, anchor_x="center",
+                                                 anchor_y="center", bold=True) for _ in range(14)]
+        t, n = self.time, len(self._case_dollar_txt)
+        for i, txt in enumerate(self._case_dollar_txt):
+            life = (t * 0.6 + i / n) % 1.0
+            txt.x = cx + math.sin(i * 2.3) * w * 0.4 + math.sin(t * 3 + i) * 20
+            txt.y = cy + h * 0.2 + life * 330
+            fade = min(1.0, k) * min(1.0, life * 6) * (1.0 - life)
+            txt.font_size = int(30 + 26 * math.sin(life * math.pi))
+            txt.color = ((80, 220, 100, int(255 * fade)) if i % 3 else (255, 215, 90, int(255 * fade)))
+            txt.draw()
+        for j in range(5):
+            a = (t * 2.0 + j * 0.31) % 1.0
+            sx = cx + math.cos(j * 1.9 + t * 0.8) * w * 0.55
+            sy = cy + math.sin(j * 2.7 + t) * h * 0.6
+            r = 14 * math.sin(a * math.pi)
+            col = (255, 255, 200, int(230 * math.sin(a * math.pi)))
+            arcade.draw_line(sx - r, sy, sx + r, sy, col, 3)
+            arcade.draw_line(sx, sy - r, sx, sy + r, col, 3)
 
     def draw_world(self):
         if self.muk_on:
@@ -566,6 +596,7 @@ class MenuScene(CounterScene):
         self.host.draw(self.time)
         arcade.draw_texture_rect(self.counter_over, arcade.XYWH(C.CX, C.CY, C.W * 1.05, C.H * 1.05))
         self._draw_board_glow()
+        self._draw_hype_dollars()
         for a in sorted((self.jayvee, self.sean), key=lambda k: -k.feet_y):
             a.draw()
         self.draw_floaters()
@@ -580,6 +611,36 @@ class MenuScene(CounterScene):
         for k, (grow, width) in enumerate(((6, 8), (18, 5), (32, 3))):
             arcade.draw_lbwh_rectangle_outline(bx - bw / 2 - grow, by - bh / 2 - grow, bw + 2 * grow, bh + 2 * grow,
                                                (255, 215, 90, int(a / (k + 1))), width)
+
+    def _draw_hype_dollars(self):
+        """Secret hint: green '$' signs float up and sparkle at the counter's right end where Mr Beast hides."""
+        if self.hype_done or self.state not in ("enter", "search"):
+            return
+        if not hasattr(self, "_dollar_txt"):
+            self._dollar_txt = [arcade.Text("$", 0, 0, (80, 220, 100), 40, anchor_x="center", anchor_y="center",
+                                            bold=True) for _ in range(7)]
+        cx, cy, w, h = C.S0_HYPE_ZONE
+        t = self.time
+        # soft pulsing gold glow on the spot
+        pulse = 0.5 + 0.5 * math.sin(t * 4)
+        arcade.draw_circle_filled(cx, cy, 70 + 12 * pulse, (255, 215, 90, int(26 + 24 * pulse)))
+        for i, txt in enumerate(self._dollar_txt):
+            life = (t * 0.55 + i / len(self._dollar_txt)) % 1.0          # 0..1 along its rise
+            sway = math.sin(t * 3 + i * 1.9) * 26
+            txt.x = cx - w * 0.35 + (i * 37) % int(w * 0.7) + sway
+            txt.y = cy - h * 0.3 + life * h * 0.9
+            fade = min(1.0, life * 5) * (1.0 - life)                     # fade in fast, fade out slowly
+            txt.font_size = int(26 + 22 * math.sin(life * math.pi))
+            txt.color = ((80, 220, 100, int(255 * fade)) if i % 3 else (255, 215, 90, int(255 * fade)))
+            txt.draw()
+        for k in range(3):                                               # twinkling sparkles
+            a = (t * 2.2 + k * 0.37) % 1.0
+            sx = cx + math.cos(k * 2.4 + t) * w * 0.4
+            sy = cy + math.sin(k * 1.7 + t * 1.3) * h * 0.35
+            r = 10 * math.sin(a * math.pi)
+            col = (255, 255, 200, int(220 * math.sin(a * math.pi)))
+            arcade.draw_line(sx - r, sy, sx + r, sy, col, 3)
+            arcade.draw_line(sx, sy - r, sx, sy + r, col, 3)
 
     def controls(self):
         if self.dialogue.busy:

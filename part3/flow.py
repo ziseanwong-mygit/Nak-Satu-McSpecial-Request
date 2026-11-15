@@ -169,7 +169,7 @@ class Flow:
         """MAIN MENU on the Game Over screen: the group's menu when Part 3 runs inside the full game,
         otherwise Part 3 starts again from its opening."""
         try:
-            from cutscene import MenuView  # type: ignore   # the group's main menu (Josh's cutscene.py)
+            from part1.cutscene import MenuView  # type: ignore   # the group's main menu (Josh's cutscene.py)
         except Exception:
             MenuView = None
         dur = C.DEMO_TRANSITION_TIME if self.demo else None

@@ -14,7 +14,7 @@ if sys.platform == "win32":
 import arcade
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE
-from cutscene import IntroView
+from part1.cutscene import IntroView
 
 
 class GameWindow(arcade.Window):

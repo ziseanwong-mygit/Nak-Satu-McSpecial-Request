@@ -12,11 +12,11 @@ import arcade
 from PIL import Image
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
-from character import Character, BODY_H
+from part1.character import Character, BODY_H
 import ui
 from ui import FONT, FONT_BOLD
 
-ASSET_DIR = os.path.join(os.path.dirname(__file__), "assets")
+ASSET_DIR = os.path.join(os.path.dirname(__file__), "..", "assets")
 
 # The background is laid out on a 1024x572 grid (the image itself is 2x that); positions below are
 # measured in those units, then mapped to the screen.
@@ -187,7 +187,7 @@ class OutsideScene(arcade.View):
         elif self.state == FADING:
             self.fade = min(255.0, self.fade + 330 * dt)
             if self.fade >= 255.0:
-                from inside_scene import InsideScene
+                from part1.inside_scene import InsideScene
                 self.window.show_view(InsideScene())
 
         # sliding doors ease open / closed

@@ -48,7 +48,7 @@ import arcade  # noqa: E402
 from PIL import Image, ImageDraw
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
-from cutscene import INK #reuse text colour from scene 1
+from part1.cutscene import INK #reuse text colour from scene 1
 from talk_blips import TalkBlips
 import ui
 from ui import FONT, FONT_BOLD

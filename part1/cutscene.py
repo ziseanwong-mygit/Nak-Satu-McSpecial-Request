@@ -17,9 +17,10 @@ from PIL import Image
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
+from talk_blips import TalkBlips
 from ui import FONT, FONT_BOLD
 
-ASSET_DIR = os.path.join(os.path.dirname(__file__), "assets")
+ASSET_DIR = os.path.join(os.path.dirname(__file__), "..", "assets")
 PHOTO = os.path.join(ASSET_DIR, "images", "mcdoutside.jpg")
 IMAGE_DIR = os.path.join(ASSET_DIR, "images")
 THUMBNAIL = os.path.join(IMAGE_DIR, "thumbnail.jpg")
@@ -195,11 +196,15 @@ class MenuView(arcade.View):
         self.t = 0.0
         self.hover = False
         self.intro = 0.0
-        self.btn = arcade.rect.XYWH(SCREEN_WIDTH / 2, 140, 520, 110)
+        self.btn = arcade.rect.XYWH(SCREEN_WIDTH / 2, 250, 520, 110)
+        self.exit_btn = arcade.rect.XYWH(SCREEN_WIDTH / 2, 125, 300, 100)      # under the play button
+        self.exit_hover = False
+        self.exit_tex = arcade.Texture(Image.open(os.path.join(IMAGE_DIR, "exit_button.png")).convert("RGBA"))
+        self.exit_hover_tex = arcade.Texture(Image.open(os.path.join(IMAGE_DIR, "exit_button_hover.png")).convert("RGBA"))
         cx = SCREEN_WIDTH / 2
         self.label = arcade.Text("PLAY GAME", self.btn.x, self.btn.y + 2, ui.WHITE, font_size=34,
                                  font_name=FONT_BOLD, anchor_x="center", anchor_y="center")
-        self.hint = arcade.Text("Enter  or  Click  to start        F11  fullscreen", cx, 50, ui.WHITE,
+        self.hint = arcade.Text("Enter  or  Click  to start        F11  fullscreen", cx, 36, ui.WHITE,
                                 font_size=16, font_name=FONT, anchor_x="center", anchor_y="center")
         self.flames = []                  # rising ki sparks around Sean
         self.bolts = []                   # short lightning arcs
@@ -242,11 +247,16 @@ class MenuView(arcade.View):
     def on_mouse_motion(self, x, y, dx, dy):
         wx, wy = self.camera.unproject((x, y))[:2]
         self.hover = self.btn.left <= wx <= self.btn.right and self.btn.bottom <= wy <= self.btn.top
+        e = self.exit_btn
+        self.exit_hover = e.left <= wx <= e.right and e.bottom <= wy <= e.top
 
     def on_mouse_press(self, x, y, button, modifiers):
         self.on_mouse_motion(x, y, 0, 0)
         if self.hover:
             self.play()
+        elif self.exit_hover:
+            self.window.close()
+            arcade.exit()
 
     def on_key_press(self, symbol, modifiers):
         if symbol in (arcade.key.ENTER, arcade.key.RETURN, arcade.key.SPACE):
@@ -347,7 +357,7 @@ class MenuView(arcade.View):
         w = SCREEN_HEIGHT * self.bg.width / self.bg.height      # cover the 16:9 area, centred
         arcade.draw_texture_rect(self.bg, arcade.rect.LBWH((SCREEN_WIDTH - w) / 2, 0, w, SCREEN_HEIGHT))
         self._draw_aura()
-        ui.draw_gradient(0, 0, SCREEN_WIDTH, 230, (0, 0, 0, 0), (0, 0, 0, 170))
+        ui.draw_gradient(0, 0, SCREEN_WIDTH, 360, (0, 0, 0, 0), (0, 0, 0, 170))
 
         b = self.btn
         pulse = 1.0 + (0.04 * math.sin(self.t * 5) if self.hover else 0.012 * math.sin(self.t * 2.5))
@@ -355,6 +365,10 @@ class MenuView(arcade.View):
         ui.draw_pill(b.x, b.y, b.width, b.height, top, bot, border=(255, 214, 110, 255),
                      glow=(255, 70, 40, 200 if self.hover else 110), scale=pulse, border_w=4)
         self.label.draw()
+        e = self.exit_btn
+        k = 1.06 if self.exit_hover else 1.0
+        arcade.draw_texture_rect(self.exit_hover_tex if self.exit_hover else self.exit_tex,
+                                 arcade.rect.XYWH(e.x, e.y, e.width * k, e.height * k))
         self.hint.draw()
         a =int(255 * max(0.0, 1.0 - self.t * 1.6))
         if a > 0:
@@ -376,6 +390,8 @@ class CutsceneView(arcade.View):
         self.shown = 0.0
         self.fade = 255.0
         self.leaving = False        # YES chosen: fade out into the game
+        self.talk = TalkBlips()     # character talk blips while a line types out
+        self.pause = 0.0
         self.choice = 0
         self.bar = arcade.load_texture(os.path.join(IMAGE_DIR, "text_bar.png"))
         bar_w = 1500
@@ -413,6 +429,8 @@ class CutsceneView(arcade.View):
         self.name_txt.text = speaker
         self.line = line
         self.shown = 0.0
+        self.pause = 0.0
+        self.talk.start()
         self.body_txt.text = ""
 
     @property
@@ -492,12 +510,16 @@ class CutsceneView(arcade.View):
         self.t += dt
         self.pop = max(0.0, self.pop - dt * 3.5)
         if self.typing:
-            self.shown = min(len(self.line), self.shown + self.CHARS_PER_SEC * dt)
-            self.body_txt.text = self.line[:int(self.shown)]
+            if self.pause > 0:                  # short beat after . , ! ?
+                self.pause -= dt
+            else:
+                self.shown = min(len(self.line), self.shown + self.CHARS_PER_SEC * dt)
+                self.body_txt.text = self.line[:int(self.shown)]
+                self.pause = self.talk.typed(SCRIPT[self.index][0], self.line, self.shown)
         if self.leaving:
             self.fade = min(255.0, self.fade + 400 * dt)
             if self.fade >= 255.0:
-                from outside_scene import OutsideScene
+                from part1.outside_scene import OutsideScene
                 self.window.show_view(OutsideScene())
         else:
             self.fade = max(0.0, self.fade - 300 * dt)

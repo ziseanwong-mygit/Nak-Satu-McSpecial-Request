@@ -1366,6 +1366,11 @@ S0_DECOYS = {
 S0_HYPE_ZONE = (1320, 430, 130, 210)          # click zone at the RIGHT end of the counter (cx, cy, w, h), y up
 S0_HYPE_HOST_X = 1290                         # Mr Beast pops up behind the counter's right end
 S0_HYPE_NEED, S0_HYPE_TIME, S0_HYPE_REWARD = 10, 25.0, 6   # burgers to eat, seconds, hype bonus for winning
+# Minecraft-style eating crumbs: small square bits that pop off the burger on every E press
+PARTICLES["mc_crumb"] = dict(colors=[(214, 160, 80), (240, 200, 120), (120, 70, 40), (90, 170, 60), (200, 50, 40)],
+                             size=(5, 9), speed=(180, 420), life=(0.35, 0.7), gravity=1500, drag=0.8,
+                             shape="confetti", grow=0.6, alpha=255, angle=(40, 140))
+
 # mukbang stage: bg_dining2 + fg_table (same table as S6 / the finale), Jayvee + Sean seated, Mr Beast beside them
 S0_MUK_CAST = (("jayvee", 560, 60, 0.67), ("sean", 940, 50, 0.67))   # (character, x, bottom y, scale) - legs hidden by the table
 S0_MUK_BEAST = (1560, 40, 0.97)               # mrbeast-removebg-preview.png: centre x, bottom y, scale (433x577 art)

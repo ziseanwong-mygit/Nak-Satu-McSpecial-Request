@@ -118,7 +118,7 @@ class FightOverView(arcade.View):
                     self.window.show_view(VsView(self.handicap))
                 else:
                     try:
-                        from cutscene import MenuView
+                        from part1.cutscene import MenuView
                         self.window.show_view(MenuView())
                     except Exception:
                         arcade.exit()

@@ -96,7 +96,7 @@ class EndingCutsceneView(arcade.View):
             if self.cap is not None and self.cap.isOpened():
                 self.cap.release()
             try:
-                from cutscene import MenuView
+                from part1.cutscene import MenuView
                 self.window.show_view(MenuView())
             except Exception:
                 arcade.exit()
