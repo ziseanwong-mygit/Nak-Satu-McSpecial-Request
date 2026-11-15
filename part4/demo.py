@@ -22,6 +22,7 @@ if sys.platform == "win32":
 import arcade
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE
+from .common import fit_size, center_window
 
 
 class DemoWindow(arcade.Window):
@@ -49,7 +50,10 @@ class DemoWindow(arcade.Window):
 def main():
     args = [a.lower() for a in sys.argv[1:]]
     fullscreen = "--window" not in args
-    window = DemoWindow(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE + " - Part 4", fullscreen=fullscreen)
+    size = (SCREEN_WIDTH, SCREEN_HEIGHT) if fullscreen else fit_size()
+    window = DemoWindow(size[0], size[1], SCREEN_TITLE + " - Part 4", fullscreen=fullscreen, resizable=True)
+    if not fullscreen:
+        center_window(window)
 
     which = args[0] if args and not args[0].startswith("--") else "dining"
     if which == "vs":

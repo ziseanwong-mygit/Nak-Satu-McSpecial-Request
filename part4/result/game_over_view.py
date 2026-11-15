@@ -14,7 +14,10 @@ from PIL import Image
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
-from ..common import make_camera, img, Sfx, Particles, ease_back, IMAGE_DIR, S4_DIR, SOUND_DIR
+from ..common import (
+    make_camera, img, Sfx, Particles, ease_back, IMAGE_DIR, S4_DIR, SOUND_DIR,
+    handle_window_key
+)
 from ..transition import VsView
 from .win_view import (
     draw_dining_table, draw_halo_front, draw_halo_back, draw_swirl_eye,
@@ -97,9 +100,9 @@ class FightOverView(arcade.View):
             self.target = hit
 
     def on_key_press(self, symbol, modifiers):
-        if symbol == arcade.key.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-        elif symbol in (arcade.key.R, arcade.key.ENTER, arcade.key.RETURN) and self.target is None:
+        if handle_window_key(self.window, symbol):
+            return
+        if symbol in (arcade.key.R, arcade.key.ENTER, arcade.key.RETURN) and self.target is None:
             self.target = "retry"
         elif symbol == arcade.key.M and self.target is None:
             self.target = "menu"

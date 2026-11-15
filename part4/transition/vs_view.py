@@ -21,7 +21,7 @@ from PIL import Image
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
-from ..common import make_camera, img, Sfx, Particles, ease_back, lerp, S4_DIR
+from ..common import make_camera, img, Sfx, Particles, ease_back, lerp, S4_DIR, handle_window_key
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 
@@ -243,11 +243,7 @@ class VsView(arcade.View):
         self.flash = 1.0
 
     def on_key_press(self, symbol, modifiers):
-        if symbol == arcade.key.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-            return
-        elif symbol == arcade.key.ESCAPE and self.window.fullscreen:
-            self.window.set_fullscreen(False)
+        if handle_window_key(self.window, symbol):
             return
 
         if self.leaving:

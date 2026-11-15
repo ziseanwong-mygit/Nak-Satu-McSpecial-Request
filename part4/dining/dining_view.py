@@ -16,7 +16,7 @@ from PIL import Image
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
-from ..common import make_camera, img, Sfx, DialogueBar, Particles, S4_DIR, lerp
+from ..common import make_camera, img, Sfx, DialogueBar, Particles, S4_DIR, lerp, handle_window_key
 from ..transition import VsView
 from .config import (
     W, H, SEAN_X, JAY_X, SEAT_Y, SIT_SCALE, TRAY_X, TRAY_D,
@@ -133,11 +133,7 @@ class DiningView(arcade.View):
         self._enter_step()
 
     def on_key_press(self, symbol: int, modifiers: int):
-        if symbol == arcade.key.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-            return
-        if symbol == arcade.key.ESCAPE and self.window.fullscreen:
-            self.window.set_fullscreen(False)
+        if handle_window_key(self.window, symbol):
             return
         if self.leaving:
             return

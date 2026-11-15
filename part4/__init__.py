@@ -8,7 +8,8 @@ from .fight import FightView
 from .result import WinView, FightOverView
 from .common import (
     make_camera, img, Sfx, Particles, ease_back, lerp,
-    DialogueBar, Img, S4_DIR, IMAGE_DIR, SOUND_DIR
+    DialogueBar, Img, S4_DIR, IMAGE_DIR, SOUND_DIR,
+    handle_window_key, leave_fullscreen, fit_size, center_window
 )
 
 __all__ = [
@@ -28,4 +29,8 @@ __all__ = [
     "S4_DIR",
     "IMAGE_DIR",
     "SOUND_DIR",
+    "handle_window_key",
+    "leave_fullscreen",
+    "fit_size",
+    "center_window",
 ]

@@ -11,10 +11,12 @@ Scene 4 shared helpers (dining + QTE, fight, results).
 import math
 import os
 import random
+import sys
 
 import arcade
 import numpy as np
 from PIL import Image
+import pyglet
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
@@ -35,6 +37,103 @@ def make_camera() -> arcade.Camera2D:
         projection=arcade.types.LRBT(-SCREEN_WIDTH / 2, SCREEN_WIDTH / 2, -SCREEN_HEIGHT / 2, SCREEN_HEIGHT / 2),
         position=(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2),
     )
+
+
+# --------------------------------------------------------------------------- window management
+WINDOW_PRESETS = [(960, 540), (1280, 720), (1600, 900), (1920, 1080)]
+
+
+def work_area():
+    """Free desktop area (x, y, w, h) in pixels, top-left origin: screen minus Windows taskbar."""
+    scr = pyglet.display.get_display().get_default_screen()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
+                return r.left, r.top, r.right - r.left, r.bottom - r.top
+        except Exception:
+            pass
+    return scr.x, scr.y, scr.width, scr.height
+
+
+def fit_size(fraction: float = 0.75) -> tuple:
+    """Largest standard 16:9 preset that fits comfortably on the desktop, title bar included."""
+    _, _, aw, ah = work_area()
+    avail_h = ah - 60
+    for pw, ph in reversed(WINDOW_PRESETS):
+        if pw <= aw * fraction and ph <= avail_h * fraction:
+            return pw, ph
+    for pw, ph in reversed(WINDOW_PRESETS):
+        if pw <= aw and ph <= avail_h:
+            return pw, ph
+    return 960, 540
+
+
+def center_window(window):
+    """Put the window in the middle of the free desktop area."""
+    try:
+        ax, ay, aw, ah = work_area()
+        w, h = window.get_size()
+        window.set_location(ax + max(0, (aw - w) // 2), ay + 40 + max(0, (ah - 60 - h) // 2))
+    except Exception:
+        pass
+
+
+def fit_view_camera(window):
+    """Keep the 16:9 game area centered with letterboxing when window size changes."""
+    fit_fn = getattr(window, "_fit_camera", None)
+    if callable(fit_fn):
+        fit_fn()
+    else:
+        view = getattr(window, "current_view", None)
+        cam = getattr(view, "camera", None)
+        if cam is not None and hasattr(cam, "match_window"):
+            cam.match_window(viewport=True, projection=False, scissor=True, aspect=SCREEN_WIDTH / SCREEN_HEIGHT)
+
+
+def leave_fullscreen(window):
+    """Exit fullscreen back to a centered windowed size (Esc / F11)."""
+    window.set_fullscreen(False)
+    try:
+        window.set_size(*fit_size())
+        center_window(window)
+    except Exception:
+        pass
+    fit_view_camera(window)
+
+
+def handle_window_key(window, symbol: int) -> bool:
+    """Standard window controls matching Part 3 / docs:
+    - F11: Full screen on / off
+    - Esc: Leave fullscreen
+    - F6: Window smaller preset (960x540, 1280x720, 1600x900, 1920x1080)
+    - F7: Window bigger preset
+    Returns True if handled.
+    """
+    if symbol == arcade.key.F11:
+        if window.fullscreen:
+            leave_fullscreen(window)
+        else:
+            window.set_fullscreen(True)
+        fit_view_camera(window)
+        return True
+    elif symbol == arcade.key.ESCAPE and window.fullscreen:
+        leave_fullscreen(window)
+        return True
+    elif symbol in (arcade.key.F6, arcade.key.F7):
+        sizes = WINDOW_PRESETS
+        w = window.get_size()[0]
+        i = min(range(len(sizes)), key=lambda k: abs(sizes[k][0] - w))
+        i = max(0, min(len(sizes) - 1, i + (1 if symbol == arcade.key.F7 else -1)))
+        if window.fullscreen:
+            window.set_fullscreen(False)
+        window.set_size(*sizes[i])
+        center_window(window)
+        fit_view_camera(window)
+        return True
+    return False
 
 
 def ease_back(t: float) -> float:

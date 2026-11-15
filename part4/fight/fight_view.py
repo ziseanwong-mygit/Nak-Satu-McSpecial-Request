@@ -16,7 +16,7 @@ import arcade
 from PIL import Image
 
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
-from ..common import make_camera, img, Sfx, Particles, S4_DIR
+from ..common import make_camera, img, Sfx, Particles, S4_DIR, handle_window_key
 from ..result import WinView, FightOverView
 from .config import (
     W, H, FIGHT_SECONDS, SEAN_MAX_HP, HANDICAP_HP, HIT_DAMAGE, METER_MAX,
@@ -159,11 +159,7 @@ class FightView(arcade.View):
                 self._punish_unsafe_super()
 
     def on_key_press(self, symbol: int, modifiers: int):
-        if symbol == arcade.key.F11:
-            self.window.set_fullscreen(not self.window.fullscreen)
-            return
-        if symbol == arcade.key.ESCAPE and self.window.fullscreen:
-            self.window.set_fullscreen(False)
+        if handle_window_key(self.window, symbol):
             return
 
         if self.lift_qte is not None:
