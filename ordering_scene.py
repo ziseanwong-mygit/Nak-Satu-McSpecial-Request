@@ -54,7 +54,7 @@ def counter_bottom_y(x):
 SOUNDS = {"click": "click.wav", "register": "cash_register.wav", "step": "footstep.wav",
           "alarm": "order_alarm.wav", "hiss": "order_hiss.wav", "beep": "order_beep.wav",
           "clink": "order_clink.wav", "grind": "machine_malfunction_sound.mp3",
-          "coin": "coin_drop_sound.mp3", "crowd": "crowd_background_noise.mp3"}
+          "coin": "coin_drop_sound.mp3", "crowd": "crowd_background_noise.mp3", "aura": "aura_farming.wav"}
 # Playback volume per sound, set from each file's measured loudness (loudest 0.5 s, dBFS) so it lands on a
 # chosen level: crowd as a quiet bed about 10 dB under everything; clicks and beeps soft; the alarm under the
 # grinding instead of drowning it; the coin and the steam hiss as the loudest moments.
@@ -68,7 +68,8 @@ VOLUME = {"crowd": 0.25,     # -20.4  ->  -32
           "alarm": 0.11,     #  -8.0  ->  -27, under the grinding
           "grind": 1.0,      # -23.3  ->  -23 (the recording builds up by itself)
           "coin": 1.0,       # -21.9  ->  -22
-          "hiss": 0.72}      # -15.1  ->  -18, the breakdown's climax
+          "hiss": 0.72,      # -15.1  ->  -18, the breakdown's climax
+          "aura": 1.0}       # -22 opening (as loud as the coin drop), swelling to -12 at its peak
 
 ORDER_NO = "067"
 
@@ -203,6 +204,8 @@ PARTICLES = {
                     colors=[(255, 236, 150), (255, 255, 255)]),
     "confetti": dict(speed=(300, 800), dir=90, spread=70, g=900, life=(1.6, 2.6), size=(8, 14),
                      colors=[ui.RED, ui.GOLD, (60, 170, 255), (70, 200, 110), (255, 255, 255)]),
+    "ki": dict(speed=(60, 160), dir=90, spread=15, g=-120, life=(0.6, 1.2), size=(3, 6),
+               colors=[(255, 220, 90), (255, 250, 200)]),
 }
 MAX_PARTICLES = 200
 GLITCH = [(255, 0, 80, 120), (0, 255, 200, 110), (255, 255, 255, 90), (80, 120, 255, 120)]
@@ -242,6 +245,7 @@ class OrderingScene(arcade.View):
         self.pose = {who: c[2] for who, c in CAST.items()}  # current pose of each character
         self.cast_x = {who: c[0] for who, c in CAST.items()}
         self.walk_frames = [arcade.load_texture(os.path.join(GEN_CHARACTERS, f"sean_walk_{f}.png")) for f in "ab"]
+        self.cheer = arcade.load_texture(os.path.join(GEN_CHARACTERS, "sean_cheer.png"))
         self.walking = False
 
         self.sounds, self.loops = {}, {}
@@ -587,9 +591,11 @@ class OrderingScene(arcade.View):
         self.caught = False
         self.first_bounce = None
         self.bounces = 0
-        self.alert_t = None
+        self.alert_t = self.aura_t = None
 
     def _update_coin(self, dt):
+        if self.once("aura"):
+            self.play("aura", loop=True)                    # aura music from the moment the coin slips
         slow = 0.3 if self.t_step < 0.6 else 1.0            # slow motion as it slips out of his hand
         c = self.coin
         if coin_step(c, dt * slow):
@@ -608,7 +614,7 @@ class OrderingScene(arcade.View):
 
     def _click_coin(self, wx, wy):
         if math.hypot(wx - self.coin["x"], wy - self.coin["y"]) <= 80:
-            self.caught = True
+            self.caught, self.aura_t = True, self.t     # Sean powers up as he grabs it
             self.emit("sparkle", self.coin["x"], self.coin["y"], 40)
             self.play("beep")
             self._end_coin()
@@ -621,6 +627,8 @@ class OrderingScene(arcade.View):
 
     def _update_stamp(self, dt):
         if self.t_step >= 0.25 and self.once("land"):
+            self.stop("aura")                               # ORDER 067: aura music and glow end
+            self.aura_t = None
             self.shake = 14.0
             self.emit("confetti", SCREEN_WIDTH / 2, 700, 120)
             self.play("register")
@@ -728,6 +736,9 @@ class OrderingScene(arcade.View):
             self.shown_total = target
         self.total_flash = max(0.0, self.total_flash - dt)
         self._update_particles(dt)
+        if self._aura():                                # ki rising off Sean
+            r = self._screen(self.cast_rect("Sean"))
+            self.emit("ki", random.uniform(r.left, r.right), r.bottom + 60, 2)
         update = getattr(self, "_update_" + self.kind, None)
         if update:
             update(dt)
@@ -762,7 +773,10 @@ class OrderingScene(arcade.View):
                                 r.width * z, r.height * z)
 
     def sean_frame(self):
-        """Sean's drawn walk frame while he walks or stands at the kiosk (turned towards it), else None."""
+        """Sean's drawn frame from his character set: cheering in his aura, walking, or turned to the kiosk;
+        else None (his usual poses)."""
+        if self._aura() and self.t - self.aura_t > 0.6:
+            return self.cheer                   # grabbed it (lunge), now powered up
         if self.walking:
             return self.walk_frames[self._walk_frame()]
         if self.at_kiosk and self.pose["Sean"] != "worried":
@@ -772,18 +786,31 @@ class OrderingScene(arcade.View):
     def _draw_character(self, who):
         dim = self.kind == "say" and who != self.speaker               # the speaker stands out in dialogue
         shade = arcade.types.Color(125, 125, 125, 255) if dim else arcade.color.WHITE
-        frame = self.sean_frame() if who == "Sean" else None
-        if frame:
+        tex = self.sean_frame() if who == "Sean" else None
+        if tex:
             s, x = WALK_SCALE, self.cast_x["Sean"]
             r = arcade.rect.LBWH(x - 296 * s, SEAN_FEET_Y - (946 - 922) * s, 592 * s, 946 * s)  # feet at (296, 922)
-            arcade.draw_texture_rect(frame, self._screen(r), color=shade)
-            return
-        r = self.cast_rect(who)
-        if self.pose[who] == "worried" and who == self.speaker:        # tremble, as scene 1 does
-            r = r.move(math.sin(self.t * 62) * 2.5, math.sin(self.t * 47) * 1.25)
-        arcade.draw_texture_rect(self._portrait(who), self._screen(r), color=shade)
+        else:
+            tex, r = self._portrait(who), self.cast_rect(who)
+            if self.pose[who] == "worried" and who == self.speaker:    # tremble, as scene 1 does
+                r = r.move(math.sin(self.t * 62) * 2.5, math.sin(self.t * 47) * 1.25)
+        arcade.draw_texture_rect(tex, self._screen(r), color=shade)
         if who == "Xue Xian" and self.pose[who] == "point":
             self._draw_anger(self._screen(r))
+        if who == "Sean" and self._aura():
+            self._draw_aura(tex, self._screen(r))
+
+    def _aura(self):
+        return self.aura_t is not None                  # from catching the coin until ORDER 067 lands
+
+    def _draw_aura(self, tex, r):
+        """Sean lit up: a pulsing golden glow around him, and his body glowing gold."""
+        k = 1 + 0.06 * math.sin(self.t * 10)
+        with self._additive():
+            for grow, a in ((1.6, 25), (1.3, 40), (1.05, 55)):
+                arcade.draw_ellipse_filled(r.x, r.y, r.width * grow * k, r.height * grow * k, (255, 200, 60, a))
+            arcade.draw_texture_rect(tex, r, color=arcade.types.Color(255, 220, 120),
+                                     alpha=int(70 + 50 * math.sin(self.t * 10)))
 
     def _draw_anger(self, r):
         """Pulsing red anger mark (four bent strokes) by Xue Xian's head."""
@@ -802,7 +829,7 @@ class OrderingScene(arcade.View):
                                         (*q["color"], int(255 * (1 - f * f))), tilt_angle=q["spin"] + q["age"] * 360)
         with self._additive():                                           # sparks and sparkles glow
             for q in self.parts:
-                if q["kind"] in ("spark", "sparkle"):
+                if q["kind"] in ("spark", "sparkle", "ki"):
                     a = int(255 * (1 - q["age"] / q["life"]))
                     if q["kind"] == "spark":
                         arcade.draw_line(q["x"], q["y"], q["x"] - q["vx"] * 0.03, q["y"] - q["vy"] * 0.03,

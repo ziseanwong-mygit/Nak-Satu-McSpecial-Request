@@ -430,6 +430,59 @@ def test_kiosk_pay_needs_the_card_tapped():
     assert s.kind == "zoom"                                        # then, once, on to the next step
 
 
+def test_catching_the_coin_lights_sean_up():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
+    assert s.aura_t is None
+    s.click(s.coin["x"], s.coin["y"]); frame(s, 20)
+    assert s.aura_t is not None and any(p["kind"] == "ki" for p in s.parts)    # aura on, ki rising off him
+
+
+def test_aura_music_is_loud_enough_to_hear():
+    """Its opening (what plays during the coin drop) must be about as loud as the coin drop itself (-22 dB):
+    at volume 0.41 it was -30 dB, under the talk beeps, and inaudible."""
+    import wave
+    import numpy as np
+    with wave.open("assets/sounds/aura_farming.wav") as w:
+        sr, ch = w.getframerate(), w.getnchannels()
+        a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float).reshape(-1, ch).mean(axis=1)
+    opening = a[:4 * sr] / 32768 * VOLUME["aura"]
+    assert 20 * np.log10(np.sqrt(np.mean(opening ** 2))) > -24
+
+
+def test_sean_glows_and_cheers_until_the_stamp():
+    s = fresh()
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    to_kind(s, "coin")
+    s.click(s.coin["x"], s.coin["y"]); frame(s, 12)
+    assert s._aura() and s.sean_frame() is None                     # 0.2 s: still the lunge, grabbing it
+    frame(s, 48)
+    assert s.sean_frame() is s.cheer                                # then he cheers while glowing
+    frame(s, 300)                                                    # 6 s of reading: still glowing
+    assert s._aura() and s.kind == "say"
+    to_kind(s, "stamp"); frame(s, 20)
+    assert not s._aura() and s.sean_frame() is None                 # glow and cheer end with ORDER 067
+
+
+def test_aura_music_starts_with_the_coin_drop_and_stops_at_the_stamp():
+    s = fresh()
+    calls = []
+    real_play, real_stop = s.play, s.stop
+    s.play = lambda key, *a, **kw: (calls.append(("play", key, kw.get("loop", False))), real_play(key, *a, **kw))
+    s.stop = lambda key: (calls.append(("stop", key)), real_stop(key))
+    to_malfunction(s); to_kind(s, "choice")
+    s.click(s.choices[1].x, s.choices[1].y); frame(s)
+    assert ("play", "aura", True) not in calls
+    to_kind(s, "coin")
+    assert ("play", "aura", True) in calls                         # starts as the coin slips
+    s.click(s.coin["x"], s.coin["y"]); frame(s)
+    to_kind(s, "stamp"); frame(s, 20)
+    assert ("stop", "aura") in calls                                # stops when ORDER 067 lands
+
+
 def test_coin_clang_draws_attention():
     s = fresh()
     to_malfunction(s); to_kind(s, "choice")
