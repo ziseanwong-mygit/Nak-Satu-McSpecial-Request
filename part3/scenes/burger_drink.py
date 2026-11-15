@@ -75,27 +75,35 @@ class DrinkPour:
         tip a bottle with your wrist: the mouth stays near the mouse, so aiming feels direct."""
         return self.bx, C.S6_DRINK_HOLD_Y + (1 - self.enter.v) * 500
 
-    def bottle_c(self):
-        """Bottle centre: the pivot minus the rotated pivot offset."""
+    def bottle_c(self, tilt=None):
+        """Bottle centre: the pivot minus the rotated pivot offset (at the current tilt unless given)."""
+        tilt = self.tilt if tilt is None else tilt
         px, py = self.pivot()
-        ox, oy = rot(0, self.bh * C.S6_DRINK_PIVOT, 0, 0, self.tilt)
+        ox, oy = rot(0, self.bh * C.S6_DRINK_PIVOT, 0, 0, tilt)
         return px - ox, py - oy
 
-    def bottle_mouth(self):
+    def bottle_mouth(self, tilt=None):
         """The open neck of the bottle, rotated with the tilt (left = positive)."""
-        bx, by = self.bottle_c()
-        return rot(0, self.bh / 2, bx, by, self.tilt)
+        tilt = self.tilt if tilt is None else tilt
+        bx, by = self.bottle_c(tilt)
+        return rot(0, self.bh / 2, bx, by, tilt)
 
-    def _launch(self):
+    def _flow_at(self, tilt):
+        return clamp((tilt - C.S6_DRINK_FLOW_FROM) / (C.S6_DRINK_TILT_MAX - C.S6_DRINK_FLOW_FROM))
+
+    def _launch(self, tilt=None, flow=None):
         """Stream start velocity: along the neck, faster when tipped further."""
-        a = math.radians(self.tilt)
-        v = C.S6_DRINK_STREAM_V * (0.35 + 0.65 * self.flow)
+        tilt = self.tilt if tilt is None else tilt
+        flow = self.flow if flow is None else flow
+        a = math.radians(tilt)
+        v = C.S6_DRINK_STREAM_V * (0.35 + 0.65 * flow)
         return -math.sin(a) * v, math.cos(a) * v
 
-    def landing(self):
+    def landing(self, tilt=None):
         """Where the stream reaches the cup's rim height (solve y(t) = rim for t > 0). Returns x, t."""
-        mx, my = self.bottle_mouth()
-        vx, vy = self._launch()
+        tilt = self.tilt if tilt is None else tilt
+        mx, my = self.bottle_mouth(tilt)
+        vx, vy = self._launch(tilt, self._flow_at(tilt))
         _, rim, _ = self.mouth()
         g = C.S6_DRINK_GRAVITY
         dy = my - rim                                   # we need my + vy t - g t^2/2 = rim
@@ -238,8 +246,67 @@ class DrinkPour:
 
     def draw(self):
         self._draw_cup()
+        self._draw_guide()
         self._draw_stream()
         self._draw_bottle()
+
+    # ---------------------------------------------------------------- aiming guide
+    def guide_tilt(self):
+        """Which tilt the guide previews: the current one while Coke flows, otherwise the tilt where the
+        Coke WILL start to come out (so you can line it up before you tip)."""
+        return self.tilt if self.flow > 0 else C.S6_DRINK_FLOW_FROM + 1.0
+
+    def predict(self, tilt):
+        """Points of the stream's path for a tilt (same projectile maths as the real stream), down to the
+        cup rim height; plus the landing x and whether it would go into the cup."""
+        mx, my = self.bottle_mouth(tilt)
+        vx, vy = self._launch(tilt, self._flow_at(tilt))
+        g = C.S6_DRINK_GRAVITY
+        _, rim, half = self.mouth()
+        pts, t = [], 0.0
+        while t < 2.0:
+            y = my + vy * t - g * t * t / 2
+            if y < rim:
+                break
+            pts.append((mx + vx * t, y))
+            t += C.S6_DRINK_GUIDE_STEP
+        x, _ = self.landing(tilt)
+        pts.append((x, rim))
+        return pts, x, abs(x - self.mouth()[0]) < half * C.S6_DRINK_MOUTH_SLACK
+
+    def _draw_guide(self):
+        """Dotted curve = where the Coke will go. Faint second curve = full tilt (it shoots further out).
+        The landing marker is a green ring over the cup, or a red cross when it would spill."""
+        if self.state != "pour" or self.total >= C.S6_DRINK_OK[0] + 0.02:
+            return
+        pulse = 0.75 + 0.25 * math.sin(self.s.time * 6)
+        far, _, _ = self.predict(C.S6_DRINK_TILT_MAX)
+        self._dots(far, (255, 255, 255, int(70 * pulse)), 3, phase=0.0)
+        pts, x, ok = self.predict(self.guide_tilt())
+        col = C.S6_DRINK_GUIDE_OK if ok else C.S6_DRINK_GUIDE_BAD
+        self._dots(pts, (*col, int(230 * pulse)), 5, phase=self.s.time * 3)
+        _, rim, half = self.mouth()
+        if ok:
+            arcade.draw_ellipse_outline(x, rim, 34, 14, (20, 16, 24), 7)
+            arcade.draw_ellipse_outline(x, rim, 34, 14, col, 4)
+        else:
+            for dx in (-1, 1):
+                arcade.draw_line(x - 14, rim - 14 * dx, x + 14, rim + 14 * dx, (20, 16, 24), 8)
+                arcade.draw_line(x - 14, rim - 14 * dx, x + 14, rim + 14 * dx, col, 4)
+
+    @staticmethod
+    def _dots(pts, color, r, phase=0.0):
+        """Evenly spaced dots along a polyline; `phase` slides them along so the guide 'flows'."""
+        gap = C.S6_DRINK_GUIDE_GAP
+        d = -(phase * gap) % gap
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            seg = math.hypot(bx - ax, by - ay)
+            while d <= seg:
+                u = d / seg if seg else 0
+                arcade.draw_circle_filled(ax + (bx - ax) * u, ay + (by - ay) * u, r + 2, (20, 16, 24, color[3]))
+                arcade.draw_circle_filled(ax + (bx - ax) * u, ay + (by - ay) * u, r, color)
+                d += gap
+            d -= seg
 
     def _P(self, lx, ly):
         sq = self.pop.value * 0.01

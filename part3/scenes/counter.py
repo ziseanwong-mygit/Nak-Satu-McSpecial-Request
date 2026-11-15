@@ -19,6 +19,7 @@ from ..core.tween import Spring, clamp
 from ..core.assets import get_assets
 from .kitchen_stations import tex
 from .kitchen import Actor, script
+from ..core.animator import Animator
 
 
 class CastActor(Actor):
@@ -28,6 +29,10 @@ class CastActor(Actor):
         his polo is asymmetric (blue left / white / red right).
     The drawing maths is the same as Actor.draw (breathing, talk pulse, walking bob, lean)."""
     mirror = False
+    width_k = 1.0       # < 1 squeezes the drawing sideways (a customer turning round, Sean's spin in S2)
+    tilt = 0.0          # extra lean in degrees (Sean's dizzy wobble in S2)
+    soft_bob = 0.0      # > 0: px (at ANIM_STRIDE_REF_SCALE) of smooth up-down bob per step INSTEAD of the hard contact dip
+    soft_bob_phase = 0.25   # where in a step the body is lowest (0 = a foot lands): middle of the contact frame
 
     def _texture(self, pose):
         asset_id = f"{self.name}_{pose}" if get_assets().has(f"{self.name}_{pose}") else f"{self.name}_idle"
@@ -39,6 +44,17 @@ class CastActor(Actor):
 
     def _pose_scale(self, asset_id):
         return C.S12_POSE_SCALE.get(asset_id, 1.0)
+
+    def _body_params(self):
+        breathe, sq, bob, ang = super()._body_params()
+        a = self.anim
+        if self.soft_bob and a and a.frames_used:
+            if a.contact:
+                bob += C.ANIM_CONTACT_DROP               # drop the hard dip on contact frames ...
+            step = (a.stride * 2.0) % 1.0               # ... for a smooth bob that follows the step
+            amp = self.soft_bob * self.scale / C.ANIM_STRIDE_REF_SCALE
+            bob -= amp * 0.5 * math.cos((step - self.soft_bob_phase) * math.tau)     # +-amp/2 around the standing height
+        return breathe, sq, bob, ang
 
     def _layer_tex(self, asset_id, mirror):
         # the actor-wide `mirror` flag flips the standing poses; walk frames are flipped by the Animator,
@@ -52,7 +68,10 @@ class CastActor(Actor):
         if not self.visible:
             return
         if self.anim:                                    # revamp: Actor._draw_anim (+ the two hooks above)
-            self._draw_anim()
+            if self.width_k != 1.0 or self.tilt:
+                self._draw_anim_w()                      # spin / turn / wobble
+            else:
+                self._draw_anim()
             return
         pose = self.pose
         if self.talking and pose == "idle" and math.sin(self.t * 8.5) > 0.1:
@@ -68,6 +87,25 @@ class CastActor(Actor):
         cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
         arcade.draw_texture_rect(t, arcade.XYWH(self.x, cy, w, h), alpha=self.alpha, angle=ang)
 
+    def _draw_anim_w(self):
+        """Actor._draw_anim with two extras: width_k (the picture narrows to a sliver and opens again, so a
+        turn reads as a spin) and tilt (extra lean). Same placement maths as Actor._draw_anim otherwise."""
+        tw = max(0.1, self.width_k)
+        layers = self.anim.layers(self.pose)
+        breathe, sq, bob, ang = self._body_params()
+        ang += self.tilt
+        for aid, mirror, k in layers:
+            t = self._layer_tex(aid, mirror)
+            s = self.scale * self._pose_scale(aid)
+            fs = s * C.ANIM_FRAME_SCALE.get(aid, 1.0)
+            w, h = t.width * fs * (1 - sq) / breathe * tw, t.height * fs * (1 + sq) * breathe
+            cy = self.feet_y - C.S3_ACTOR_FEET_PAD * self.scale + h / 2 + bob
+            flipped = self._is_flipped(aid, mirror)
+            cx = self.x + C.ANIM_FRAME_DX.get(aid, 0) * s * (-1 if flipped else 1) * tw
+            alpha = int(clamp(self.alpha * k, 0, 255))
+            if alpha > 0:
+                arcade.draw_texture_rect(t, arcade.XYWH(cx, cy, w, h), alpha=alpha, angle=ang)
+
 
 _MIRRORED: dict = {}
 
@@ -77,27 +115,116 @@ def counter_bg():
     return C.S12_BG_V2 if get_assets().has(C.S12_BG_V2) else C.S12_BG
 
 
+class _NpcAnimator(Animator):
+    """The Animator for customers, fed by the walk itself instead of by x changes (smooth walk, Sean 15 Nov):
+      - walking = "on the move along the path", so the walk never flickers to the standing pose and back
+        (the old x-speed test sat right at its threshold on the diagonal walk to the counter)
+      - the cycle advances by the full 2-D distance walked, so the steps keep up on the diagonal leg too"""
+    moving = False
+    dist = 0.0                         # px walked this frame (set by CounterScene._customer_step)
+    heading_x = -1.0                   # sign = which way they walk (art faces left)
+
+    def update(self, dt, dx, talking):
+        self.started = self.stopped = self.stepped = False
+        if dt <= 0:
+            return
+        was = self.walking
+        self.walking = self.moving
+        self.started, self.stopped = self.walking and not was, was and not self.walking
+        sign = 1 if self.heading_x > 0 else -1
+        self.speed = sign * self.dist / dt
+        self.dir = sign if self.walking else 0
+        if self.walking:
+            before = int(self.stride * 2)
+            self.stride += self.dist / self._stride_px()
+            self.stepped = self.started or int(self.stride * 2) != before
+        self.dist = 0.0
+        self.talk_t = self.talk_t + dt if talking else 0.0
+        self.talking = talking
+        if talking:
+            self.talked = True
+        self._update_blink(dt)
+        self.fade = min(1.0, self.fade + dt / C.ANIM_XFADE_S)
+
+
+def _align_walk_frames(name):
+    """ChatGPT drew each walk frame with the body at a slightly different x (up to ~50 px apart), so the body
+    jumped back and forth as the frames changed. Measure where the upper body sits in every frame and shift
+    each one onto the idle pose (ANIM_FRAME_DX). Measured from the art, so re-generated frames line up too."""
+    if not getattr(C, "S1_NPC_ALIGN_FRAMES", False):
+        return
+    have = get_assets().has
+
+    def body_x(aid):
+        try:
+            img = tex(aid).image.convert("RGBA")
+        except Exception:
+            return None
+        a = img.getchannel("A")
+        w, h = img.size
+        a = a.crop((0, 0, w, int(h * C.S1_NPC_ALIGN_ROWS)))          # head + torso (legs swing, arms vary)
+        hist = [0] * w
+        px = a.load()
+        for y in range(0, a.size[1], 3):
+            for x in range(0, w, 2):
+                if px[x, y] > 40:
+                    hist[x] += 1
+        tot = sum(hist)
+        return sum(i * v for i, v in enumerate(hist)) / tot if tot else None
+
+    ref = body_x(f"{name}_idle") if have(f"{name}_idle") else None
+    if ref is None:
+        return
+    for f in C.S1_NPC_WALK_ORDER:
+        aid = f"{name}_{f}"
+        if have(aid) and aid not in C.ANIM_FRAME_DX:
+            bx = body_x(aid)
+            if bx is not None:
+                C.ANIM_FRAME_DX[aid] = round(ref - bx)
+
+
 class Customer(CastActor):
     """A background customer (S1): door -> along the far floor -> forward to a counter spot -> stands a while ->
     the same way back out -> waits off screen. Faces the counter (left) on the way in; turns round (mirror) to leave.
-    With the Animator on, walk frames are picked by distance and mirrored for walking right."""
+    With the Animator on, walk frames are picked by distance and mirrored for walking right.
+    Smooth walk (Sean, 15 Nov): frames lined up on the body, a soft up-down bob instead of a hard dip, ease in/out,
+    rounded corners, a steady lean, and a quick spin when they turn round at the counter (CastActor.width_k)."""
 
     def __init__(self, name, first_wait):
         x, y = C.S1_NPC_DOOR
         super().__init__(name, x, y, customer_scale(y))
         if self.anim:
+            self.anim = _NpcAnimator(name, self.scale)
             self.anim.facing = C.S1_NPC_ART_FACING
         # walk clip order + stride for this customer (frames that don't exist yet are skipped by the Animator)
         C.ANIM_CLIPS.setdefault(f"{name}_walk", [f"{name}_{f}" for f in C.S1_NPC_WALK_ORDER])
         C.ANIM_STRIDE_PX.setdefault(name, C.S1_NPC_STRIDE_PX)
+        _align_walk_frames(name)
         self.path, self.speed = [], 0.0
+        self.heading = None              # smoothed unit direction of travel (rounds the corners)
+        self.walk_t = 0.0                # seconds into the current walk (ease in)
+        self.turn = 1.0                  # 0..1 turn-round spin at the counter (1 = not turning)
+        self.soft_bob = C.S1_NPC_BOB     # smooth bob instead of the hard contact dip (CastActor._body_params)
         self.state, self.wait, self.spot = "away", first_wait, None
         self.visible = False
+
+    def update(self, dt):
+        if self.turn < 1.0:
+            self.turn = min(1.0, self.turn + dt / C.S1_NPC_TURN_S)
+            if self.turn >= 0.5:
+                self.mirror = True       # facing flips at the thinnest moment of the spin
+        self.width_k = abs(math.cos(math.pi * self.turn)) if self.turn < 1.0 else 1.0
+        super().update(dt)
+        moving = bool(self.anim and self.anim.walking)
+        sign = 1 if (self.heading and self.heading[0] > 0) else -1
+        k = min(1.0, dt * 6.0)          # steady lean + walk amount (no wobble from the step surge)
+        self.lean += ((sign * C.S1_NPC_LEAN if moving else 0.0) - self.lean) * k
+        self.walk += ((1.0 if moving else 0.0) - self.walk) * k
 
     def _step_weight(self):
         """Background people: only the footfall squash. No dust, no step sound (the crowd bed covers them)."""
         if self.anim.stepped:
-            self.squash.kick(-C.ANIM_STEP_SQUASH * 0.6)
+            self.squash.kick(-C.ANIM_STEP_SQUASH * 0.4)
 
 
 def customer_scale(feet_y):
@@ -117,6 +244,7 @@ class CounterScene(Scene):
         self.floaters: list[dict] = []
         sc, fy = C.S12_CAST_SCALE, C.S12_FEET_Y
         self.sean = CastActor("sean", C.S12_SEAN_X, fy, sc)
+        self.sean.soft_bob, self.sean.soft_bob_phase = C.S12_SEAN_SOFT_BOB, C.S12_SEAN_SOFT_BOB_PHASE
         jx, jy, js = C.S12_JOSHUA
         self.joshua = CastActor("joshua", jx, jy, js)
         self.joshua_sip = Spring(0.0, 0.0, 200, 9)
@@ -163,6 +291,8 @@ class CounterScene(Scene):
         self.npc_gap -= dt
         moving = any(c.state in ("in", "out") for c in self.customers)
         for c in self.customers:
+            if c.anim:
+                c.anim.moving = False                        # set again by _customer_step while they walk
             if c.state in ("in", "out"):
                 self._customer_step(c, dt)
             c.scale = customer_scale(c.feet_y)
@@ -201,33 +331,67 @@ class CounterScene(Scene):
                 self.tweens.to(c, "alpha", 255, C.S1_NPC_FADE_S, "linear")
             path = [C.S1_NPC_TURN, (sx + random.uniform(-12, 12), sy)]
         else:
-            c.mirror = True                                  # turn round, then walk out the way they came
+            c.turn = 0.0                                     # spin round (mirror flips half way), then walk out
             path = [C.S1_NPC_TURN, self._npc_door()]
         self._customer_leg(c, path)
 
     def _customer_leg(self, c, path):
         c.path, c.speed = list(path), random.uniform(*C.S1_NPC_SPEED)
+        c.heading, c.walk_t = None, 0.0
 
     def _customer_step(self, c, dt):
-        """Walk along the path. The speed swings within each step (slow while the foot is planted, quick while
-        the legs pass), the way a real walk moves the body, so the feet don't look like they slide."""
+        """Walk along the path, smoothly (Sean, 15 Nov):
+          - ease in over S1_NPC_ACCEL_S and slow down over the last S1_NPC_DECEL_PX (no instant start / stop)
+          - a gentle speed surge within each step (S1_NPC_STEP_EASE) so the planted foot doesn't slide
+          - the heading turns gradually, so the corner at S1_NPC_TURN is a curve, not a sharp zig-zag
+        The walk cycle follows the distance walked, so slowing down slows the legs too (no sliding)."""
         if not c.path:
             self._customer_arrived(c)
             return
+        if c.turn < 0.5:                                     # still spinning round at the counter
+            return
+        c.walk_t += dt
         tx, ty = c.path[0]
-        ease = 1.0
-        if c.anim and c.anim.walking:
-            step = (c.anim.stride * 2.0) % 1.0               # 0 = a foot just landed, 0.5 = legs passing
-            ease = 1.0 - C.S1_NPC_STEP_EASE * math.cos(step * math.tau)
-        move = c.speed * ease * dt
         dx, dy = tx - c.x, ty - c.feet_y
         dist = math.hypot(dx, dy)
-        if dist <= move:
+        remaining, px, py = dist, tx, ty
+        for nx, ny in c.path[1:]:
+            remaining += math.hypot(nx - px, ny - py)
+            px, py = nx, ny
+        ease_in = min(1.0, 0.3 + 0.7 * c.walk_t / C.S1_NPC_ACCEL_S)
+        ease_out = clamp(remaining / C.S1_NPC_DECEL_PX, 0.3, 1.0)
+        surge = 1.0
+        if c.anim and c.anim.walking:
+            step = (c.anim.stride * 2.0) % 1.0               # 0 = a foot just landed, 0.5 = legs passing
+            surge = 1.0 - C.S1_NPC_STEP_EASE * math.cos(step * math.tau)
+        move = c.speed * min(ease_in, ease_out) * surge * dt
+        final = len(c.path) == 1
+        if dist > 1e-6:
+            want = (dx / dist, dy / dist)
+            if c.heading is None or (final and dist < C.S1_NPC_CORNER_PX):
+                h = want                                     # first step / last metres: straight at the target
+            else:
+                k = min(1.0, dt * C.S1_NPC_STEER)
+                hx, hy = c.heading[0] + (want[0] - c.heading[0]) * k, c.heading[1] + (want[1] - c.heading[1]) * k
+                n = math.hypot(hx, hy) or 1.0
+                h = (hx / n, hy / n)
+            c.heading = h
+        h = c.heading or (-1.0, 0.0)
+        if final and dist <= move:
             c.x, c.feet_y = tx, ty
             c.path.pop(0)
+            moved = dist
         else:
-            c.x += dx / dist * move
-            c.feet_y += dy / dist * move
+            if not final and dist < C.S1_NPC_CORNER_PX:     # cut the corner: head for the next point already
+                c.path.pop(0)
+            c.x += h[0] * move
+            c.feet_y += h[1] * move
+            moved = move
+        if c.anim:
+            c.anim.moving = True
+            c.anim.dist += moved
+            if abs(h[0]) > 0.05:
+                c.anim.heading_x = h[0]
 
     @staticmethod
     def _npc_from_right():

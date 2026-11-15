@@ -3,6 +3,7 @@
 Beats (docs/03 + docs/04 + docs/12, text verbatim from dialogue.json):
   kitchen bell DING -> the receipt printer spits an absurdly long order slip that unrolls down the
   counter and across the floor -> Xue Xian sprints in panicking (squash on landing, sweat drops)
+  -> as she rushes past, the gust spins Sean round 360 deg and leaves him dizzy (stars circle his head)
   -> N2a narration + B3 -> Sean ponders: thought bubble "..." (B3t, 1.5 s)
   -> thought choices: Run for it / Pretend not to hear / Help out (each a short comic beat, all paths
      end the same way, docs/12) -> N2b narration + B4 "Urm... sure I can do that."
@@ -43,6 +44,8 @@ class RecruitmentScene(CounterScene):
         self.thought = None             # ThoughtChoice while Sean is choosing
         self.zoom_t = -1.0              # receipt close-up: seconds since the bell (-1 = not shown)
         self.receipt_items = self.text_of("s2.receipt_items")
+        self.spin_t = -1.0              # Sean's 360 spin: seconds since it started (-1 = not yet)
+        self.dizzy_t = -1.0             # then dizzy: seconds since the spin ended (-1 = not dizzy)
         self.tweens.after(C.S2_BELL_AT, self._bell)
         self.tweens.after(C.S2_RUN_IN_DELAY, self._run_in)
 
@@ -139,12 +142,70 @@ class RecruitmentScene(CounterScene):
         self.tweens.after(0.9, self._calm_down)
         self.tweens.after(0.5, lambda: self.say_key("s2.intro", on_done=self._ponder))
 
+    # ================================================================ the gust spins Sean round (Sean, 15 Nov)
+    def _start_spin(self):
+        self.spin_t = 0.0
+        self.audio.sfx("whoosh_flick", 0.7)
+        self.sean.squash.kick(-4)
+
+    def _update_spin(self, dt):
+        """Spin: the picture narrows and opens again (width = |cos|) for S2_SPIN_TURNS full turns, the back view
+        (sean_back, if drawn) showing while he faces away. Then dizzy: sean_dizzy pose (if drawn), a fading wobble
+        and stars circling his head, until S2_DIZZY_S has passed or he starts to ponder."""
+        sean = self.sean
+        if self.spin_t < 0 and self.dizzy_t < 0:
+            if self.xue.x <= sean.x + C.S2_SPIN_TRIGGER_DX and self.state == "intro" and not getattr(self, "spun", False):
+                self.spun = True
+                self._start_spin()
+            return
+        if self.spin_t >= 0:
+            self.spin_t += dt
+            k = min(1.0, self.spin_t / C.S2_SPIN_S)
+            ang = out_cubic(k) * C.S2_SPIN_TURNS * math.tau
+            sean.width_k = abs(math.cos(ang))
+            sean.pose = "back" if math.cos(ang) < 0 else "idle"
+            if k >= 1.0:
+                self.spin_t, self.dizzy_t = -1.0, 0.0
+                sean.width_k, sean.pose = 1.0, "dizzy"
+                self.audio.sfx(C.S2_DIZZY_SFX, 0.6)
+            return
+        self.dizzy_t += dt
+        fade = max(0.0, 1.0 - self.dizzy_t / C.S2_DIZZY_S)
+        sean.tilt = math.sin(self.dizzy_t * C.S2_DIZZY_HZ * math.tau) * C.S2_DIZZY_DEG * fade
+        if self.dizzy_t >= C.S2_DIZZY_S:
+            self._end_dizzy()
+
+    def _end_dizzy(self):
+        if self.spin_t >= 0 or self.dizzy_t >= 0:
+            self.spin_t = self.dizzy_t = -1.0
+            self.sean.width_k, self.sean.tilt = 1.0, 0.0
+            if self.sean.pose in ("dizzy", "back"):
+                self.sean.pose = "idle"
+            self.sean.squash.kick(3)            # shakes it off
+
+    def _draw_dizzy_stars(self):
+        if self.dizzy_t < 0:
+            return
+        hx, hy = self.sean.head
+        fade = min(1.0, (C.S2_DIZZY_S - self.dizzy_t) / 0.4, self.dizzy_t / 0.15)
+        n, r = C.S2_DIZZY_STARS, C.S2_DIZZY_ORBIT
+        for i in range(n):
+            a = self.dizzy_t * 5.0 + i * math.tau / n
+            x, y = hx + math.cos(a) * r, hy + 20 + math.sin(a) * r * 0.3
+            size = C.S2_DIZZY_STAR_PX * (0.8 + 0.25 * math.sin(a))   # nearer = bigger
+            pts = [(x + math.cos(math.pi / 2 + j * math.pi / 5) * (size if j % 2 == 0 else size * 0.45),
+                    y + math.sin(math.pi / 2 + j * math.pi / 5) * (size if j % 2 == 0 else size * 0.45)) for j in range(10)]
+            al = int(255 * max(0.0, fade))
+            arcade.draw_polygon_filled(pts, (*C.GOLD[:3], al))
+            arcade.draw_polygon_outline(pts, (20, 16, 24, al), 2)
+
     def _calm_down(self):
         self.xue.pose = "idle"          # idle <-> talk while speaking
         self.sweat.on = False
 
     # ================================================================ Sean ponders + thought choices
     def _ponder(self):
+        self._end_dizzy()
         self.state, self.state_t = "ponder", 0.0
         self.music(C.S2_MUSIC["ponder"])
         self.sean.pose = "think"
@@ -185,6 +246,7 @@ class RecruitmentScene(CounterScene):
         self.sean.squash.kick(-6)
         self.audio.sfx("sprite_slipping_sound", 0.9)
         self.audio.sfx("bonk", 0.9)
+        self.audio.meme("trip")
         self.hit_stop(0.08)
         self.rig.shake(0.6)
         self.floater(self.text_of("s2.bonk"), self.sean.x - 260, 560, C.RED, 64)
@@ -262,8 +324,12 @@ class RecruitmentScene(CounterScene):
         self._update_receipt(dt)
         if self.zoom_t >= 0:
             self.zoom_t += dt
+            if not getattr(self, "_boomed", False) and self.zoom_t > self._zoom_len():
+                self._boomed = True
+                self.audio.meme("receipt")          # the "87 ITEMS" total stamps on
         if self.thought:
             self.thought.update(dt)
+        self._update_spin(dt)
         if self.walk_anim:                               # kill-switch path only (ANIM_ON = False): time-based toggle
             self.sean.pose = "walk_a" if int(self.time * 8) % 2 == 0 else "walk_b"
         if self.sweat.on:
@@ -277,6 +343,7 @@ class RecruitmentScene(CounterScene):
         self._draw_receipt()
         self.xue.draw()
         self.sean.draw()
+        self._draw_dizzy_stars()
         self.draw_floaters()
 
     # ================================================================ receipt close-up (screen space)

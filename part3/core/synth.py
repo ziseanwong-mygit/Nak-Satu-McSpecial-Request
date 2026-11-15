@@ -22,22 +22,21 @@ def _env(n, attack=0.005, release=0.02):
     return e
 
 
-def _wave(kind, freq):
-    ph = 2 * np.pi * freq
-    if kind == "sq":
-        return np.sign(np.sin(ph)) * 0.6 + np.sin(ph) * 0.2
-    if kind == "tri":
-        return 2 / np.pi * np.arcsin(np.sin(ph))
-    return np.sin(ph)
-
 
 def blip(pitch, kind="sq", length=C.BLIP_LEN):
     """One 'Animal Crossing' style babble syllable: short pitched chirp with a tiny glide."""
     t = _t(length)
     f = pitch * (1 + 0.12 * (1 - t / length))
     phase = 2 * np.pi * np.cumsum(f) / SR
-    base = {"sq": np.sign(np.sin(phase)) * 0.55 + np.sin(phase) * 0.25,
-            "tri": 2 / np.pi * np.arcsin(np.sin(phase))}.get(kind, np.sin(phase))
+    if kind == "saw":       # bright, buzzy "quack" with a wobble: cuts through laptop speakers (Jayvee, 15 Nov)
+        ph = phase * (1 + 0.015 * np.sin(2 * np.pi * 28 * t))
+        base = (2 * ((ph / (2 * np.pi)) % 1.0) - 1) * 0.6 + np.sign(np.sin(2 * ph)) * 0.2
+    elif kind == "fm":      # woody "bonk": a carrier bent by a decaying modulator, rich in mid harmonics (Joshua, 15 Nov)
+        idx = 3.2 * np.exp(-t / (length * 0.45))
+        base = np.sin(phase + idx * np.sin(2 * phase)) * 0.9
+    else:
+        base = {"sq": np.sign(np.sin(phase)) * 0.55 + np.sin(phase) * 0.25,
+                "tri": 2 / np.pi * np.arcsin(np.sin(phase))}.get(kind, np.sin(phase))
     return base * _env(len(t), 0.004, 0.025) * 0.8
 
 

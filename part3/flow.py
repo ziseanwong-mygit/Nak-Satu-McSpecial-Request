@@ -16,14 +16,13 @@ LAST_SCENE = max(C.SCENE_TITLES)
 
 
 class Flow:
-    def __init__(self, window, demo=False, overlay=False, debug_audio=False, handoff_factory=None, presenter=False, prologue_next=None):
+    def __init__(self, window, demo=False, handoff_factory=None, presenter=False, prologue_next=None):
         self.window = window
         self.demo = demo                           # the self-playing bot (recordings, tests)
         self.presenter = presenter                 # live-demo keys (F8): jump to scenes, safe mode, forced fail
         self.safe = False                          # safe mode (F9): a fail is "rescued", never Game Over
         self._banner, self._banner_t = "", 0.0     # big centre banner ("SAVED BY THE MANAGER!")
-        self.overlay = overlay
-        self.audio = get_audio(debug_audio)
+        self.audio = get_audio()
         self.hud = Hud()
         self.postfx = PostFX()
         self.transitions = Transitions()
@@ -32,7 +31,6 @@ class Flow:
         self.prologue_next = prologue_next        # () -> arcade.View ; shown when S0 (The Menu) finishes, instead of S1
         self.current = 0
         self.finished = False                      # set when hand-off happened (recorder stops on this)
-        self._ov = {}
         self._toast, self._toast_t = "", 0.0      # volume / mute label
 
     # ---------- scene registry (lazy import: scenes import the engine, not each other) ----------
@@ -136,6 +134,8 @@ class Flow:
 
     def complete(self, n, stars=3, hype=0):
         """Scene n finished: record stars/hype, move to the next scene (or hand off after S6)."""
+        if self.safe:                              # safe mode (live demo): every stage counts as 3 stars
+            stars = C.MAX_STARS_PER_SCENE
         S.set_stars(n, stars)
         S.add_hype(hype)
         if n == 0 and self.prologue_next:
@@ -209,7 +209,7 @@ class Flow:
             self._set_bot(self.presenter)          # F8 also switches the self-playing bot on / off (Sean, 14 Nov)
             return True
         if not self.presenter:
-            return False                           # the F-keys keep their dev meaning
+            return False                           # F9 / F10 only work in presenter mode
         if sym == K.F9:
             self.safe = not self.safe
             self._say("SAFE MODE ON" if self.safe else "SAFE MODE OFF")
@@ -261,20 +261,10 @@ class Flow:
             scene.text.draw("banner", self._banner, C.CX, C.H * 0.2 - 22, 56, (255, 255, 255, int(255 * k)),
                             anchor_x="center", font_name=C.FONT_BOLD)
 
-    # ---------- dev keys (DEV_KEYS) ----------
+    # ---------- window keys (DEV_KEYS): F6 / F7 window size, F11 fullscreen, Esc leaves fullscreen ----------
     def dev_key(self, sym, scene) -> bool:
         K = arcade.key
-        if sym == K.F1:
-            self.overlay = not self.overlay
-        elif sym == K.F2 and not self.transitions.active:
-            self.goto(self.current + 1)
-        elif sym == K.F3 and not self.transitions.active:
-            self.goto(max(1, self.current - 1))
-        elif sym == K.F4:
-            self.fail(self.current, "Dev-forced fail")
-        elif sym == K.F5:
-            self.retry(self.current)
-        elif sym in (K.F6, K.F7):          # window size presets for small laptop screens
+        if sym in (K.F6, K.F7):          # window size presets for small laptop screens
             sizes = C.WINDOW_PRESETS
             w = self.window.get_size()[0]
             i = min(range(len(sizes)), key=lambda k: abs(sizes[k][0] - w))
@@ -291,16 +281,3 @@ class Flow:
         else:
             return False
         return True
-
-    # ---------- debug overlay (--overlay / F1) ----------
-    def draw_overlay(self, scene):
-        a = self.audio
-        lines = [f"{C.SCENE_TITLES.get(scene.index, type(scene).__name__)}   FPS {arcade.get_fps():.0f}",
-                 f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
-                 f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
-                 f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",
-                 f"Ctrl+F1..F7 jump to S1..S6/finale   F8 demo mode (then F9 safe, F10 fail)   safe {self.safe}",
-                 f"M mute  -/+ volume  F1 overlay  F2 next  F3 prev  F4 fail  F5 retry  F6/F7 window size  F11 fullscreen  Esc leave fullscreen"]
-        arcade.draw_lbwh_rectangle_filled(0, 0, 900, 30 * len(lines) + 16, (0, 0, 0, 170))
-        for i, t in enumerate(lines):
-            scene.text.draw(f"ov{i}", t, 14, 12 + (len(lines) - 1 - i) * 30, 18, (180, 255, 180), font_name="Consolas")

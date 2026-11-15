@@ -51,12 +51,6 @@ class CameraRig:
         self.tw.to(self.pan, "x", x - self.base[0], dur, ease)
         self.tw.to(self.pan, "y", y - self.base[1], dur, ease)
 
-    def snap_reset(self):
-        self.pan.x = self.pan.y = 0.0
-        self.zoom.v = 1.0
-        self.drama_zoom.v = 1.0
-        self.trauma = 0.0
-
     # ---- per frame ----
     def update(self, dt):
         self.tw.update(dt)

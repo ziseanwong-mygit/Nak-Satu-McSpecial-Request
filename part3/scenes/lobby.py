@@ -196,7 +196,12 @@ class Lobby:
         x = self.w(cx)
         wob = math.sin(self.board_wobble * 20) * 6 * self.board_wobble
         arcade.draw_rect_filled(arcade.XYWH(x, cy, w, h), (255, 236, 200), wob)
-        if get_assets().has("xuexian_idle"):
+        if get_assets().has("xuexian_eotm"):              # the real photo (cut-out, 168:186 like the frame): fills it, shoulders on the bottom edge
+            t = tex("xuexian_eotm")
+            k = w / t.width
+            th = t.height * k
+            arcade.draw_texture_rect(t, arcade.XYWH(x, cy - h / 2 + th / 2, w, th), angle=wob)
+        elif get_assets().has("xuexian_idle"):
             t = tex("xuexian_idle")
             k = (h * 0.92) / t.height                     # the whole figure, small enough to fit the frame
             arcade.draw_texture_rect(t, arcade.XYWH(x, cy - h * 0.02, t.width * k, t.height * k), angle=wob)

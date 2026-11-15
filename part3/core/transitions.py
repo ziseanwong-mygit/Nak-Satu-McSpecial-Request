@@ -293,13 +293,16 @@ class Transitions:
         th = tray.height * C.W2_TRAY_SCALE
         for g in (3, 2, 1):                            # ghost copies behind = motion blur
             arcade.draw_texture_rect(tray, arcade.XYWH(edge - g * 70, ty, tw, th), alpha=40)
+        arcade.draw_texture_rect(tray, arcade.XYWH(edge, ty, tw, th))
+        # the food stands IN the tray: drawn after it, feet on the tray floor (the picture is in perspective, so
+        # the floor is about the middle of the picture; the near rim is below the feet)
         for i, (asset_id, ox, hpx) in enumerate(C.W2_TRAY_FOOD):
             t = get_assets().texture(asset_id)
             w = t.width * hpx / t.height
             hop = abs(math.sin(self.t * 9 + i * 1.7)) * 16                     # the food bounces on the tray
             lean = math.sin(self.t * 9 + i * 1.7) * 4 - 6
-            arcade.draw_texture_rect(t, arcade.XYWH(edge + ox, ty + th * 0.15 + hpx / 2 + hop, w, hpx), angle=lean)
-        arcade.draw_texture_rect(tray, arcade.XYWH(edge, ty, tw, th))
+            foot = ty + th * C.W2_TRAY_FOOD_FOOT                               # tray floor
+            arcade.draw_texture_rect(t, arcade.XYWH(edge + ox, foot + hpx / 2 + hop, w, hpx), angle=lean)
         for i in range(5):
             y = ty + 60 + i * 70
             arcade.draw_line(edge - tw / 2 - 260 - i * 30, y, edge - tw / 2 - 40, y, (255, 255, 255, 90), 6)

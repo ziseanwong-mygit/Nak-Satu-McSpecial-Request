@@ -650,11 +650,6 @@ class Griddle:
                       (255, 220, 120), size=28)
         self.s.audio.sfx("fail_soft", 0.5)
 
-    def patty_pos(self, i):
-        p = self.patties[i]
-        x, y = self.slots[i]
-        return x + (p.x_off if p else 0), y + (p.dy if p else 0)
-
     # ---- input ----
     def press(self, m):
         near_spatula = math.hypot(m.x - self.sp_rest[0], m.y - self.sp_rest[1]) <= C.S3_SPATULA_PICK_R

@@ -17,7 +17,6 @@ from ..core.draw import outlined_rounded_rect, rounded_rect, draw_star
 from ..core.scene import Scene
 from ..core.tween import Spring, Value, clamp, lerp, out_cubic, smoothstep
 from ..core.animator import Animator
-from ..core import vo as vo_lookup
 from .kitchen_stations import Fryer, Griddle, Soda, Mouse, draw_tex, rot, tex
 
 _script_cache = None
@@ -41,8 +40,9 @@ class Actor:
       talking   a smoothed `talk_amt` blends in a nod, a sway and tiny squash pulses, mouth flaps slowly
     """
 
-    def __init__(self, name, x, feet_y, scale, color=(200, 200, 200)):
+    def __init__(self, name, x, feet_y, scale, color=(200, 200, 200), slide=False):
         self.name, self.x, self.feet_y, self.scale = name, x, feet_y, scale
+        self.slide = slide              # S3 intro/outro: glide in and out standing still, no walk cycle (Sean, 15 Nov)
         self.pose = "idle"
         self.talking = False
         self.t = random.random() * 6
@@ -61,14 +61,18 @@ class Actor:
         self.squash.update(dt)
         dx = self.x - self._lastx
         self._lastx = self.x
-        speed = abs(dx) / max(dt, 1e-3)
+        if self.slide:
+            dx_walk = 0.0                                 # sliding: the body is not stepping, so no bob / lean / walk frames
+        else:
+            dx_walk = dx
+        speed = abs(dx_walk) / max(dt, 1e-3)
         self.walk += (clamp(speed / 500.0) - self.walk) * min(1.0, dt * 10)
-        self.phase += abs(dx) * 0.045                     # one bob per ~70 px travelled
-        self.lean = clamp(dx / max(dt, 1e-3) / 900.0, -1, 1) * 4.0
+        self.phase += abs(dx_walk) * 0.045                # one bob per ~70 px travelled
+        self.lean = clamp(dx_walk / max(dt, 1e-3) / 900.0, -1, 1) * 4.0
         self.talk_amt += ((1.0 if self.talking else 0.0) - self.talk_amt) * min(1.0, dt * 8)
         if self.anim:
             self.anim.scale = self.scale
-            self.anim.update(dt, dx, self.talking)
+            self.anim.update(dt, dx_walk, self.talking)
             self._step_weight()
 
     # ---------------------------------------------------------------- revamp: weight on every step
@@ -254,8 +258,8 @@ class KitchenScene(Scene):
         self.stations = (self.fryer, self.soda, self.griddle)
 
         # actors for the intro / boss shout (poses come from assets/gen by id)
-        self.xue = Actor("xuexian", -300, -10, C.S3_ACTOR_SCALE)
-        self.sean = Actor("sean", C.W + 300, -10, C.S3_ACTOR_SCALE)
+        self.xue = Actor("xuexian", -300, -10, C.S3_ACTOR_SCALE, slide=True)
+        self.sean = Actor("sean", C.W + 300, -10, C.S3_ACTOR_SCALE, slide=True)
         self.speaking_rigs = {"Xue Xian": self.xue, "Sean": self.sean}
         self.peek = Actor("xuexian", C.S3_PEEK_X, 0, C.S3_PEEK_SCALE)
         self.peek.pose = "panic"
@@ -474,8 +478,8 @@ class KitchenScene(Scene):
         self.shout_cd = C.S3_SHOUT_COOLDOWN
         self.tweens.to(self.shout_rise, "v", 1.0, 0.35, "out_back")
         self.peek.talking = False
-        clip = vo_lookup.find_clip("Xue Xian", text) or C.S3_SHOUT_FALLBACK_VO
-        self.audio.vo(clip, C.S3_SHOUT_VO_VOL)
+        for i in range(C.S3_SHOUT_BLIPS):          # Xue Xian babbles in talk blips like every other line (no VO)
+            self.tweens.after(i * C.S3_SHOUT_BLIP_GAP, lambda: self.audio.blip("Xue Xian"))
         self.tweens.after(0.1, lambda: self.peek.squash.kick(6))
 
     # ================================================================ end of scene
@@ -500,6 +504,7 @@ class KitchenScene(Scene):
             self.stars = 0
             key = "s3.fail_time" if self.last_fail == "time" else "s3.fail_burnt"
             self.audio.sfx("fail", 1.0)
+            self.audio.meme("s3_time" if self.last_fail == "time" else "s3_burnt")
             self.rig.shake(0.9)
             self.banner = dict(text="SHIFT FAILED", t=0.0)
         self.xue.pose = "idle"
