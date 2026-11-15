@@ -629,7 +629,7 @@ S12_MUSIC_VOL = 0.55
 S12_STEAM = (820, 560)          # steam from the kitchen pass-through window
 S12_CROWD = dict(count=5, y=(330, 420), speed=(60, 130), scale=(0.55, 0.8), alpha=70, x_range=(1150, 2100))
 S12_CROWD_ON = False            # background silhouettes off (looked like ghosts in playtest); real crowd art could replace them
-S12_POSE_SCALE = {"jayvee_hungry": 0.89, "sean_whistle": 1.03}   # pose drawn bigger than idle in its art: head matched to jayvee_idle (396 -> 351 px); sean_whistle is drawn ~4% shorter than sean_idle (raised heel), so it is scaled up to match Xue Xian
+S12_POSE_SCALE = {"jayvee_hungry": 0.89}   # pose drawn bigger than idle in its art: head matched to jayvee_idle (396 -> 351 px); sean_whistle redrawn 15 Nov at sean_idle size (no scale needed)
 S12_MENU_RECT = (375, 780, 570, 380)     # menu board on the wall (cx, cy, w, h): flickers + hotspot
 S12_KIOSK_SCREENS = ((1850, 555, 80, 270), (1768, 558, 36, 116), (1160, 810, 90, 80), (1265, 785, 85, 80))  # glowing screens
 
@@ -987,6 +987,7 @@ W2_LOGO_W = 1250                # on-screen width of title_card
 W2_WIPE_SLANT = 220             # px the top of the wipe edge leads the bottom
 W2_TRAY_SCALE = 1.7
 W2_TRAY_Y = 400
+W2_TRAY_FOOD_FOOT = -0.12         # where the food's feet stand, as a fraction of the tray picture height from its centre (negative = lower)
 W2_TRAY_FOOD = (("big_mac", -250, 300), ("fries_box", 30, 270), ("cup_cola", 270, 290))   # id, x offset, height px
 # ---- Hype meter (core/hud.py) ----
 W2_HYPE_TIERS = ((0, "Peckish"), (40, "Hungry"), (65, "Very hungry"), (85, "STARVING!"))   # from this value up -> mood word
@@ -1402,6 +1403,6 @@ ANIM_CLIPS["sean_walkr"] = ["sean_walkr_a", "sean_walkr_d", "sean_walkr_c", "sea
 ANIM_CLIPS["sean_walkl"] = ["sean_walkl_a", "sean_walkl_b", "sean_walkl_c", "sean_walkl_d"]
 # body offsets + sizes measured from the new pictures (tests/anim_check.py --measure): head + chest on the sean_idle line,
 # head the same size walking left and right
-ANIM_FRAME_DX.update({"sean_walkr_e": 3, "sean_walkl_a": -43, "sean_walkl_b": -58, "sean_walkl_c": -40, "sean_walkl_d": -39})
+ANIM_FRAME_DX.update({"sean_walkr_e": 3, "sean_walkl_a": -41, "sean_walkl_b": -55, "sean_walkl_c": -37, "sean_walkl_d": -37})  # left DX re-measured 15 Nov 16:40 (hair redraw)
 ANIM_FRAME_SCALE.update({"sean_walkr_e": 0.96, "sean_walkl_a": 0.96, "sean_walkl_b": 0.96, "sean_walkl_c": 0.96, "sean_walkl_d": 0.96})
 S12_SEAN_SOFT_BOB_PHASE = 0.25      # 4-frame cycles: the body is lowest in the middle of each contact frame

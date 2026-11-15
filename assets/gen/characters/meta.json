@@ -56,11 +56,11 @@
     "sean": {
       "scale": 0.668842,
       "canvas": [
-        668,
+        708,
         946
       ],
       "baseline_y": 922,
-      "anchor_x": 334.0,
+      "anchor_x": 354.0,
       "flippable": false
     },
     "xuexian": {
@@ -480,319 +480,319 @@
     "sean_back": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_carry": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_carry_crouch": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_cheer": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_cheer_shut": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_dizzy": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_idcard": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_idle": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_idle_blink": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_run_a": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_run_b": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_run_c": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_run_d": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_talk": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_think": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walk_a": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walk_b": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walk_c": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walk_d": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkl_a": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkl_b": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkl_c": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkl_d": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkr_a": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkr_b": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkr_c": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkr_d": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_walkr_e": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
     "sean_whistle": {
       "kind": "standing",
       "size": [
-        668,
+        708,
         946
       ],
       "feet": [
-        334.0,
+        354.0,
         922
       ]
     },
