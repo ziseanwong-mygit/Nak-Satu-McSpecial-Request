@@ -73,6 +73,8 @@ class Scene(arcade.View):
     # ---------- dramatic lines (Wow pass 2): called by Dialogue when a line starts / ends ----------
     def on_line_start(self, line):
         """If the line is listed in config W2_DRAMA_LINES: push the camera in on the speaker + cinema bars."""
+        if line.text in C.MEME_ON_LINE:          # meme sound on an exact dialogue line (e.g. S4 "chill out")
+            self.audio.meme(C.MEME_ON_LINE[line.text])
         zoom = C.W2_DRAMA_LINES.get(line.text)
         if zoom is None:
             return

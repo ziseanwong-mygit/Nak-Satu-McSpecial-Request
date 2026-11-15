@@ -246,6 +246,7 @@ class RecruitmentScene(CounterScene):
         self.sean.squash.kick(-6)
         self.audio.sfx("sprite_slipping_sound", 0.9)
         self.audio.sfx("bonk", 0.9)
+        self.audio.meme("trip")
         self.hit_stop(0.08)
         self.rig.shake(0.6)
         self.floater(self.text_of("s2.bonk"), self.sean.x - 260, 560, C.RED, 64)
@@ -323,6 +324,9 @@ class RecruitmentScene(CounterScene):
         self._update_receipt(dt)
         if self.zoom_t >= 0:
             self.zoom_t += dt
+            if not getattr(self, "_boomed", False) and self.zoom_t > self._zoom_len():
+                self._boomed = True
+                self.audio.meme("receipt")          # the "87 ITEMS" total stamps on
         if self.thought:
             self.thought.update(dt)
         self._update_spin(dt)

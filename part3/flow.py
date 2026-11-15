@@ -290,9 +290,22 @@ class Flow:
         return True
 
     # ---------- debug overlay (--overlay / F1) ----------
+    def _measure_fps(self):
+        """Frames drawn per second, counted here over half-second windows (arcade.get_fps() stays 0 unless
+        arcade.enable_timings() was called, so the F1 overlay always showed 0)."""
+        import time
+        now = time.perf_counter()
+        if not hasattr(self, "_fps_frames") or now - self._fps_t0 > 2.0:        # first call, or the overlay was off a while
+            self._fps_frames, self._fps_t0, self._fps = 0, now, 0.0
+        self._fps_frames += 1
+        if now - self._fps_t0 >= 0.5:
+            self._fps = self._fps_frames / (now - self._fps_t0)
+            self._fps_frames, self._fps_t0 = 0, now
+        return self._fps
+
     def draw_overlay(self, scene):
         a = self.audio
-        lines = [f"{C.SCENE_TITLES.get(scene.index, type(scene).__name__)}   FPS {arcade.get_fps():.0f}",
+        lines = [f"{C.SCENE_TITLES.get(scene.index, type(scene).__name__)}   FPS {self._measure_fps():.0f}",
                  f"particles {scene.particles.count}  tweens {len(scene.tweens.tweens)}  trauma {scene.rig.trauma:.2f}",
                  f"hype {S.hype:.0f}  stars {S.total_stars}  retries {S.retries}",
                  f"audio voices {len(a.voices)}  duck {a.duck:.2f}  intensity {a.intensity:.2f}",

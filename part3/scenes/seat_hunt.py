@@ -71,6 +71,7 @@ class SeatHuntScene(CounterScene):
         j.pose = "hungry"
         j.squash.kick(6)
         self.audio.sfx("stomach_growl", 0.9)
+        self.audio.meme("growl")
         self.rig.shake(C.S1_GROWL_SHAKE)
         hx, hy = j.head
         self.floater(self.text_of("s1.growl_word"), hx, hy - 260, (255, 140, 60))

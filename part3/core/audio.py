@@ -40,6 +40,7 @@ class AudioManager:
         self.duck = 1.0
         self._duck_target = 1.0
         self.speaking = 0           # counter: dialogue / VO
+        self._meme_duck = 0.0       # seconds left of the meme-sound dip
         self.muffled = False        # slow-mo "underwater" feel (volume-only stand-in, no lowpass in pyglet)
         self.intensity = 0.0
         self._layers: dict[str, _Voice] = {}
@@ -85,6 +86,18 @@ class AudioManager:
             print("[audio]", *a)
 
     # ---------- public: one-shots ----------
+    def meme(self, key):
+        """Meme sound effect for a comedy beat (config MEME_SFX / MEME_MOMENTS). Music and ambience dip under it."""
+        if not C.MEME_SFX or key not in C.MEME_MOMENTS:
+            return None
+        name, vol = C.MEME_MOMENTS[key]
+        self._meme_duck = C.MEME_DUCK_S
+        for v in self.voices:                        # the failure sound that just started dips right away
+            if v.bus == "sfx":
+                self._apply(v)
+        self._log("meme", name)
+        return self._play(self._sound(name), "meme", vol, name=name)     # own bus: no sfx-bus attenuation, other sfx dip
+
     def sfx(self, name, volume=1.0, pan=0.0, speed=1.0):
         self._log("sfx", name)
         return self._play(self._sound(name), "sfx", volume, pan=pan, speed=speed, name=name)
@@ -203,6 +216,8 @@ class AudioManager:
 
     def _bus_gain(self, v: _Voice):
         g = C.VOL_BUS[v.bus] * (0.0 if self.muted else self.master)
+        if v.bus == "sfx" and self._meme_duck > 0:       # a meme sound is playing: the failure sounds step aside
+            g *= C.MEME_SFX_DIP
         if v.bus in ("music", "amb"):
             g *= self.duck * (0.5 if self.muffled else 1.0)
         return g
@@ -214,7 +229,13 @@ class AudioManager:
             pass
 
     def update(self, dt):
-        self._duck_target = C.DUCK_AMOUNT if self.speaking else 1.0
+        was = self._meme_duck > 0
+        self._meme_duck = max(0.0, self._meme_duck - dt)
+        if was != (self._meme_duck > 0):
+            for v in self.voices:
+                if v.bus == "sfx":
+                    self._apply(v)
+        self._duck_target = C.DUCK_AMOUNT if (self.speaking or self._meme_duck > 0) else 1.0
         rate = (C.DUCK_ATTACK if self._duck_target < self.duck else C.DUCK_RELEASE)
         self.duck += (self._duck_target - self.duck) * min(1.0, dt / max(rate, 1e-3))
 

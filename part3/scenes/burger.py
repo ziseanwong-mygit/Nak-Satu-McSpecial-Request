@@ -404,6 +404,7 @@ class BurgerScene(Scene):
         self.rig.shake(0.8)
         self.audio.sfx("tray_clatter", 0.9)
         self.audio.sfx("topple_crash", 1.0)
+        self.audio.meme("topple")
         self.particles.burst("dust", C.S6_STACK_X, C.S6_TABLE_TOP + 20, 30)
         self.tweens.after(0.4, lambda: self._jingle("fail"))
         self.floater(script()["s6.topple"], C.S6_STACK_X, 760, C.RED, 70)
@@ -624,6 +625,7 @@ class BurgerScene(Scene):
         self.audio.stop_track()
         self.audio.sfx("splash", 1.0)
         self.audio.sfx("fail_soft", 0.9)
+        self.audio.meme("spill")
         self.rig.shake(0.5)
         self.slow_mo(0.4, 1.0)
         self.flash.v = 0.6

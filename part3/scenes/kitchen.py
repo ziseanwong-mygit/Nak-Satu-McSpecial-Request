@@ -504,6 +504,7 @@ class KitchenScene(Scene):
             self.stars = 0
             key = "s3.fail_time" if self.last_fail == "time" else "s3.fail_burnt"
             self.audio.sfx("fail", 1.0)
+            self.audio.meme("s3_time" if self.last_fail == "time" else "s3_burnt")
             self.rig.shake(0.9)
             self.banner = dict(text="SHIFT FAILED", t=0.0)
         self.xue.pose = "idle"

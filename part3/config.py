@@ -1406,3 +1406,28 @@ ANIM_CLIPS["sean_walkl"] = ["sean_walkl_a", "sean_walkl_b", "sean_walkl_c", "sea
 ANIM_FRAME_DX.update({"sean_walkr_e": 3, "sean_walkl_a": -41, "sean_walkl_b": -55, "sean_walkl_c": -37, "sean_walkl_d": -37})  # left DX re-measured 15 Nov 16:40 (hair redraw)
 ANIM_FRAME_SCALE.update({"sean_walkr_e": 0.96, "sean_walkl_a": 0.96, "sean_walkl_b": 0.96, "sean_walkl_c": 0.96, "sean_walkl_d": 0.96})
 S12_SEAN_SOFT_BOB_PHASE = 0.25      # 4-frame cycles: the body is lowest in the middle of each contact frame
+
+
+# ---- meme sound effects (Sean approved the plan, 15 Nov). Files in assets/sounds/meme_*.wav ----
+MEME_SFX = True                 # False = all meme sounds off
+MEME_DUCK_S = 1.6               # music + ambience dip this long under each one
+MEME_MOMENTS = {                # comedy beat -> (sound, volume)
+    "growl":    ("meme_vine_boom", 0.9),    # S1  Jayvee's stomach growl
+    "receipt":  ("meme_vine_boom", 0.9),    # S2  "87 ITEMS" stamps on the receipt close-up
+    "trip":     ("meme_faaah", 1.0),        # S2  "Run for it": Sean trips on the receipt
+    "s3_burnt": ("meme_explosion", 0.8),    # S3  third mistake = burnt food
+    "s3_time":  ("meme_faaah", 1.0),        # S3  third mistake = order expired
+    "dramatic": ("meme_vine_boom", 0.9),    # S4  Dramatic tone, on Xue Xian's line below
+    "slip":     ("meme_faaah", 1.0),        # S5  Sean slips (slow-mo)
+    "topple":   ("meme_explosion", 0.8),    # S6  the burger tower topples
+    "spill":    ("meme_faaah", 1.0),        # S6  the Coke spills
+    "approved": ("meme_explosion", 0.7),    # finale APPROVED stamp (with the confetti cannons)
+    "rejected": ("meme_faaah", 1.0),        # finale REJECTED stamp
+}
+MEME_ON_LINE = {"Sir, you need to chill out for a moment.": "dramatic"}   # exact dialogue text -> moment
+
+# ---- meme sounds louder (15 Nov): own full-volume bus, other sound effects dip underneath ----
+VOL_BUS["meme"] = 1.0
+MEME_SFX_DIP = 0.35             # other sfx play at this level while a meme sound is running
+MEME_DUCK_S = 2.0
+MEME_MOMENTS = {k: (n, min(1.0, v + 0.1)) for k, (n, v) in MEME_MOMENTS.items()}   # a notch louder than before
