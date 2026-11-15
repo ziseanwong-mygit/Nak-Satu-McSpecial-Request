@@ -23,7 +23,7 @@ from PIL import Image
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
-from s4_common import make_camera, img, Sfx, DialogueBar, Particles, ease_back, lerp, S4_DIR
+from ..common import make_camera, img, Sfx, DialogueBar, Particles, ease_back, lerp, S4_DIR
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 
@@ -454,7 +454,7 @@ class DiningView(arcade.View):
         if self.leaving:
             self.fade = min(255.0, self.fade + 420 * dt)
             if self.fade >= 255.0:
-                from vs_scene import VsView          # retro "VS" transition, then the fight
+                from ..transition import VsView          # retro "VS" transition, then the fight
                 self.window.show_view(VsView(self.handicap))
         else:
             self.fade = max(0.0, self.fade - 420 * dt)

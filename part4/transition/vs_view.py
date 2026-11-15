@@ -21,7 +21,7 @@ from PIL import Image
 from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
-from s4_common import make_camera, img, Sfx, Particles, ease_back, lerp, S4_DIR
+from ..common import make_camera, img, Sfx, Particles, ease_back, lerp, S4_DIR
 
 W, H = SCREEN_WIDTH, SCREEN_HEIGHT
 
@@ -111,7 +111,7 @@ class VsView(arcade.View):
             self.flash = 1.0
             self.sfx.play("s4_round", 0.7)
         if self.t >= T_END:
-            from fight_scene import FightView
+            from ..fight import FightView
             self.window.show_view(FightView(self.handicap))
 
     # ------------------------------------------------------------------ draw
