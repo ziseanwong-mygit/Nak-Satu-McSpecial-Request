@@ -1,11 +1,5 @@
 {
-  "_note": "demo.* = engine-demo lines. s3.* = Kitchen Rush: N3a/N3b/B5 verbatim from docs/04, N3c on the how-to card, X1-X4 extras.",
-  "demo.s1": [{"s": "Narrator", "t": "And here comes our hero..."}, {"s": "Jayvee", "t": "I'm starving!"}],
-  "demo.s2": [{"s": "Xue Xian", "t": "Please help me!"}],
-  "demo.s3": [{"s": "Boss", "t": "Three orders at once!"}],
-  "demo.s4": [{"s": "Sean", "t": "One special request."}],
-  "demo.s5": [{"s": "Narrator", "t": "Mind the wet floor!"}],
-  "demo.s6": [{"s": "Joshua", "t": "Hmm. Interesting."}],
+  "_note": "s3.* = Kitchen Rush: N3a/N3b/B5 verbatim from docs/04, N3c on the how-to card, X1-X4 extras.",
 
   "s3.intro": [
     {"s": "Narrator", "t": "At the kitchen, there are 3 primary stations that must be handled by Sean: the frying station to fry French fries, the soda station to fill sodas, and the grill station to cook beef patties."},
@@ -124,12 +118,10 @@
     {"s": "Narrator", "t": "Sean agrees with Jayvee's plan and Jayvee walks away from the counter to begin looking for seats."},
     {"s": "Sean", "t": "Alright, I will catch up with you"}
   ],
-  "s1.explore_hint": "Click around the counter!   SPACE: go find seats",
   "s1.hot.menu": [{"s": "Sean", "t": "So many burgers... and I'm not even the hungry one."}],
   "s1.hot.kiosk": [{"s": "Sean", "t": "The kiosk asks: 'Add fries?' The answer is always yes."}],
   "s1.hot.joshua": [{"s": "Joshua", "t": "Hmm... interesting."}],
   "s1.growl_word": "GRRRUMBLE!",
-  "s1.hot.customer": [{"s": "Sean", "t": "They've been staring at the menu for five minutes. Respect."}],
   "s1.lobby.found": "Found {n} / {m}",
   "s1.lobby.all_found": "CURIOUS CUSTOMER!",
   "s1.lobby.sign_lobby": "Lobby  >",
@@ -260,7 +252,6 @@
       "t": "Okay! Ingredients, coming right up!"
     }
   ],
-  "s4.hint": "Drag each ingredient onto its spot on the tray!",
   "s4.drag_hint": "Drag each ingredient onto its spot on the tray!",
   "s4.need_first": "{item} first!",
   "s4.growl_word": "GRRRUMBLE...",
@@ -306,7 +297,6 @@
   "fin.card_title": "INSPECTOR'S VERDICT",
   "fin.hype": "Jayvee's hype",
   "fin.burger": "Burger quality",
-  "fin.retries": "Retries",
   "fin.total": "Total stars",
   "fin.stamp": "APPROVED",
   "fin.stamp_rejected": "REJECTED",

@@ -99,11 +99,6 @@ class TweenManager:
     def after(self, delay, fn):
         self.calls.append([delay, fn])
 
-    def cancel(self, obj):
-        for tw in self.tweens:
-            if tw.obj is obj:
-                tw.alive = False
-
     def clear(self):
         self.tweens.clear(); self.calls.clear()
 
@@ -147,10 +142,3 @@ class Spring:
             self.value += self.vel * h
         return self.value
 
-
-def squash_stretch(amount: float):
-    """amount > 0 stretches tall (jump/anticipation), < 0 squashes flat (landing).
-    Area is preserved so the character looks like it has volume. Returns (scale_x, scale_y)."""
-    amount = clamp(amount, -0.6, 0.9)
-    sy = 1.0 + amount
-    return 1.0 / sy, sy

@@ -2,6 +2,3 @@ arcade==3.3.3
 pymunk
 pillow
 numpy
-edge-tts
-# optional, tools/record.py only (mp4 encoding; falls back to GIF without it)
-imageio-ffmpeg

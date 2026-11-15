@@ -29,8 +29,7 @@ class _Voice:
 
 
 class AudioManager:
-    def __init__(self, debug=False):
-        self.debug = debug
+    def __init__(self):
         self.master = C.VOL_MASTER
         self.muted = False
         self.voices: list[_Voice] = []
@@ -69,9 +68,7 @@ class AudioManager:
     def _play(self, snd, bus, volume, loop=False, pan=0.0, speed=1.0, scoped=False, name="") -> _Voice | None:
         try:
             player = snd.play(volume=0.0, pan=pan, loop=loop, speed=speed)
-        except Exception as e:      # no audio device etc: game must still run
-            if self.debug:
-                print("[audio] play failed:", e)
+        except Exception:           # no audio device etc: game must still run
             return None
         if player is None:
             return None
@@ -80,10 +77,6 @@ class AudioManager:
         self.voices.append(v)
         self._apply(v)
         return v
-
-    def _log(self, *a):
-        if self.debug:
-            print("[audio]", *a)
 
     # ---------- public: one-shots ----------
     def meme(self, key):
@@ -95,11 +88,15 @@ class AudioManager:
         for v in self.voices:                        # the failure sound that just started dips right away
             if v.bus == "sfx":
                 self._apply(v)
-        self._log("meme", name)
         return self._play(self._sound(name), "meme", vol, name=name)     # own bus: no sfx-bus attenuation, other sfx dip
 
+    def vo(self, name, volume=1.0):
+        """A recorded voice clip (teammate's S0 Mr Beast). Plays only if assets/sounds/<name> exists; no stand-in beep."""
+        if self.assets.sound_path(name) is not None:
+            return self.sfx(name, volume)
+        return None
+
     def sfx(self, name, volume=1.0, pan=0.0, speed=1.0):
-        self._log("sfx", name)
         return self._play(self._sound(name), "sfx", volume, pan=pan, speed=speed, name=name)
 
     def blip(self, speaker):
@@ -116,7 +113,6 @@ class AudioManager:
     # ---------- public: loops ----------
     def loop(self, name, bus="amb", volume=1.0, scoped=True):
         """Looping ambience/sfx. scoped=True: stopped automatically when the scene exits."""
-        self._log("loop", name)
         snd = self.assets.sound(name)
         if snd is None:
             snd = self._synth_file(f"loop_{name}", synth.amb_loop)
@@ -126,17 +122,6 @@ class AudioManager:
         if voice:
             voice.fade_out = True
             voice.fade_time = max(0.01, fade)
-
-    def length(self, name) -> float:
-        """Duration of a sound in seconds (0 if unknown); used to pace the typewriter to a VO clip."""
-        snd = self.assets.sound(name)
-        try:
-            return float(snd.get_length()) if snd else 0.0
-        except Exception:
-            return 0.0
-
-    def is_playing(self, voice: _Voice | None) -> bool:
-        return voice is not None and voice in self.voices and not voice.fade_out and self._alive(voice)
 
     def stop_scene_loops(self, owner=None):
         """Fade out scene-scoped loops. With `owner`, only that scene's loops: the NEXT scene is
@@ -187,7 +172,6 @@ class AudioManager:
         if self.track and self.track.name == name and not self.track.fade_out:
             return self.track
         self.stop_track()
-        self._log("track", name)
         v = self.loop(name, "music", volume, scoped=True)
         if v:
             v.level = 0.0               # faded in by update()
@@ -287,8 +271,8 @@ class AudioManager:
 _audio: AudioManager | None = None
 
 
-def get_audio(debug=False) -> AudioManager:
+def get_audio() -> AudioManager:
     global _audio
     if _audio is None:
-        _audio = AudioManager(debug)
+        _audio = AudioManager()
     return _audio

@@ -149,12 +149,3 @@ class WalkCycle:
             frames.append(arcade.Texture(canvas, hash=f"walk:{self.base_pose}:{i}"))
         return frames
 
-    def save_preview(self, path):
-        """Write all frames side by side (like a sprite sheet) for review."""
-        imgs = [t.image for t in self.textures]
-        sheet = Image.new("RGBA", (sum(i.width for i in imgs), max(i.height for i in imgs)), (200, 200, 200, 255))
-        x = 0
-        for im in imgs:
-            sheet.alpha_composite(im, (x, 0))
-            x += im.width
-        sheet.save(path)

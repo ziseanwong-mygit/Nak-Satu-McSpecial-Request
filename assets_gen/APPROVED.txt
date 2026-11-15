@@ -8,7 +8,6 @@ jayvee_idle
 jayvee_talk
 jayvee_excited
 jayvee_eat
-jayvee_laugh
 xuexian_idle
 xuexian_talk
 xuexian_panic
@@ -18,7 +17,6 @@ hand_open
 hand_bottle
 fryer
 fryer_empty
-fry_basket_empty
 fry_basket_raw
 fries_golden
 fries_burnt
@@ -70,7 +68,6 @@ sean_run_c
 sean_run_d
 joshua_inspector
 joshua_thumbs
-dining_table_side
 jayvee_hungry
 cheese_side
 onion_side
@@ -130,7 +127,6 @@ sean_walkl_a
 sean_walkl_b
 sean_walkl_c
 sean_walkl_d
-prop_claw_machine
 prop_potted_plant
 prop_plush_fries
 prop_claw
@@ -144,3 +140,5 @@ jayvee_drum_down
 sean_back
 sean_dizzy
 xuexian_eotm
+bg_counter_back_v2
+bg_lobby

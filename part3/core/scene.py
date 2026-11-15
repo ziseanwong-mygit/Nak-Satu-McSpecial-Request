@@ -156,8 +156,6 @@ class Scene(arcade.View):
         if self.show_hud:
             self.hud.draw()
         self.dialogue.draw()
-        if self.flow.overlay:
-            self.flow.draw_overlay(self)
         self.flow.draw_toast(self)
         self.flow.draw_presenter(self)
         self.flow.transitions.draw()

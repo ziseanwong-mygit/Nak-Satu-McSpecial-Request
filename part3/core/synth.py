@@ -22,14 +22,6 @@ def _env(n, attack=0.005, release=0.02):
     return e
 
 
-def _wave(kind, freq):
-    ph = 2 * np.pi * freq
-    if kind == "sq":
-        return np.sign(np.sin(ph)) * 0.6 + np.sin(ph) * 0.2
-    if kind == "tri":
-        return 2 / np.pi * np.arcsin(np.sin(ph))
-    return np.sin(ph)
-
 
 def blip(pitch, kind="sq", length=C.BLIP_LEN):
     """One 'Animal Crossing' style babble syllable: short pitched chirp with a tiny glide."""

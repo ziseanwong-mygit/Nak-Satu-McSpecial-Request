@@ -40,10 +40,6 @@ SCENE_TITLES = {
     5: "S5  Tray Run: Wet Floor Rampage",
     6: "S6  Burger Architect",
 }
-SCENE_BG = {  # placeholder background colours
-    1: (232, 178, 96), 2: (96, 168, 200), 3: (172, 176, 190),
-    4: (214, 150, 120), 5: (120, 190, 140), 6: (190, 140, 200),
-}
 # transition used when LEAVING scene n (docs/12 section 4)
 TRANSITION_AFTER = {1: "wipe", 2: "iris", 3: "fade", 4: "tray", 5: "wipe", 6: "fade"}
 TRANSITION_RETRY = "fade"
@@ -52,7 +48,6 @@ TRANSITION_TIME = 0.55          # seconds for cover; reveal takes the same
 # ---- hand-off state defaults (docs/15) ----
 HYPE_START, HYPE_MIN, HYPE_MAX = 40, 0, 100
 MAX_STARS_PER_SCENE = 3
-MAX_RETRIES_BEFORE_SKIP_OFFER = 3
 
 # ---- speakers: bubble colours + blip voice (pitch in Hz) ----
 SPEAKERS = {
@@ -94,7 +89,6 @@ CAM_DRIFT_AMPLITUDE = (14.0, 9.0)   # idle sway: scenes are never still (Quality
 CAM_DRIFT_SPEED = (0.31, 0.43)
 
 # ---- audio ----
-AUDIO_ORDER = ("directsound", "openal", "silent")   # pyglet driver preference on Windows
 SAMPLE_RATE = 22050
 VOL_MASTER = 0.9
 VOL_BUS = dict(music=0.45, amb=0.8, sfx=0.9, blip=0.35)
@@ -116,11 +110,8 @@ PARTICLES = {
     "confetti": dict(colors=[(255, 90, 90), (255, 210, 60), (90, 200, 255), (140, 230, 120), (240, 130, 220)], size=(8, 14), speed=(300, 800), life=(1.4, 2.6), gravity=700, drag=1.4, shape="confetti", grow=1.0, alpha=255, angle=(55, 125)),
 }
 
-# ---- rig ----
+# ---- character breathing (all scenes) ----
 RIG_BREATHE_AMOUNT, RIG_BREATHE_SPEED = 0.018, 2.1
-RIG_BLINK_EVERY = (2.0, 5.0)
-RIG_LEG_SWING_DEG = 28.0
-RIG_STEP_RATE = 2.4             # steps per second at speed 1.0
 
 # ---- post fx ----
 VIGNETTE_STRENGTH = 0.62        # 0..1 alpha at corners
@@ -131,18 +122,15 @@ GRADE_TINT = (255, 214, 160, 18)  # warm fast-food colour grade
 # ---- HUD ----
 HUD_MARGIN = 28
 HYPE_BAR_W, HYPE_BAR_H = 320, 30
-HUD_POP_TIME = 0.4
 ID_CARD_HOLD = 1.2              # seconds the employee card stays on screen
 
-# ---- demo mode (placeholder flow / recorder) ----
-DEMO_SCENE_SECONDS = 0.8
+# ---- demo mode (F8 self-playing bot) ----
 DEMO_TRANSITION_TIME = 0.28
 DEMO_CPS_MULT = 3.0
 DEMO_AUTO_ADVANCE = 0.25
-DEMO_FAIL_SCENE = 5             # demo fails this scene once to show game over -> retry
 DEMO_GAMEOVER_SECONDS = 0.9
 
-# ---- dev keys ----
+# ---- window keys: F6 / F7 window size, F11 fullscreen, Esc (flow.dev_key) ----
 DEV_KEYS = True
 
 # ---- art prep (tools/prep_assets.py, docs/13 section 7) ----
@@ -208,7 +196,7 @@ S3_HOOD_SCALE = 0.85            # vent_hood above the fryer and the griddle
 S3_HOOD_BOTTOM_Y = 700
 S3_FLUE_W = 120
 S3_GAUGE_Y = 34                 # gauges / plates on the counter front
-S3_GAUGE_W, S3_GAUGE_H = 300, 22
+S3_GAUGE_W = 300
 # ticket rail (top centre). ticket_blank is 180x385 px with three grey lines.
 S3_TICKET_SCALE = 0.8
 S3_TICKET_SLOT_X0, S3_TICKET_SLOT_DX = 650, 150
@@ -272,10 +260,8 @@ S3_FOAM_TO_LIQUID = 0.35        # fraction of collapsed foam that stays as liqui
 S3_SODA_OK = (0.80, 1.0)        # settled level: below = top up, above 1.0 = overflow
 S3_SODA_PERFECT_HI = 0.95
 S3_SODA_SETTLE = 1.0            # seconds after release before the level is judged
-S3_CUP_W, S3_CUP_H = 92, 150     # cup is drawn in code (clear plastic, starts empty)
 S3_NOZZLE_FRAC = dict(sprite=0.09, cola=0.90)   # nozzle x as a fraction of the dispenser width
 S3_NOZZLE_TIP_FRAC = 0.731      # nozzle tip y as a fraction of the dispenser height from the top
-S3_CUP_INNER = (0.44, 0.29, -0.46, 0.42)       # liquid polygon: half-width top, half-width bottom, y bottom, y top (x cup size)
 S3_LIQUID_COL = dict(cola=(62, 28, 18, 225), sprite=(190, 238, 175, 215))
 S3_FOAM_COL = dict(cola=(255, 244, 225), sprite=(240, 255, 246))
 S3_PUDDLE_SCALE, S3_PUDDLE_FADE = 0.55, 6.0
@@ -641,7 +627,6 @@ S1_WALK_OFF_S = 2.5             # ... in this many seconds (docs/03)
 S1_STEP_EVERY = 0.32            # footstep sound interval while walking
 S1_SEAT_CHOICES = ("window", "aircon", "anywhere")   # stored in S.choices["seat"] (later gags read it)
 S1_SEAT_HYPE = (4, 4, 8)
-S1_EXPLORE_S = 14.0             # free look-around time (click hotspots) before the scene moves on
 S1_HOTSPOT_HYPE = 2
 S1_HOTSPOTS = {                 # id -> (cx, cy, w, h) in game px; jokes live in dialogue.json s1.hot.<id>
     "menu": S12_MENU_RECT,
@@ -796,7 +781,6 @@ S2_BOT_CHOICE = 0               # 0 = Run: shows the trip gag
 # docs/16 pairs S4 with the finale. The finale is scene 7 (between S6 and the DiningView hand-off).
 # =====================================================================================
 SCENE_TITLES[7] = "FIN The Inspector's Verdict"
-SCENE_BG[7] = (40, 34, 30)
 TRANSITION_AFTER[7] = "iris"
 PARTICLES.update({
     "crumb": dict(colors=[(214, 160, 80), (240, 200, 120), (120, 70, 40), (250, 240, 200)], size=(4, 9), speed=(250, 620), life=(0.6, 1.2), gravity=1400, drag=0.5, shape="circle", grow=0.9, alpha=255, angle=(20, 160)),
@@ -824,15 +808,11 @@ S4_PONDER_S = 1.6               # Xue Xian's "..." thought bubble
 
 # ---- S4 mise-en-place montage: ingredients fly onto the tray one by one ----
 S4_SIDE_X = (430, 1530)         # Xue Xian / Sean step aside to these x for the montage
-S4_COUNTER = (960, 0, 860, 0.9) # prep counter (steel_counter crop): centre x, bottom y, crop width px, scale
 S4_TRAY = (960, 1.55)           # the proposal's orange tray (tray.png) on the counter: centre x, scale (520 px wide art -> ~800 px)
 S4_TRAY_SINK = 8                # the tray's underside overlaps the counter / Sean's palms by this many px
 S4_CARRY_HANDS = (0, 381)       # palms position from Sean's feet, in sean_carry sprite px (palms ~405 px up the canvas, minus the 24 px feet pad)
 S4_CARRY_TRAY_W = 400           # tray width in Sean's hands
 S4_LIFT_ARC = 60                # the loaded tray hops a little on its way to Sean's hands
-S4_FLY_TIME = 0.55              # seconds per item flight
-S4_FLY_EVERY = 0.42             # auto gap between items (Space/click throws the next one sooner)
-S4_FLY_ARC = 260                # extra height of the flight arc
 S4_GROWL_AT = 4                 # after this many items, Jayvee's stomach growls from far away
 S4_GROWL_AT_XY = (430, 860)     # where GRRRUMBLE pops up (Jayvee is off to the left, in the dining area)
 S4_ITEMS = [                    # (asset id, x on the tray, gy, scale, label[, index of the item it rests ON])
@@ -952,7 +932,7 @@ VOL_TOAST_S = 1.2               # seconds the "VOLUME 70%" label stays on screen
 # ---- presenter mode (live demo, docs/16 section 4). NOT the same as --demo (= the self-playing bot) ----
 #   Ctrl+F1..Ctrl+F6 jump to S1..S6, Ctrl+F7 = finale (always on; see GENERAL block at the end of this file).
 #   F8 = presenter mode on/off (DEMO tag). While ON: F9 = safe mode, F10 = force a fail.
-#   Plain F1..F7 are always the dev keys (F1 overlay, F2 next, ...).
+#   F6 / F7 window size, F11 fullscreen, Esc leaves fullscreen (DEV_KEYS).
 W2_SAFE_STARS = 3               # safe mode: a failed scene is "rescued" and counts as passed with this many stars (3 = full marks, Sean 15 Nov)
 W2_BANNER_S = 2.2               # seconds the "SAVED BY THE MANAGER!" banner stays
 W2_SAFE_SFX = ("sting_success", 0.8)
@@ -1069,7 +1049,6 @@ JUMP_KEYS_NEED_CTRL = True
 # ---- consistency pass (13 Nov): same look as the teammates' parts (ui.py, text_bar.png, button PNGs) ----
 TEAM_IMG_DIR = ROOT / "assets" / "images"       # the group's shared images (same paths as their branches)
 TEAM_SND_DIR = ROOT / "assets" / "sounds"
-GROUP_SCENE_NO = 3                              # Part 3 is the group's Scene 3 (Outside = 1, Dining fight = 4)
 # dialogue bar = s4_common.DialogueBar: text_bar.png 1240 px wide, 10 px above the bottom edge
 DIALOGUE_BAR = True                             # False = the old speech bubbles + narrator strip
 BAR_W, BAR_BOTTOM = 960, 10                     # 960 (team: 1240) so it covers less of the characters
@@ -1243,7 +1222,6 @@ ANIM_FRAME_DX = {
     "xuexian_talk": -16, "xuexian_talk_shut": -16,
 }
 ANIM_FRAME_SCALE = {}              # e.g. {"<id>": 1.05} if an edited frame comes back smaller than its idle
-ANIM_ALIGN_TOL_PX = 6             # tests/anim_check.py: a frame whose body is further than this from idle fails
 ANIM_CONTACT_DROP = 8               # px the body dips on contact frames (a, c) when real walk frames are shown
 # squash "kicks" are Spring impulses (same units as actor.squash.kick(-7) on a landing)
 ANIM_START_SQUASH = 4.0             # anticipation when a walk starts
@@ -1357,8 +1335,6 @@ S3_HANDLE_ANGLE = 42
 S3_HANDLE_ROD = 52                  # wire neck length
 S3_HANDLE_GRIP = 135                # long red grip
 S3_HANDLE_GRAB = 36
-S3_HANDLE_STRUT = 22                # gap between the two neck struts at the rim
-S3_HANDLE_COL = (205, 38, 44)
 
 # --- S3 basket handle v3 (14 Nov): back to the first handle (Sean's choice); overrides v2 values ---
 S3_HANDLE_ANGLE = 38
