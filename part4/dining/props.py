@@ -51,16 +51,16 @@ class DiningPropsRenderer:
     def draw_slash(self, slash_t: float):
         if slash_t <= 0:
             return
-        prog = 1.0 - slash_t / 0.65
-        alpha = int(255 * (1.0 - prog))
+        prog = max(0.0, min(1.0, 1.0 - slash_t / 0.65))
+        alpha = int(max(0, min(255, 255 * (1.0 - prog))))
         ty = self.surface_y(TRAY_D) + 15
         x1, y1 = TRAY_X - 220, ty - 30
         x2, y2 = TRAY_X + 220, ty + 50
 
         # Layer 1: Wide electric cyan glow
-        arcade.draw_line(x1, y1, x2, y2, (80, 225, 255, int(alpha * 0.60)), 24)
+        arcade.draw_line(x1, y1, x2, y2, (80, 225, 255, int(max(0, min(255, alpha * 0.60)))), 24)
         # Layer 2: Radiant cyan line
-        arcade.draw_line(x1, y1, x2, y2, (140, 240, 255, int(alpha * 0.85)), 12)
+        arcade.draw_line(x1, y1, x2, y2, (140, 240, 255, int(max(0, min(255, alpha * 0.85)))), 12)
         # Layer 3: Sharp pure white core blade
         arcade.draw_line(x1, y1, x2, y2, (255, 255, 255, alpha), 4)
 
@@ -71,6 +71,14 @@ class DiningPropsRenderer:
             k = (1.0 - prog / 0.45) * 35.0
             arcade.draw_line(TRAY_X - k, ty + 10, TRAY_X + k, ty + 10, (255, 255, 255, alpha), 3)
             arcade.draw_line(TRAY_X, ty + 10 - k, TRAY_X, ty + 10 + k, (255, 255, 255, alpha), 3)
+
+        # Expanding radial shockwave ring on deflection
+        if prog < 0.50:
+            ring_p = max(0.0, min(1.0, prog / 0.50))
+            ring_r = 10.0 + ring_p * 85.0
+            ring_a = int(max(0, min(255, 220 * (1.0 - ring_p))))
+            arcade.draw_circle_outline(TRAY_X, ty + 10, ring_r, (120, 235, 255, ring_a), max(1.0, 4.5 * (1.0 - ring_p)), num_segments=24)
+            arcade.draw_circle_outline(TRAY_X, ty + 10, ring_r * 0.72, (255, 255, 255, int(max(0, min(255, ring_a * 0.75)))), 2, num_segments=20)
 
     def draw_props(self, view):
         items = []

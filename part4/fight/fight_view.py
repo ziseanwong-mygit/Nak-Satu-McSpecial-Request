@@ -80,6 +80,8 @@ class FightView(arcade.View):
         self.bash_t = 0.0              # >0 while a bash can still parry
         self.bash_hit = False
         self.bash_cd = 0.0
+        self.parry_rings = []          # [x, y, age, max_age, max_r]
+        self.hitstop = 0.0             # micro-freeze hitstop on heavy clashes/parries
         self.lane_cd = 0.0
         self.sean_hurt = 0.0
         self.sean_block = 0.0
@@ -305,17 +307,13 @@ class FightView(arcade.View):
         mult = self._combo_mult()
         self._add_meter(BLOCK_METER * mult)
         self.sean_block = 0.14
-        if self.combo < 3:
-            colors = [(255, 255, 255), (255, 220, 120)]
-        elif self.combo < 6:
-            colors = [(120, 220, 255), (255, 255, 255), (60, 180, 255)]
-        elif self.combo < 10:
-            colors = [(255, 214, 60), (255, 255, 255), (255, 160, 40)]
-        else:
-            colors = [(255, 80, 40), (255, 220, 60), (255, 255, 255)]
-        count = 10 if self.combo < 6 else (14 if self.combo < 10 else 20)
-        self.fx.burst(HIT_X + 20, item["y"], count, colors, speed=(120, 420), size=(4, 9))
+        # Defensive warm-amber / copper crumbs & sparks bouncing down
+        colors = [(255, 205, 80), (240, 150, 40), (255, 235, 150)]
+        count = 10 if self.combo < 6 else (14 if self.combo < 10 else 18)
+        self.fx.burst(HIT_X + 20, item["y"], count, colors, speed=(80, 260), size=(3, 7), gravity=600)
         self.sfx.play("tray_block_sound", 0.8)
+        self.shake = max(self.shake, 0.06)
+        self.shake_amp = 3
 
     def _parry(self, item):
         self.bash_hit = True
@@ -327,18 +325,26 @@ class FightView(arcade.View):
         item["vx"] = abs(item["speed"]) * 1.5
         item["spin"] *= -1.6
         self.sean_block = 0.18
+        # High-voltage electric cyan & neon blue lightning parry sparks
         if self.combo < 6:
-            colors = [(255, 255, 255), (120, 220, 255), (255, 236, 120)]
+            colors = [(100, 240, 255), (255, 255, 255), (50, 190, 255)]
         elif self.combo < 10:
-            colors = [(255, 214, 60), (255, 255, 255), (120, 220, 255), (255, 140, 40)]
+            colors = [(120, 245, 255), (255, 255, 255), (255, 236, 120), (60, 200, 255)]
         else:
-            colors = [(255, 80, 40), (255, 220, 60), (255, 255, 255), (255, 140, 40)]
-        count = 18 if self.combo < 6 else (24 if self.combo < 10 else 32)
-        self.fx.burst(HIT_X + 20, item["y"], count, colors, speed=(160, 560), size=(5, 12))
-        self.sfx.play("s4_parry", 0.9)
+            colors = [(255, 240, 140), (100, 240, 255), (255, 255, 255), (255, 120, 60)]
+        count = 20 if self.combo < 6 else (28 if self.combo < 10 else 36)
+        self.fx.burst(HIT_X + 20, item["y"], count, colors, speed=(240, 720), size=(5, 13), gravity=150)
+        self.sfx.play("s4_parry", 0.95)
+
+        # Expanding circular parry shockwave ring
+        ring_r = 135.0 if item.get("heavy") else 95.0
+        ring_dur = 0.28 if item.get("heavy") else 0.22
+        self.parry_rings.append([HIT_X + 20, item["y"], 0.0, ring_dur, ring_r])
+        self.hitstop = 0.04  # brief hitstop crunch
+
         if item.get("heavy"):
-            self.flash = 0.22
-            self.shake, self.shake_amp = 0.18, 7
+            self.flash = 0.25
+            self.shake, self.shake_amp = 0.20, 8
             if self.projectiles.danger_telegraph and self.projectiles.danger_telegraph.get("lane") == item.get("lane"):
                 self.projectiles.danger_telegraph = None
 
@@ -425,6 +431,14 @@ class FightView(arcade.View):
         for s in self.splashes:
             s[2] += dt
         self.splashes = [s for s in self.splashes if s[2] < 0.45]
+        for r in self.parry_rings:
+            r[2] += dt
+        self.parry_rings = [r for r in self.parry_rings if r[2] < r[3]]
+
+        if self.hitstop > 0:
+            self.hitstop = max(0.0, self.hitstop - dt)
+            return
+
         self.sean_hurt = max(0.0, self.sean_hurt - dt)
         self.sean_block = max(0.0, self.sean_block - dt)
         self.jay_hurt = max(0.0, self.jay_hurt - dt)
@@ -579,8 +593,17 @@ class FightView(arcade.View):
         self.ultimate.draw_chair(self)
 
         for x, y, age, sc in self.splashes:
-            a = 255 * (1 - age / 0.45)
-            self.splash.draw_center(x, y, sc * (0.5 + age * 1.2) * 0.75, int(a))
+            a = int(max(0, min(255, 255 * (1 - age / 0.45))))
+            self.splash.draw_center(x, y, sc * (0.5 + age * 1.2) * 0.75, a)
+
+        # Expanding circular parry shockwave rings
+        for rx, ry, age, max_age, max_r in self.parry_rings:
+            p = max(0.0, min(1.0, age / max_age))
+            rad = 14.0 + p * max_r
+            ra = int(max(0, min(255, 240 * (1.0 - p ** 1.4))))
+            arcade.draw_circle_outline(rx, ry, rad, (100, 240, 255, ra), max(2.0, 5.0 * (1.0 - p)), num_segments=24)
+            arcade.draw_circle_outline(rx, ry, rad * 0.72, (255, 255, 255, int(max(0, min(255, ra * 0.8)))), 2, num_segments=20)
+
         self.fx.draw()
 
         if self.state == ULT:

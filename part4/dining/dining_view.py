@@ -74,6 +74,7 @@ class DiningView(arcade.View):
         self.burger_bites = 0
         self.soda_fizz_done = False
         self.fries_crumb_done = False
+        self.bubble_timer = 0.0
         self.leaving = False
         self.handicap = False
         self.fade = 255.0
@@ -170,19 +171,26 @@ class DiningView(arcade.View):
         if self.slash_t > 0:
             self.slash_t = max(0.0, self.slash_t - dt)
 
-        # Hot food steam
+        # Hot food steam (modulated thermal breathing cycle)
         self.steam_timer += dt
-        if self.steam_timer >= 0.10:
+        wave = 0.5 + 0.5 * math.sin(self.clock * 2.8)
+        steam_interval = 0.08 + 0.07 * wave
+        if self.steam_timer >= steam_interval:
             self.steam_timer = 0.0
             if self.burger_scale > 0.05:
                 for mx in (SEAN_MEAL_X, JAY_MEAL_X):
-                    self.fx.burst(mx + random.uniform(-16, 16), self.props.surface_y(0.10) + 16, 1,
-                                  [(255, 255, 255), (245, 242, 240)],
-                                  speed=(12, 32), life=(0.8, 1.4), size=(6, 12), gravity=-45, spread=(75, 105))
+                    drift_x = math.sin(self.clock * 1.5 + mx) * 5.0
+                    self.fx.burst(mx + drift_x + random.uniform(-14, 14), self.props.surface_y(0.10) + 16, 1,
+                                  [(255, 255, 255), (245, 245, 250)],
+                                  speed=(14, 38), life=(1.1, 1.7), size=(8, 16), gravity=-48, spread=(75, 105),
+                                  kind="steam")
             if self.pile_scale > 0.1:
-                self.fx.burst(TRAY_X + random.uniform(-28, 28), self.props.surface_y(TRAY_D) + 24, 1,
-                              [(255, 255, 255), (255, 250, 235)],
-                              speed=(12, 35), life=(0.8, 1.4), size=(6, 13), gravity=-45, spread=(75, 105))
+                # Fry tray emits warm golden-tinted culinary steam
+                drift_x = math.sin(self.clock * 1.5) * 6.0
+                self.fx.burst(TRAY_X + drift_x + random.uniform(-26, 26), self.props.surface_y(TRAY_D) + 24, 1,
+                              [(255, 255, 255), (255, 250, 230), (250, 246, 236)],
+                              speed=(14, 40), life=(1.1, 1.7), size=(8, 18), gravity=-48, spread=(75, 105),
+                              kind="steam")
 
         kind = self.step["kind"]
         if kind == "pour":
@@ -196,7 +204,7 @@ class DiningView(arcade.View):
             if self.t >= 2.4:
                 self._advance()
         elif kind == "eat":
-            self._update_eating()
+            self._update_eating(dt)
         elif kind == "qte":
             self.qte.update(dt, self)
 
@@ -207,7 +215,7 @@ class DiningView(arcade.View):
         else:
             self.fade = max(0.0, self.fade - 420 * dt)
 
-    def _update_eating(self):
+    def _update_eating(self, dt: float):
         # Phase 1: Burgers
         if self.t < 1.8:
             self.burger_scale = max(0.0, 1.0 - (self.t / 1.5))
@@ -236,10 +244,15 @@ class DiningView(arcade.View):
             if self.t >= 1.9 and not self.soda_fizz_done:
                 self.soda_fizz_done = True
                 self.sfx.play("s4_splash", 0.75)
-            for dx in (SEAN_DRINK_X, JAY_DRINK_X):
-                self.fx.burst(dx + random.uniform(-6, 6), self.props.surface_y(0.72) + 38, 1,
-                              [(255, 255, 255), (170, 220, 255), (210, 240, 255)],
-                              speed=(20, 65), life=(0.4, 0.8), size=(3, 6), gravity=-140, spread=(70, 110))
+            self.bubble_timer += dt
+            if self.bubble_timer >= 0.16:
+                self.bubble_timer = 0.0
+                for dx in (SEAN_DRINK_X, JAY_DRINK_X):
+                    for _ in range(random.randint(1, 2)):
+                        self.fx.burst(dx + random.uniform(-6, 6), self.props.surface_y(0.72) + 38, 1,
+                                      [(180, 225, 255), (210, 240, 255), (255, 255, 255)],
+                                      speed=(25, 75), life=(0.8, 1.4), size=(4, 9), gravity=-90, spread=(70, 110),
+                                      kind="bubble")
         # Phase 3: Shared Fries
         else:
             self.burger_scale = 0.0

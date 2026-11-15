@@ -89,6 +89,7 @@ class QTEManager:
         self.hit_x = self.jx
         self.grab = False
         self.slapped = False
+        self.slap_ring = 0.0
 
         self.step = 0
         self.step_t = 0.0
@@ -111,6 +112,8 @@ class QTEManager:
         self.step = 0
         self.step_t = 0.0
         self.key_t = 0.0
+        self.slapped = False
+        self.slap_ring = 0.0
         view.sean_pose, view.jay_pose = "surprised", "grin"
         view.angry_on = False
         view.sfx.play("s4_qte", 0.9)
@@ -229,10 +232,14 @@ class QTEManager:
         else:
             if not self.slapped:
                 self.slapped = True
+                self.slap_ring = 0.0
                 view.shake = 0.3
                 view.fx.burst(contact + 30, ny, 26, [(255, 255, 255), (255, 236, 120), (255, 160, 60)],
                               speed=(200, 700), size=(8, 18), gravity=200)
                 view.sfx.play("s4_hit", 0.9)
+            else:
+                self.slap_ring += 1 / 60  # approximate dt for ring expansion
+
             out = ease_in((t - 0.10) / 0.5)
             self.jx = self.hit_x + out * 1100
             self.sx = contact + min(40.0, (self.jx - self.hit_x) * 0.15)
@@ -259,6 +266,15 @@ class QTEManager:
             self.hand_grab.draw(self.jx, y, HAND_SCALE * pop, alpha)
         else:
             self.hand_open.draw(self.jx, y, HAND_SCALE, alpha)
+
+        # Expanding radial shockwave ring on hand slap interception
+        if self.slapped and self.slap_ring < 0.35:
+            rp = max(0.0, min(1.0, self.slap_ring / 0.35))
+            rr = 15.0 + rp * 90.0
+            ra = int(max(0, min(255, 240 * (1.0 - rp))))
+            cx_impact = self.hit_x - JAY_FINGER_DX * HAND_SCALE + 24
+            arcade.draw_circle_outline(cx_impact, y + 10, rr, (255, 235, 120, ra), max(2.0, 5.0 * (1.0 - rp)), num_segments=24)
+            arcade.draw_circle_outline(cx_impact, y + 10, rr * 0.72, (255, 255, 255, int(max(0, min(255, ra * 0.8)))), 2, num_segments=20)
 
     def draw_ui(self, clock: float):
         if self.phase == "window":
@@ -288,7 +304,15 @@ class QTEManager:
             p = ease_back(self.t / 0.3)
             ok = self.result
             self.result_txt.text = "BLOCKED!" if ok else "TOO SLOW!"
-            self.result_txt.color = (120, 235, 140) if ok else (255, 90, 70)
             self.result_txt.font_size = 84 * max(0.05, p)
+            # Render punchy drop shadow first, then glowing front text
+            shadow_col = (10, 50, 20, int(200 * min(1.0, p))) if ok else (60, 15, 10, int(200 * min(1.0, p)))
+            self.result_txt.color = shadow_col
+            self.result_txt.x = W / 2 + 4
+            self.result_txt.y = 816.0
+            self.result_txt.draw()
+
+            self.result_txt.color = (130, 245, 150) if ok else (255, 95, 75)
+            self.result_txt.x = W / 2
             self.result_txt.y = 820.0
             self.result_txt.draw()

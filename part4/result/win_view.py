@@ -212,6 +212,22 @@ class WinView(arcade.View):
         arcade.draw_ellipse_filled(SEAN_POS[0], SEAN_POS[1] - 6, 330, 46, (0, 0, 0, 90))
         bounce = abs(math.sin(self.t * 3.5)) * 10
         self.sean.draw(SEAN_POS[0], SEAN_POS[1] + bounce, SEAN_SCALE)
+
+        # Golden trophy nugget shimmer glint in Sean's hand
+        hx, hy = self.sean.hand(flip=False, scale=SEAN_SCALE)
+        nug_x, nug_y = SEAN_POS[0] + hx + 10, SEAN_POS[1] + bounce + hy + 12
+        glint_cycle = (self.t * 1.5) % 2.0
+        if glint_cycle < 0.65:
+            gp = glint_cycle / 0.65
+            g_alpha = int(max(0, min(255, 240 * math.sin(gp * math.pi))))
+            g_len = 16.0 * math.sin(gp * math.pi)
+            g_rot = self.t * 40.0
+            rad = math.radians(g_rot)
+            ca, sa = math.cos(rad), math.sin(rad)
+            arcade.draw_line(nug_x - g_len * ca, nug_y - g_len * sa, nug_x + g_len * ca, nug_y + g_len * sa, (255, 255, 255, g_alpha), 3)
+            arcade.draw_line(nug_x + g_len * sa, nug_y - g_len * ca, nug_x - g_len * sa, nug_y + g_len * ca, (255, 255, 255, g_alpha), 3)
+            arcade.draw_circle_filled(nug_x, nug_y, max(1.0, 5.0 * math.sin(gp * math.pi)), (255, 235, 120, g_alpha))
+            arcade.draw_circle_filled(nug_x, nug_y, max(1.0, 2.5 * math.sin(gp * math.pi)), (255, 255, 255, g_alpha))
         # Jayvee slumped on his chair, dizzy
         cx, cy = CHAIR_POS
         arcade.draw_ellipse_filled(cx, cy - 4, 440, 60, (0, 0, 0, 100))      # floor shadow under the chair

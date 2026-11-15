@@ -198,7 +198,10 @@ class ProjectileManager:
                         view._sean_hit(it)
                     continue
             else:
-                # Reflected item flying back at Jayvee
+                # Reflected item flying back at Jayvee: emit high-speed electric parry trail sparks
+                view.fx.burst(it["x"] - 15, it["y"] + random.uniform(-4, 4), 1,
+                              [(100, 240, 255), (180, 250, 255), (255, 255, 255)],
+                              speed=(20, 80), spread=(160, 200), life=(0.14, 0.28), size=(3, 6), gravity=40)
                 if it["x"] >= JAY_HIT_X:
                     floor_hp = 0.0 if view.round == 1 else JAY_FLOOR
                     view.jay_hp = max(floor_hp, view.jay_hp - JAY_REFLECT_DAMAGE)
@@ -240,11 +243,24 @@ class ProjectileManager:
                     gx = it["x"] - it["vx"] * (g * 0.024)
                     gp = max(0.0, min(1.0, (it["x0"] - gx) / (it["x0"] - HIT_X)))
                     gy = self.eval_item_y(it, gp)
-                    ghost_a = int(90 * (1 - g * 0.35))
+                    ghost_a = int(max(0, min(255, 90 * (1 - g * 0.35))))
                     it["img"].draw_center(gx, gy, it["scale"] * 0.92, ghost_a, it["angle"] - g * 14, tint=ghost_col)
 
+            elif it["state"] != "in":
+                # High-speed reflected contrail afterimages with electric parry tint
+                trail_tint = (110, 235, 255)
+                for g in (2, 1):
+                    gx = it["x"] - it["vx"] * (g * 0.016)
+                    gy = it["y"]
+                    ghost_a = int(max(0, min(255, 120 * (1 - g * 0.38))))
+                    it["img"].draw_center(gx, gy, it["scale"] * (1.0 - g * 0.06), ghost_a, it["angle"] - g * 12, tint=trail_tint)
+
             arcade.draw_circle_filled(it["x"], it["y"], r, (10, 8, 20, 120))
-            if it["heavy"] and it["state"] == "in":
+            if it["state"] != "in":
+                # Glowing electric parry speed ring around reflected item
+                pulse = 1.0 + 0.08 * math.sin(view.t * 22)
+                arcade.draw_circle_outline(it["x"], it["y"], r * 1.20 * pulse, (90, 230, 255, 230), 4)
+            elif it["heavy"] and it["state"] == "in":
                 pulse = 1.0 + 0.08 * math.sin(view.t * 16)
                 arcade.draw_circle_outline(it["x"], it["y"], r * 1.15 * pulse, (255, 70, 60, 235), 6)
             else:

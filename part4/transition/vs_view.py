@@ -241,7 +241,6 @@ class VsView(arcade.View):
             return
         self.leaving = True
         self.flash = 1.0
-        self.sfx.play("s4_round", 0.85)
 
     def on_key_press(self, symbol, modifiers):
         if symbol == arcade.key.F11:
@@ -281,7 +280,7 @@ class VsView(arcade.View):
         self.t += dt
         self.fx.update(dt)
         self.shake = max(0.0, self.shake - dt)
-        self.flash = max(0.0, self.flash - dt * 3.2)
+        self.flash = max(0.0, self.flash - dt * 4.2)
 
         if not self._started and self.t > T_SLIDE[0]:
             self._started = True
@@ -292,8 +291,18 @@ class VsView(arcade.View):
             self.flash = 1.0
             self.shake = 0.45
             self.sfx.play("s4_hit", 1.0)
-            for cx, cols in ((W / 2 - 70, [(255, 236, 120), (255, 255, 255)]), (W / 2 + 70, [(120, 200, 255), (255, 255, 255)])):
-                self.fx.burst(cx, H / 2, 30, cols, speed=(250, 900), size=(8, 18), gravity=0)
+            # Left side (Sean): High-energy volcanic fiery red & gold clash streaks
+            self.fx.burst(W / 2 - 80, H / 2, 36,
+                          [(255, 60, 40), (255, 140, 40), (255, 235, 120), (255, 255, 255)],
+                          speed=(300, 950), size=(8, 18), gravity=0)
+            # Right side (Jayvee): High-voltage electric cyan & neon blue clash streaks
+            self.fx.burst(W / 2 + 80, H / 2, 36,
+                          [(40, 160, 255), (90, 220, 255), (180, 240, 255), (255, 255, 255)],
+                          speed=(300, 950), size=(8, 18), gravity=0)
+            # Center lightning detonation core
+            self.fx.burst(W / 2, H / 2 + 10, 20,
+                          [(255, 255, 255), (255, 245, 180)],
+                          speed=(200, 650), size=(10, 20), gravity=0)
 
         # Trigger How to Play card popup
         if not self.leaving:
@@ -338,6 +347,15 @@ class VsView(arcade.View):
 
         self._draw_names(t)
         self._draw_bolt(t)
+
+        # Dual clash shockwave ring expanding from center
+        if self._bolt_done and (t - T_BOLT) < 0.38:
+            rp = max(0.0, min(1.0, (t - T_BOLT) / 0.38))
+            rr = 20.0 + rp * 260.0
+            ra = int(max(0, min(255, 240 * (1.0 - rp))))
+            arcade.draw_circle_outline(W / 2, H / 2 + 10, rr, (255, 220, 100, ra), max(2.0, 6.0 * (1.0 - rp)), num_segments=36)
+            arcade.draw_circle_outline(W / 2, H / 2 + 10, rr * 0.78, (120, 230, 255, int(max(0, min(255, ra * 0.8)))), 3, num_segments=30)
+
         self.fx.draw()
         arcade.draw_texture_rect(self.scan, arcade.rect.LBWH(0, 0, W, H))
         ui.draw_vignette()

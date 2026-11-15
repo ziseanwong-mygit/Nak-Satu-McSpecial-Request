@@ -54,8 +54,14 @@ _IMG = {}
 
 
 def _col(c):
-    """Tuples -> arcade Color (draw_texture_rect needs a Color object)."""
-    return arcade.color.WHITE if not c else arcade.types.Color(*c[:3], c[3] if len(c) > 3 else 255)
+    """Tuples -> arcade Color (draw_texture_rect needs a Color object). Strictly clamped to [0, 255]."""
+    if not c:
+        return arcade.color.WHITE
+    r = int(max(0, min(255, c[0])))
+    g = int(max(0, min(255, c[1])))
+    b = int(max(0, min(255, c[2])))
+    a = int(max(0, min(255, c[3]))) if len(c) > 3 else 255
+    return arcade.types.Color(r, g, b, a)
 
 
 class Img:
@@ -84,12 +90,12 @@ class Img:
             ax = self.w - 1 - ax
         rect = arcade.rect.LBWH(x - ax * scale, y - ay * scale, self.w * scale, self.h * scale)
         arcade.draw_texture_rect(self.tex_flip if flip else self.tex, rect,
-                                 color=_col(tint), angle=angle, alpha=int(alpha))
+                                 color=_col(tint), angle=angle, alpha=int(max(0, min(255, alpha))))
 
     def draw_center(self, cx, cy, scale=1.0, alpha=255, angle=0.0, flip=False, tint=None):
         arcade.draw_texture_rect(self.tex_flip if flip else self.tex,
                                  arcade.rect.XYWH(cx, cy, self.w * scale, self.h * scale),
-                                 color=_col(tint), angle=angle, alpha=int(alpha))
+                                 color=_col(tint), angle=angle, alpha=int(max(0, min(255, alpha))))
 
     def hand(self, flip=False, scale=1.0):
         """Offset (dx, dy) of the far-right point from the feet; mirrored when flipped."""
@@ -141,35 +147,153 @@ class Sfx:
 
 # --------------------------------------------------------------------------- particles
 class Particles:
+    """Enhanced particle system for Scene 4 with smooth visuals:
+    - Velocity-stretched spark lines for high-speed clash, parry, lightning, and impact explosions.
+    - Soft, wispy translucent steam for hot burgers, fries, and meals (expanding gently with sine fade).
+    - Part 3 style cartoon bubbles (clean outline, top-left specular highlight, and sinusoidal wobble).
+    - 3D tumbling paper flutter rotation for celebration confetti.
+    - Aerodynamic air drag for natural kinetic deceleration.
+    """
+
     def __init__(self):
         self.items = []
 
     def burst(self, x, y, n, colors, speed=(150, 520), life=(0.35, 0.9), size=(5, 12), gravity=900.0,
-              spread=(0, 360)):
+              spread=(0, 360), kind=None):
+        # Auto-classify kind if not explicitly specified
+        if kind is None:
+            if gravity <= -80 and any(len(c) >= 3 and c[2] > 200 and c[0] < 220 for c in colors):
+                kind = "bubble"
+            elif gravity < 0 and any(len(c) >= 3 and c[0] > 230 and c[1] > 230 and c[2] > 220 for c in colors):
+                kind = "steam"
+            elif gravity < 0:
+                kind = "aura"
+            else:
+                kind = "burst"
+
         for _ in range(n):
             a = math.radians(random.uniform(*spread))
             v = random.uniform(*speed)
-            self.items.append([x, y, math.cos(a) * v, math.sin(a) * v, random.uniform(*life), 0.0,
-                               random.uniform(*size), random.choice(colors), gravity])
+            vx = math.cos(a) * v
+            vy = math.sin(a) * v
+            l = random.uniform(*life)
+            sz = random.uniform(*size)
+            col = random.choice(colors)
+            rot = random.uniform(0, 360)
+            vr = random.uniform(-360, 360)
+            # [x, y, vx, vy, life, age, size, col, gravity, kind, rot, vr]
+            self.items.append([x, y, vx, vy, l, 0.0, sz, col, gravity, kind, rot, vr])
 
     def confetti(self, n, colors):
         for _ in range(n):
+            vx = random.uniform(-60, 60)
+            vy = random.uniform(-380, -180)
+            l = random.uniform(3.5, 6.0)
+            sz = random.uniform(8, 16)
+            col = random.choice(colors)
+            rot = random.uniform(0, 360)
+            vr = random.uniform(-500, 500)
             self.items.append([random.uniform(0, SCREEN_WIDTH), SCREEN_HEIGHT + random.uniform(0, 300),
-                               random.uniform(-60, 60), random.uniform(-380, -180), random.uniform(3.5, 6.0), 0.0,
-                               random.uniform(8, 16), random.choice(colors), 0.0])
+                               vx, vy, l, 0.0, sz, col, 0.0, "confetti", rot, vr])
 
     def update(self, dt):
         for p in self.items:
+            kind = p[9]
+            # Air drag: fast particles smoothly decelerate
+            drag = 0.8 if kind == "confetti" else (0.5 if abs(p[2]) + abs(p[3]) > 100 else 0.2)
+            damp = max(0.0, 1.0 - drag * dt)
+            p[2] *= damp
+            p[3] *= damp
+
+            # Motion
             p[0] += p[2] * dt
             p[1] += p[3] * dt
             p[3] -= p[8] * dt
             p[5] += dt
+
+            # Whimsical wobble / gentle mist drift / confetti flutter sway
+            if kind == "bubble":
+                p[0] += math.sin(p[10] + p[5] * 6.0) * 18.0 * dt
+            elif kind == "steam":
+                p[0] += math.sin(p[10] + p[5] * 2.2) * 7.0 * dt
+            elif kind == "confetti":
+                p[0] += math.sin(p[5] * 2.4 + p[0] * 0.008) * 32.0 * dt
+
+            if len(p) > 11:
+                p[10] += p[11] * dt
         self.items = [p for p in self.items if p[5] < p[4]]
 
     def draw(self):
-        for x, y, _, _, life, age, size, col, _ in self.items:
-            a = int(255 * max(0.0, 1 - age / life))
-            arcade.draw_lbwh_rectangle_filled(x - size / 2, y - size / 2, size, size, (*col[:3], a))
+        for p in self.items:
+            x, y, vx, vy, life, age, size, col, grav = p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]
+            if life <= 0:
+                continue
+            k = max(0.0, min(1.0, age / life))
+            kind = p[9] if len(p) > 9 else "burst"
+
+            if kind == "confetti":
+                # Smooth 3D flutter rotation
+                rot = p[10] if len(p) > 10 else 0.0
+                flip = abs(math.cos(math.radians(rot)))
+                w = size
+                h = size * 0.55 * (0.2 + 0.8 * flip)
+                a = int(max(0, min(255, 255 * (1.0 - k) * 1.5)))
+                c = (*col[:3], a)
+                # Rotated rectangle polygon
+                rad = math.radians(rot * 0.5)
+                ca, sa = math.cos(rad), math.sin(rad)
+                hw, hh = w / 2, h / 2
+                pts = [
+                    (x - hw * ca - (-hh) * sa, y - hw * sa + (-hh) * ca),
+                    (x + hw * ca - (-hh) * sa, y + hw * sa + (-hh) * ca),
+                    (x + hw * ca - hh * sa,     y + hw * sa + hh * ca),
+                    (x - hw * ca - hh * sa,     y - hw * sa + hh * ca),
+                ]
+                arcade.draw_polygon_filled(pts, c)
+
+            elif kind == "bubble":
+                # Part 3 signature cartoon bubble: outlined circle + cute white specular glint
+                fade = max(0.0, min(1.0, math.sin(k * math.pi)))
+                a = int(max(0, min(255, 210 * fade)))
+                cur_size = size
+                arcade.draw_circle_outline(x, y, cur_size, (*col[:3], a), 2, num_segments=14)
+                arcade.draw_circle_filled(x - cur_size * 0.35, y + cur_size * 0.35, max(1.0, cur_size * 0.22),
+                                          (255, 255, 255, a), num_segments=6)
+
+            elif kind == "steam":
+                # Soft wispy steam (never dark/harsh smoke): gentle expansion, soft translucent alpha
+                fade = max(0.0, min(1.0, math.sin(k * math.pi)))
+                a = int(max(0, min(255, 85 * fade)))  # Part 3 uses alpha=90
+                cur_size = size * (1.0 + 1.2 * k)
+                arcade.draw_circle_filled(x, y, cur_size, (*col[:3], a), num_segments=14)
+
+            elif grav < 0:
+                # Upward floating auras / embers
+                fade = max(0.0, min(1.0, math.sin(k * math.pi)))
+                base_a = col[3] if len(col) > 3 else 180
+                a = int(max(0, min(255, base_a * fade)))
+                cur_size = size * (1.0 + 0.5 * k)
+                arcade.draw_circle_filled(x, y, cur_size, (*col[:3], a))
+
+            else:
+                spd = math.hypot(vx, vy)
+                if spd > 120:
+                    # High-speed sparks (lightning clash, parry, bash, impact explosions):
+                    # Directional velocity streak with glowing core
+                    a = int(max(0, min(255, 255 * (1.0 - k ** 1.5))))
+                    tail_t = min(0.045, 18.0 / spd)
+                    x_tail = x - vx * tail_t
+                    y_tail = y - vy * tail_t
+                    line_w = max(2.0, size * (1.0 - k * 0.7) * 0.45)
+                    arcade.draw_line(x, y, x_tail, y_tail, (*col[:3], a), line_w)
+                    # Bright spark head
+                    arcade.draw_circle_filled(x, y, line_w * 0.8, (*col[:3], a))
+                else:
+                    # Debris, crumbs, slow sparks:
+                    # Smooth circle that shrinks as it decays
+                    a = int(max(0, min(255, 255 * (1.0 - k))))
+                    cur_size = max(1.0, size * (1.0 - k * 0.6) * 0.5)
+                    arcade.draw_circle_filled(x, y, cur_size, (*col[:3], a))
 
 
 # --------------------------------------------------------------------------- dialogue
