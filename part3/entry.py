@@ -10,7 +10,7 @@ from .flow import Flow
 def _dining_view():
     # Import inside the function to avoid circular imports (docs/15). After Joshua's verdict (finale)
     # the game continues with Scene 4: dining scene -> QTE -> fight -> result (see s4_demo.py).
-    from dining_scene import DiningView
+    from part4 import DiningView
     return DiningView()
 
 

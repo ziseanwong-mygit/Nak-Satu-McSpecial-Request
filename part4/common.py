@@ -20,7 +20,8 @@ from constants import SCREEN_WIDTH, SCREEN_HEIGHT
 import ui
 from ui import FONT, FONT_BOLD
 
-ASSET_DIR = os.path.join(os.path.dirname(__file__), "assets")
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSET_DIR = os.path.join(BASE_DIR, "assets")
 IMAGE_DIR = os.path.join(ASSET_DIR, "images")
 S4_DIR = os.path.join(IMAGE_DIR, "s4")
 SOUND_DIR = os.path.join(ASSET_DIR, "sounds")
