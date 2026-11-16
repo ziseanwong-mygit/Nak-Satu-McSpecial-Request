@@ -171,14 +171,17 @@ def add_item(cart, item):
 
 #for final price
 def cart_total(cart):
+    """Price of everything in the cart, in RM."""
     return sum(PRICE[item] * n for item, n in cart.items())
 
 #money format
 def rm(amount):
+    """Formats a price the way the menu shows it, e.g. "RM 15.95"."""
     return f"RM {amount:.2f}"
 
 #if the user click on the object
 def hit(rect, x, y):
+    """True when the point (x, y) is inside the rectangle: used to check what a click landed on."""
     return rect.left <= x <= rect.right and rect.bottom <= y <= rect.top
 
 # ---------------------------------------------------------------- the dropped coin (simple physics)
@@ -266,6 +269,8 @@ STAMP_TILT = 8             # degrees; arcade.Text turns the other way round, so 
 
 
 class OrderingScene(arcade.View):
+    """The whole ordering scene as one arcade View: the step queue, the camera, the characters, sounds and
+    effects. The guide at the top of this file explains how the steps work."""
     def __init__(self, next_view=None):
         """next_view: makes the view shown when the order is done (the next scene, once it is ready);
         None stays on the "Order placed!" end card."""
@@ -386,6 +391,7 @@ class OrderingScene(arcade.View):
                                "color": random.choice(p["colors"]), "spin": random.uniform(0, 360)})
 
     def _update_particles(self, dt):
+        """Moves every particle by its speed and gravity, and removes the ones whose life is over."""
         for q in self.parts:
             q["age"] += dt
             q["vy"] -= PARTICLES[q["kind"]]["g"] * dt
@@ -394,6 +400,8 @@ class OrderingScene(arcade.View):
         self.parts = [q for q in self.parts if q["age"] < q["life"]]
 
     def _start_say(self):
+        """A dialogue line begins: sets the speaker's pose and name and starts typing into an empty box. (The
+        "Payment successful!" line also stops the aura music.)"""
         _, who, line, pose = self.step
         if self.step == PAID[0]:
             self.stop("aura")                   # "Payment successful!": the aura music ends (the glow lasts to 067)
@@ -418,6 +426,7 @@ class OrderingScene(arcade.View):
         self.body_txt.text = line[:int(self.shown)]
 
     def play_blip(self, who):
+        """Plays one talk blip in `who`'s voice (the tests swap this out to count blips)."""
         self.talk.play(who)
 
     def advance(self):
@@ -431,9 +440,11 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _start_zoom(self):
+        """Remembers where the camera is now and where it must go (a ZOOM target: till, kiosk or out)."""
         self.zoom_from, self.zoom_to = list(self.view), ZOOM[self.step[1]]
 
     def _update_zoom(self, dt):
+        """Glides the camera to its target over ZOOM_SECS, slowing down at the end, then moves on."""
         f = ui.ease_out(self.t_step / ZOOM_SECS)
         self.view = [a + (b - a) * f for a, b in zip(self.zoom_from, self.zoom_to)]
         if self.t_step >= ZOOM_SECS:
@@ -446,6 +457,7 @@ class OrderingScene(arcade.View):
                 for i, item in enumerate(SECTIONS[self.section])}
 
     def _start_order(self):
+        """Opens the order screen in the till style ("pos") or the kiosk style, with an empty cart."""
         self.order_style = self.step[1]
         self._reset_order()
 
@@ -464,6 +476,9 @@ class OrderingScene(arcade.View):
         self.shown_total, self.total_flash = 0.0, 0.0   # the total as displayed (rolls up), and its gold flash
 
     def _click_order(self, wx, wy):
+        """Order screen clicks: a food tile adds that item (it pops and flies into the cart), a tab opens that
+        menu section, Restart empties the cart and Pay Now confirms. While waiting for the kiosk payment, only
+        the bank card can be picked up."""
         if self.card_wait:                              # only the card can be picked up now
             if hit(self.card, wx, wy):
                 self.dragging = True
@@ -509,6 +524,8 @@ class OrderingScene(arcade.View):
         return "processing" if self.t - self.paying < PAY_PROCESS else "approved"
 
     def _update_order(self, dt):
+        """Kiosk payment: when the card is approved, a register ding, sparkles and a small jolt; after PAY_SECS
+        the screen closes and the scene moves on."""
         if self.paying is None:
             return
         if self.pay_stage() == "approved" and self.once("approved"):
@@ -520,6 +537,7 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _start_scare(self):
+        """The kiosk starts asleep (its promo slides loop) and its screen pops up."""
         self.scare_t = None
         self.panel_t0 = self.t
 
@@ -531,12 +549,15 @@ class OrderingScene(arcade.View):
         return "power" if e < SCARE_POWER else "glitch" if e < SCARE_POWER + SCARE_GLITCH else "loading"
 
     def _click_scare(self, wx, wy):
+        """Tapping the sleeping kiosk wakes it: the power-on starts with a click and a chirp."""
         if self.scare_t is None and hit(self.panel, wx, wy):
             self.scare_t = self.t
             self.play("click")
             self.play("beep", 0.6, speed=1.5)       # a bright power-on chirp
 
     def _update_scare(self, dt):
+        """After the tap: a low buzz and shaking while the screen glitches, a beep when it shows "Loading...",
+        then the scene moves on."""
         if self.scare_t is None:
             return
         stage, e = self.scare_stage(), self.t - self.scare_t
@@ -550,10 +571,12 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _start_dinein(self):
+        """The Dine In / Take Away screen pops up with nothing picked yet."""
         self.dine, self.dine_t = None, None
         self.panel_t0 = self.t
 
     def _click_dinein(self, wx, wy):
+        """Picks Dine In or Take Away (only the first pick counts), with a beep and sparkles on the card."""
         if self.dine is None:
             for choice, rect in zip(("in", "out"), self.dine_btns):
                 if hit(rect, wx, wy):
@@ -562,15 +585,18 @@ class OrderingScene(arcade.View):
                     self.emit("sparkle", rect.x, rect.y, 20)
 
     def _update_dinein(self, dt):
+        """Moves on 0.35 s after the pick, so the chosen card can pop first."""
         if self.dine_t is not None and self.t - self.dine_t >= 0.35:   # let the chosen card pop first
             self.next_step()
 
     def receipt_lines(self):
+        """The lines printed on the kiosk receipt: the logo, Dine In / Take Away, each item and the total."""
         dine = {"in": ["DINE IN"],"out": ["TAKE AWAY"]}.get(self.dine, [])
         return ["McDonald's", *dine, *[f"{n} x {item}" for item, n in self.cart.items()],
                 f"TOTAL {rm(cart_total(self.cart))}"]
 
     def _start_malfunction(self):
+        """The till breakdown begins with the grinding sound (the recording gets louder by itself)."""
         self.play("grind", loop=True)          # the recording builds from quiet to loud by itself
         self.spawn = 0.0
 
@@ -599,6 +625,7 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _start_extinguish(self):
+        """The till starts fully hot (heat 1.0) and nothing is spraying yet."""
         self.heat, self.spraying, self.aim = 1.0, False, NOZZLE
 
     def till_pt(self):
@@ -628,11 +655,14 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _click_choice(self, wx, wy):
+        """Clicking one of the two buttons (self-order kiosk / next counter) picks that path."""
         for i, rect in enumerate(self.choices):
             if hit(rect, wx, wy):
                 self.choose(i)
 
     def choose(self, i):
+        """Adds the chosen path to the queue: the kiosk path, or Xue Xian quoting the till total followed by the
+        cash path. Both are followed by the ending."""
         self.pick = i
         if i == 0:
             path = KIOSK_PATH
@@ -643,6 +673,7 @@ class OrderingScene(arcade.View):
         self.next_step()
 
     def _start_walk(self):
+        """Sean turns towards the kiosks and starts walking."""
         self.at_kiosk = self.walking = True
 
     def _update_walk(self, dt):
@@ -656,13 +687,18 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _walk_frame(self):
+        """Which of Sean's two walk frames to show (0 or 1); it switches 6.5 times a second."""
         return int(self.t_step * 6.5) % 2
 
     def _start_coin(self):
+        """Resets the coin drop: a new coin in Sean's hand, not caught, no bounces and no aura yet."""
         self.coin, self.caught, self.bounces = new_coin(), False, 0
         self.first_bounce = self.alert_t = self.aura_t = None      # times: first clang, "!" alert, aura start
 
     def _update_coin(self, dt):
+        """The coin drop: the aura music starts, the coin falls in slow motion at first, and each bounce sparkles
+        and clinks (softer every time). The first bounce goes CLANG and the crowd goes quiet. Ends once it has
+        rolled for 6 s or left the screen."""
         if self.once("aura"):
             self.play("aura", loop=True)                    # aura music from the moment the coin slips
         slow = 0.3 if self.t_step < 0.6 else 1.0            # slow motion as it slips out of his hand
@@ -682,6 +718,7 @@ class OrderingScene(arcade.View):
             self._end_coin()
 
     def _click_coin(self, wx, wy):
+        """Clicking within 80 px of the coin catches it: Sean powers up with the gold aura."""
         if math.hypot(wx - self.coin["x"], wy - self.coin["y"]) <= 80:
             self.caught, self.aura_t = True, self.t     # Sean powers up as he grabs it
             self.emit("sparkle", self.coin["x"], self.coin["y"], 40)
@@ -689,6 +726,8 @@ class OrderingScene(arcade.View):
             self._end_coin()
 
     def _end_coin(self):
+        """The coin moment is over: the crowd noise comes back, then Sean's (caught) or Jayvee's (missed) line,
+        "Payment successful!" and the order-number roll."""
         if "crowd" not in self.loops:
             self.play("crowd", loop=True)
         self.queue[:0] = [CAUGHT if self.caught else MISSED, *PAID]
@@ -716,6 +755,8 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _update_stamp(self, dt):
+        """ORDER 067 slams down: 0.25 s in, Sean's glow ends, the screen shakes, confetti flies and the register
+        dings. Moves on after 1.5 s."""
         if self.t_step >= 0.25 and self.once("land"):
             self.aura_t = None                              # ORDER 067: the glow ends
             self.shake = 14.0
@@ -725,6 +766,7 @@ class OrderingScene(arcade.View):
             self.next_step()
 
     def _update_end(self, dt):
+        """Fades to black, then shows the next scene, or stays on the end card if there is none."""
         self.fade = min(255.0, self.fade + 400 * dt)
         if self.fade >= 255.0 and not self.done:
             self.done = True
@@ -744,19 +786,24 @@ class OrderingScene(arcade.View):
             self.loops[key] = player
 
     def stop(self, key):
+        """Stops a looping sound, if it is playing."""
         player = self.loops.pop(key, None)
         if player is not None:
             arcade.stop_sound(player)
 
     def on_show_view(self):
+        """When the scene appears: the restaurant crowd noise starts."""
         self.play("crowd", loop=True)
 
     def on_hide_view(self):
+        """When the scene is left: every looping sound stops, so nothing carries into the next scene."""
         for key in list(self.loops):
             self.stop(key)
 
     # ------------------------------------------------------------------ input
     def click(self, wx, wy):
+        """Sends a click to the current step: finishes or advances a dialogue line, or calls that step's
+        _click_<kind> method."""
         if self.kind == "say":
             self.advance()
         else:
@@ -765,15 +812,20 @@ class OrderingScene(arcade.View):
                 handler(wx, wy)
 
     def on_mouse_press(self, x, y, button, modifiers):
+        """Mouse button down: remembers where it points (for the extinguisher) and handles the click."""
         self.spraying, self.aim = True, self.camera.unproject((x, y))[:2]     # (only the extinguisher uses these)
         self.click(*self.aim)
 
     def on_mouse_drag(self, x, y, dx, dy, buttons, modifiers):
+        """Mouse moved with the button held: aims the extinguisher and moves the bank card while it is being
+        dragged."""
         self.aim = self.camera.unproject((x, y))[:2]
         if self.dragging:                               # the bank card follows the mouse
             self.card = arcade.rect.XYWH(*self.aim, self.card.width, self.card.height)
 
     def on_mouse_release(self, x, y, button, modifiers):
+        """Mouse button up: stops spraying. A dragged card dropped on the reader starts the payment; dropped
+        anywhere else, it springs back home."""
         self.spraying = False
         if not self.dragging:
             return
@@ -787,6 +839,7 @@ class OrderingScene(arcade.View):
             self.card = arcade.rect.XYWH(*CARD_HOME, self.card.width, self.card.height)
 
     def on_mouse_motion(self, x, y, dx, dy):
+        """Hovering over a path button on the choice screen highlights it."""
         if self.kind == "choice":
             wx, wy = self.camera.unproject((x, y))[:2]
             for i, rect in enumerate(self.choices):
@@ -794,6 +847,8 @@ class OrderingScene(arcade.View):
                     self.pick = i
 
     def on_key_press(self, symbol, modifiers):
+        """Keyboard: F11 toggles fullscreen and Esc leaves it; A/D or the arrows pick a path; Space or Enter
+        confirms, advances dialogue, or (held) sprays the extinguisher."""
         if symbol == arcade.key.F11:
             self.window.set_fullscreen(not self.window.fullscreen)
         elif symbol == arcade.key.ESCAPE and self.window.fullscreen:
@@ -811,6 +866,7 @@ class OrderingScene(arcade.View):
             self.advance()
 
     def on_key_release(self, symbol, modifiers):
+        """Letting go of Space or Enter stops the extinguisher."""
         if symbol in CONFIRM_KEYS:
             self.spraying = False
 
@@ -842,6 +898,7 @@ class OrderingScene(arcade.View):
 
     # ------------------------------------------------------------------- draw
     def _portrait(self, who):
+        """A character's picture for their current pose, loaded the first time it is needed."""
         prefix = CAST[who][1]
         key = (prefix, self.pose[who])
         if key not in self.poses:
@@ -881,6 +938,8 @@ class OrderingScene(arcade.View):
         return None
 
     def _draw_character(self, who):
+        """Draws one character: Sean's walk or cheer frame, or the pose picture. Dimmed while someone else is
+        talking, trembling when worried, plus Xue Xian's anger mark and Sean's aura."""
         dim = self.kind == "say" and who != self.speaker               # the speaker stands out in dialogue
         shade = arcade.types.Color(125, 125, 125, 255) if dim else arcade.color.WHITE
         tex = self.sean_frame() if who == "Sean" else None
@@ -898,6 +957,7 @@ class OrderingScene(arcade.View):
             self._draw_aura(tex, self._screen(r))
 
     def _aura(self):
+        """True while Sean glows: from catching the coin until ORDER 067 lands."""
         return self.aura_t is not None                  # from catching the coin until ORDER 067 lands
 
     def _draw_aura(self, tex, r):
@@ -917,6 +977,8 @@ class OrderingScene(arcade.View):
                                     (cx + sx * s, cy + sy * s * 0.35)], (230, 30, 30), 6)
 
     def _draw_particles(self):
+        """Draws all particles: smoke and foam as soft puffs, confetti as spinning paper, then sparks, sparkles
+        and ki as glowing dots."""
         for q in self.parts:
             f = q["age"] / q["life"]
             if q["kind"] in ("smoke", "foam"):
@@ -963,12 +1025,14 @@ class OrderingScene(arcade.View):
             self.end_txt.draw()
 
     def _draw_say(self):
+        """The dialogue box: the bar picture, the speaker's name and the text typed so far."""
         arcade.draw_texture_rect(self.bar, self.bar_rect)
         self.name_txt.draw()
         self.body_txt.draw()
 
     # ------------------------------------------------- small drawing helpers shared by the steps
     def _fill(self, color):
+        """Covers the whole screen with one colour (used for tints, dimming, flashes and fades)."""
         arcade.draw_lbwh_rectangle_filled(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, color)
 
     def _pop_in(self):
@@ -978,6 +1042,7 @@ class OrderingScene(arcade.View):
         self.camera.use()
 
     def _pop_out(self):
+        """Puts the camera back to normal size after a pop-up screen."""
         self.camera.zoom = 1.0
         self.camera.use()
 
@@ -1321,6 +1386,8 @@ class OrderingScene(arcade.View):
             self._text("roll_lucky", "Lucky number!", SCREEN_WIDTH / 2, 320, ui.WHITE, 32, bold=True)
 
     def _draw_coin(self):
+        """The coin moment: the room dims around a gold spotlight, the coin spins in the air and rolls on the
+        floor, the CLANG reaction, and the "Click the coin" hint."""
         c = self.coin
         self._fill((0, 0, 0, 150))   # spotlight on it
         with self._additive():
@@ -1358,6 +1425,8 @@ class OrderingScene(arcade.View):
         self.stamp_txt.draw()
 
     def _draw_choice(self):
+        """The choice screen: "Where to now?", the two path buttons (the picked one red, glowing and pulsing) and
+        the controls hint."""
         self._fill((6, 8, 18, 170))
         self._text("ask", "Where to now?", SCREEN_WIDTH / 2, 775, ui.WHITE, 64, bold=True)
         self._text("ask_sub", "The till is broken. Pick another way to order.", SCREEN_WIDTH / 2, 688, ui.GOLD, 20)

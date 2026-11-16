@@ -26,7 +26,9 @@ PUNCT_PAUSE = 0.12
 
 
 class TalkBlips:
+    """Plays the talk blips for a dialogue box. The module description above shows how to use it."""
     def __init__(self):
+        """No sounds are loaded yet: each speaker's set loads the first time they talk."""
         self.banks = {}         # speaker -> their loaded blip variants ([] if the files are missing)
         self.start()
 
@@ -36,6 +38,8 @@ class TalkBlips:
         self.paused_at = -1
 
     def bank(self, speaker):
+        """The speaker's 3 blip sounds, loaded once and kept. An empty list if their files are missing, so the
+        game stays silent instead of crashing."""
         if speaker not in self.banks:
             try:
                 self.banks[speaker] = [arcade.load_sound(os.path.join(BLIP_DIR, f"blip_{speaker}_{i}.wav"))
@@ -45,6 +49,7 @@ class TalkBlips:
         return self.banks[speaker]
 
     def play(self, speaker):
+        """Plays one of the speaker's blips at random, slightly higher or lower each time (skipped if missing)."""
         bank = self.bank(speaker)
         if not bank:
             return

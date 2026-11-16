@@ -53,10 +53,13 @@ BUTTONS = {"restart": (296, 258), "pay": (277, 277)}   # centre of each button o
 
 
 def feather(alpha: Image.Image) -> Image.Image:
+    """Softens a cut-out's edge by blurring its transparency mask a little, so it does not look jagged."""
     return alpha.filter(ImageFilter.GaussianBlur(0.7))
 
 
 def cut_sheet(prefix: str, file: str, spots: dict) -> None:
+    """Cuts each figure off a white character sheet: flood-fills the white background from the corners, finds
+    each separate figure, names it by the nearest spot in SHEETS and saves it as a transparent PNG."""
     bgr = cv2.imread(os.path.join(IMG, file))
     h, w = bgr.shape[:2]
     mask = np.zeros((h + 2, w + 2), np.uint8)
@@ -87,6 +90,7 @@ def cut_sheet(prefix: str, file: str, spots: dict) -> None:
 
 
 def make_coin() -> None:
+    """Cuts the coin out of its photo with a smooth round mask (drawn 4x larger, then shrunk, for a clean edge)."""
     im = Image.open(os.path.join(IMG, "order_coin.jpg")).convert("RGB")
     dark = im.convert("L").point(lambda v: 255 if v < 230 else 0)
     coin = im.crop(dark.getbbox())
@@ -99,6 +103,9 @@ def make_coin() -> None:
 
 
 def make_food() -> None:
+    """Cuts each food item out of the kiosk photo: crops its box, rebuilds hidden glass by mirroring, keeps only
+    pixels that differ from the screen's background, drops bits of neighbours (ERASE, biggest piece, or
+    outline fill), softens the edge and saves it."""
     src = Image.open(os.path.join(IMG, "order_food_source.jpg")).convert("RGB")
     for name, box in FOOD.items():
         crop = src.crop(box)
@@ -148,6 +155,7 @@ def make_jayvee_blips() -> None:
 
 
 def write_wav(name: str, sig: np.ndarray) -> None:
+    """Saves a sound (numbers between -1 and 1) as a 16-bit mono WAV file in assets/sounds."""
     pcm = (np.clip(sig, -1, 1) * 32767).astype(np.int16)
     with wave.open(os.path.join(SND, name), "wb") as w:
         w.setnchannels(1)
@@ -158,10 +166,13 @@ def write_wav(name: str, sig: np.ndarray) -> None:
 
 
 def t(secs: float) -> np.ndarray:
+    """The time of every sample in a sound `secs` long, used to build the sounds below."""
     return np.arange(int(SR * secs)) / SR
 
 
 def make_sounds() -> None:
+    """Makes the scene's sound effects with maths: a two-tone alarm, a fading hiss of steam noise, a short kiosk
+    beep and a metallic coin clink."""
     half = t(0.25)
     write_wav("order_alarm.wav", 0.4 * np.sign(np.sin(2 * np.pi * np.concatenate([880 * half, 660 * half]))))
     rng = np.random.default_rng(3)
